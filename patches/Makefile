@@ -163,6 +163,7 @@ core/add_feature_extra_settings: \
   ../js/ollama_probe.js \
   ../js/extra_settings_main.js \
   ../js/extra_settings_page.js \
+  ../js/extra_settings_zh.json \
   ../js/extra_settings_page.css
 
 core/add_feature_extra_settings_bridge: ../js/extra_settings_bridge.js

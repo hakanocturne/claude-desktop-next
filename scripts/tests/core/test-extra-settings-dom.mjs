@@ -40,7 +40,9 @@ import vm from "node:vm";
 import { createRequire } from "node:module";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-const PAGE_JS = readFileSync(join(ROOT, "js/extra_settings_page.js"), "utf8");
+const ZH_CATALOG = readFileSync(join(ROOT, "js/extra_settings_zh.json"), "utf8");
+const PAGE_JS = readFileSync(join(ROOT, "js/extra_settings_page.js"), "utf8")
+  .replace('"__CDB_EX_ZH__"', () => ZH_CATALOG);
 const SC_PAGE_JS = readFileSync(join(ROOT, "js/custom_shortcuts_page.js"), "utf8");
 const PAGE_CSS = readFileSync(join(ROOT, "js/extra_settings_page.css"), "utf8");
 
@@ -3324,6 +3326,23 @@ async function settingsSearchPanel(items) {
     ok(hit, "search: '" + q + "' finds Computer Use in Code sessions");
   }
 
+  // A localized result can still be found by its English name and opened at the right row.
+  const previousLang = document.documentElement.lang;
+  document.documentElement.lang = "zh-Hans";
+  for (const query of ["快速打开文件", "Files quick open"]) {
+    setUpstreamEmpty();
+    await typeQuery(query);
+    const hit = Array.from(lb.querySelectorAll('[data-cdbx-sr-kind="features"]'))
+      .find(b => b.textContent.includes("快速打开文件"));
+    ok(!!hit, "search: " + query + " finds the translated quick-open row");
+    if (!hit) continue;
+    hit.click();
+    await sleep(40);
+    ok(document.querySelector(".cdbx-row.cdbx-flash .cdbx-id")?.textContent === "快速打开文件",
+       "search: " + query + " highlights the translated row");
+  }
+  document.documentElement.lang = previousLang;
+
   // Cleanup
   await typeQuery("");
   pop.remove();
@@ -5075,6 +5094,75 @@ async function assertPanelMounts(item) {
      "our panel fits inside the dialog instead of stretching it (" + box.height + ")");
 }
 
+async function extraLanguage(items, gateway) {
+  const nav = () => ourItems().map(item => item.textContent.trim()).join("|");
+  const heading = () => document.querySelector(".cdbx-navgroup").textContent;
+  const simplified = "主题|社区|Cowork（Linux）|电脑操控|模型|自定义快捷键|Anthropic|部署";
+  const traditional = "主題|社群|Cowork（Linux）|電腦操控|模型|自訂快速鍵|Anthropic|部署";
+  ok(heading() === "扩展" && nav() === simplified, "Simplified Chinese group and all eight rows: " + nav());
+  ok(controlOf(items[1]).title === "社区功能" && controlOf(items[4]).title === "自定义模型", "localized nav tooltips");
+
+  window.__themes.push(theme("deployment", "custom", ""));
+  items[0].click();
+  await sleep(60);
+  ok(Array.from(document.querySelectorAll(".cdbx-cardname")).some(n => n.textContent === "Deployment"),
+     "a user theme called Deployment keeps its name");
+
+  items[7].click();
+  await sleep(60);
+  const select = document.querySelector(".cdbx-extra-locale");
+  const key = "cdbx-extra-locale";
+  if (gateway) {
+    ok(select && select.value === "zh-Hans" && select.closest("label").querySelector(".cdbx-label").textContent === "扩展语言",
+       "3P restores the saved language on an English page");
+    ok(Array.from(select.options, o => o.value + "=" + o.textContent).join("|") ===
+       "=跟随 Claude|zh-Hans=中文（简体）|zh-Hant=中文（繁體）|en=English", "3P language labels and values");
+  } else {
+    ok(!select, "1P follows the account and hides the local language picker");
+  }
+
+  const draft = document.querySelector(".cdbx-panel textarea.cdbx-area");
+  draft.value = "unsaved-model";
+  draft.dispatchEvent(new Event("input", { bubbles: true }));
+  draft.setSelectionRange(1, 5);
+  async function changeLanguage(lang) {
+    if (gateway) {
+      select.value = lang;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+      ok(localStorage.getItem(key) === (lang || null), "3P persists only an explicit preference: " + lang);
+    } else {
+      document.documentElement.lang = lang;
+    }
+    await sleep(30);
+    ok(draft.isConnected && draft.value === "unsaved-model" && draft.selectionStart === 1 && draft.selectionEnd === 5 &&
+       window.__deployCalls.length === 0, "language change preserves the unsaved model list and selection");
+  }
+  await changeLanguage("zh-Hant");
+  ok(heading() === "擴充" && nav() === traditional && controlOf(items[1]).title === "社群功能", "Traditional Chinese in place");
+  if (gateway) ok(select.options[0].textContent === "跟隨 Claude", "the follow option updates in place");
+  await changeLanguage("en");
+  ok(heading() === "Extra" && nav() === LABELS.join("|") && document.querySelector(".cdbx-h1").textContent === "Deployment",
+     "English restores the original labels in the open dialog");
+  if (gateway) {
+    document.documentElement.lang = "zh-TW";
+    await sleep(30);
+    ok(heading() === "Extra", "explicit English takes priority over the 3P page language");
+    await changeLanguage("zh-Hans");
+    ok(nav() === simplified && document.documentElement.lang === "zh-TW", "3P changes only Extra");
+    await changeLanguage("");
+    ok(nav() === traditional, "Follow Claude immediately resumes the page language");
+  } else {
+    await changeLanguage("zh-TW");
+  }
+
+  document.getElementById("row-account").click();
+  const dialog = document.querySelector('[role="dialog"]');
+  dialog.replaceWith(dialog.cloneNode(true));
+  await sleep(200);
+  ok(nav() === traditional && document.querySelectorAll(".cdbx-navgroup").length === 1,
+     "reopening Settings installs one localized group");
+}
+
 async function run() {
   // "<kind>-nested" / "<kind>-grid" is the same scenario on the nested or grid
   // pane shape (see dialog()).
@@ -5083,6 +5171,8 @@ async function run() {
   const real = kind.indexOf("real") === 0;
   const items = ourItems();
   const box = navbox();
+
+  if (kind === "zh-account" || kind === "zh-gateway") return extraLanguage(items, kind === "zh-gateway");
 
   // --- the Windows build: the page runs with navigator.platform "Win32" and
   //     offers the Models panel only.
@@ -5504,7 +5594,7 @@ async function run() {
 
 function html(fixture, name) {
   return `<!doctype html>
-<html><head><meta charset="utf-8"><style>
+<html lang="${name === "zh-account" ? "zh-Hans" : "en"}"><head><meta charset="utf-8"><style>
   * { box-sizing: border-box; }
   body { margin: 0; font-family: system-ui, sans-serif; font-size: 16px; }
   button { border: 0; background: none; font: inherit; color: inherit; }
@@ -6050,9 +6140,14 @@ window.cdbExtra = {
 ${name === "windows" ? 'Object.defineProperty(navigator, "platform", { get: function () { return "Win32"; } });' : ""}
 </script>
 <script>
-// Exactly how the main process delivers it: the source as one evaluated string,
-// whose value is the status line executeJavaScript() logs.
-var __status = eval(${JSON.stringify(PAGE_JS)});
+// The file fixtures stand in for the account and bundled 3P origins. Shadow
+// location only inside the injected script, without rewriting its origin test.
+function installExtra(location) {
+  return eval(${JSON.stringify(PAGE_JS).replace(/</g, "\\u003c")});
+}
+if (window.__fixture === "zh-gateway") localStorage.setItem("cdbx-extra-locale", "zh-Hans");
+if (window.__fixture === "zh-account") localStorage.setItem("cdbx-extra-locale", "en");
+var __status = installExtra(new URL(window.__fixture === "zh-gateway" ? "app://localhost" : "https://claude.ai"));
 </script>
 <script>
 ${DRIVER}
@@ -6086,6 +6181,8 @@ const scenarios = [
   ["real-deepgrid", FIXTURE_REAL(true, false, "deepgrid")],
   ["es-testid", FIXTURE_ES(true)],
   ["es-labels", FIXTURE_ES(false)],
+  ["zh-account", FIXTURE_REAL(true, false)],
+  ["zh-gateway", FIXTURE_REAL(true, false)],
   ["no-headers", FIXTURE_NO_HEADERS],
   ["bare", FIXTURE_BARE],
   ["windows", FIXTURE_REAL(true, false)]

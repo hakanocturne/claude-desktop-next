@@ -123,12 +123,104 @@
     try { api.diag(message); } catch (e) {}
   }
 
+  // The web app writes the account's effective locale to <html lang>. A 3P
+  // window serves its own, smaller language menu from app://localhost. Keep an
+  // optional Extra-only preference on that origin, away from the 1P account.
+  var ZH = "__CDB_EX_ZH__"; // embedded by add_feature_extra_settings.nim
+  var localApp = location.protocol === "app:" && location.host === "localhost";
+  var localeKey = "cdbx-extra-locale";
+  var preference = "";
+  if (localApp) {
+    try { preference = localStorage.getItem(localeKey) || ""; } catch (e) {}
+    if (["zh-Hans", "zh-Hant", "en"].indexOf(preference) < 0) preference = "";
+  }
+
+  function chineseVariant() {
+    var lang = (preference || document.documentElement.lang || navigator.language || "").replace(/_/g, "-");
+    if (!/^zh(?:-|$)/i.test(lang)) return -1;
+    if (/^zh-Hans(?:-|$)/i.test(lang)) return 0;
+    return /^zh-(Hant|TW|HK|MO)(?:-|$)/i.test(lang) ? 1 : 0;
+  }
+
+  var variant = chineseVariant();
+  function tr(english, count) {
+    var pair = ZH[english];
+    var text = variant >= 0 && Array.isArray(pair) ? pair[variant] : english;
+    return count === undefined ? text : text.replace("{count}", count);
+  }
+
+  // Bind only our own copy. Updating the actual Text/Attr nodes lets an open
+  // form keep its input, listeners, selection and pending IPC across a switch.
+  var messages = new WeakMap();
+  function bindCopy(node, english, count) {
+    if (!node || !Array.isArray(ZH[english])) return;
+    function update() { node.nodeValue = tr(english, count); }
+    messages.set(node, update);
+    update();
+  }
+
+  function copyText(node, text, count) {
+    node.textContent = text;
+    bindCopy(node.firstChild, text, count);
+  }
+
+  // Rebuild a sentence when its arguments are themselves translated labels.
+  function composedText(node, render) {
+    var text = document.createTextNode("");
+    node.replaceChildren(text);
+    function update() { text.nodeValue = render(); }
+    messages.set(text, update);
+    update();
+    return update;
+  }
+
+  function copyAttr(node, attr, text, count) {
+    node.setAttribute(attr, text);
+    var attrNode = node.getAttributeNode(attr);
+    messages.delete(attrNode);
+    bindCopy(attrNode, text, count);
+  }
+
+  function refreshCopy(root) {
+    if (!root) return;
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (var node = root; node; node = walker.nextNode()) {
+      var update = messages.get(node);
+      if (update) update();
+      if (node.attributes) {
+        for (var i = 0; i < node.attributes.length; i++) {
+          var updateAttr = messages.get(node.attributes[i]);
+          if (updateAttr) updateAttr();
+        }
+      }
+    }
+  }
+
+  function syncLanguage() {
+    var next = chineseVariant();
+    if (next === variant) return;
+    variant = next;
+    if (!mounted) return;
+    refreshCopy(mounted.header);
+    mounted.items.forEach(function (item) { refreshCopy(item.control); });
+    refreshCopy(mounted.panel);
+    if (searchState && searchState.input) searchState.syncLanguage();
+  }
+
   // --- tiny DOM helpers ----------------------------------------------------
 
-  function el(tag, cls, text) {
+  // Names, paths, IDs and values supplied by users or providers are literal,
+  // even when they happen to be English UI strings (e.g. a model named Save).
+  function literal(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
     if (text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+
+  function el(tag, cls, text) {
+    var n = literal(tag, cls);
+    if (text !== undefined && text !== null) copyText(n, String(text));
     return n;
   }
 
@@ -737,7 +829,7 @@
       var item = makeItem(template, spec.label, spec.icon);
       // Only the rows whose label had to be shortened carry one: a tooltip that
       // repeats the label it is on is noise.
-      if (spec.tooltip) item.control.setAttribute("title", spec.tooltip);
+      if (spec.tooltip) copyAttr(item.control, "title", spec.tooltip);
       item.kind = spec.kind;
       return item;
     });
@@ -782,10 +874,11 @@
       texts[i].nodeValue = "";
     }
     if (slot) {
-      slot.textContent = text;
+      copyText(slot, text);
       return true;
     }
     control.appendChild(document.createTextNode(text));
+    bindCopy(control.lastChild, text);
     return false;
   }
 
@@ -1013,7 +1106,7 @@
       toastNode = el("div", "cdbx-toast");
       document.body.appendChild(toastNode);
     }
-    toastNode.textContent = message;
+    copyText(toastNode, message);
     toastNode.className = "cdbx-toast cdbx-toast-on" + (bad ? " cdbx-toast-bad" : "");
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
@@ -1092,7 +1185,7 @@
   function pathRow(label, path, name) {
     var row = el("div", "cdbx-pathrow");
     if (label) row.appendChild(el("span", "cdbx-pathlbl", label));
-    var link = el("button", "cdbx-pathlink", path);
+    var link = literal("button", "cdbx-pathlink", path);
     link.type = "button";
     link.title = "Open " + path;
     var folder = el("button", "cdbx-pathbtn", "folder");
@@ -1175,19 +1268,22 @@
   // button that opens that panel, at that section when one is named. A <button>
   // is Tab-focusable and activates on Enter/Space by itself; the handlers keep the click away from the surrounding row.
   function setLinkedText(node, text, links) {
+    if (!links || !links.length) { copyText(node, text); return; }
+    messages.set(node, function () { setLinkedText(node, text, links); });
     node.textContent = "";
-    if (!links || !links.length) { node.textContent = text; return; }
-    var rest = String(text);
+    var rendered = tr(text);
+    var rest = String(rendered);
     while (rest) {
-      var best = null, at = -1;
+      var best = null, at = -1, length = 0;
       for (var i = 0; i < links.length; i++) {
-        var k = rest.indexOf(links[i].text);
-        if (k >= 0 && (at < 0 || k < at)) { at = k; best = links[i]; }
+        var label = rendered === text ? links[i].text : tr(links[i].text);
+        var k = rest.indexOf(label);
+        if (k >= 0 && (at < 0 || k < at)) { at = k; best = links[i]; length = label.length; }
       }
       if (!best) { node.appendChild(document.createTextNode(rest)); break; }
       if (at > 0) node.appendChild(document.createTextNode(rest.slice(0, at)));
       node.appendChild(inlineLink(best));
-      rest = rest.slice(at + best.text.length);
+      rest = rest.slice(at + length);
     }
   }
 
@@ -1264,7 +1360,7 @@
     toggle.type = "button";
     toggle.setAttribute("role", "switch");
     toggle.setAttribute("aria-checked", "false");
-    toggle.setAttribute("aria-label", spec.ariaLabel);
+    copyAttr(toggle, "aria-label", spec.ariaLabel);
     toggle.disabled = true;
     aside.appendChild(toggle);
     var restart = null;
@@ -1469,7 +1565,7 @@
   // the word means the same thing wherever it appears.
   function experimentalBadge(text) {
     var b = el("span", "cdbx-exp", text || "Experimental");
-    b.title = "Experimental: works, but may change or be removed";
+    copyAttr(b, "title", "Experimental: works, but may change or be removed");
     return b;
   }
 
@@ -1528,7 +1624,7 @@
       isOn: function (res) {
         lastRes = res;
         // The note says where a change applies, which the read just told us.
-        if (noteNode && cubgKwin(res)) noteNode.textContent = cubgNote(res);
+        if (noteNode && cubgKwin(res)) copyText(noteNode, cubgNote(res));
         return res.enabled === true;
       },
       restartOwed: cubgRestartOwed,
@@ -1553,7 +1649,7 @@
     var aside = row.host.querySelector(".cdbx-row-aside");
     var setup = el("button", "cdbx-btn", "Set up");
     setup.type = "button";
-    setup.title = "Choose the display, preview it, test it";
+    copyAttr(setup, "title", "Choose the display, preview it, test it");
     setup.addEventListener("click", function () { renderCuBackground(panel); });
     if (aside) aside.insertBefore(setup, aside.firstChild);
     return row;
@@ -1736,7 +1832,7 @@
   function cusButton(text, title) {
     var b = el("button", "cdbx-btn", text);
     b.type = "button";
-    if (title) b.title = title;
+    if (title) copyAttr(b, "title", title);
     return b;
   }
 
@@ -1923,7 +2019,7 @@
       // portal makes it run to main's 8 s timeout.
       slowTimer = setTimeout(function () {
         slowTimer = null;
-        waitText.textContent = "Checking this desktop... This can take up to 8 seconds.";
+        copyText(waitText, "Checking this desktop... This can take up to 8 seconds.");
       }, 2000);
       recheck.disabled = true;
       var mine = ++reads;
@@ -2364,7 +2460,7 @@
   // selects the text instead and says so.
   function codeBlock(text) {
     var wrap = el("div", "cdbx-cubg-code");
-    var pre = el("pre", "cdbx-cubg-pre", text);
+    var pre = literal("pre", "cdbx-cubg-pre", text);
     var copy = el("button", "cdbx-btn cdbx-cubg-copy", "Copy");
     copy.type = "button";
     copy.addEventListener("click", function () {
@@ -2660,7 +2756,7 @@
       var cands = cr.candidates || [];
       var others = cands.filter(function (c) { return !c.own; });
       if (others.length) listNote.remove();
-      else listNote.textContent = "No second display found. Start one with a recipe below, then Refresh.";
+      else copyText(listNote, "No second display found. Start one with a recipe below, then Refresh.");
       cands.forEach(function (c) { list.appendChild(candidateRow(c)); });
       api.cuBackgroundTools().then(function (tr) {
         cubgRecipes(recipes, failed(tr) ? {} : tr.tools, cands);
@@ -2702,7 +2798,7 @@
       node.appendChild(main);
       wrap.appendChild(node);
       if (c.own || !c.selectable) {
-        line.textContent = "Where you chat and work - never used as display 2.";
+        copyText(line, "Where you chat and work - never used as display 2.");
         return wrap;
       }
       var aside = el("div", "cdbx-row-aside");
@@ -2711,7 +2807,7 @@
       var pick = el("button", "cdbx-btn cdbx-cubg-select", chosen ? "Chosen" : "Select");
       pick.type = "button";
       pick.disabled = locked || chosen;
-      if (locked) pick.title = "Set in claude-desktop-extra.jsonc - edit that file to change it";
+      if (locked) copyAttr(pick, "title", "Set in claude-desktop-extra.jsonc - edit that file to change it");
       aside.appendChild(prev);
       aside.appendChild(pick);
       node.appendChild(aside);
@@ -2720,7 +2816,7 @@
       var shot = el("div", "cdbx-cubg-shot");
       wrap.appendChild(shot);
 
-      line.textContent = "Checking...";
+      copyText(line, "Checking...");
       probeLimited(c.kind, c.display).then(function (p) {
         line.textContent = cubgProbeLine(p);
         if (!failed(p) && p.running === true && p.supported === false) {
@@ -2741,7 +2837,7 @@
         shot.appendChild(el("div", "cdbx-note", "Taking a screenshot..."));
         api.cuBackgroundThumbnail(c.kind, c.display).then(function (t) {
           prev.disabled = false;
-          prev.textContent = "Refresh preview";
+          copyText(prev, "Refresh preview");
           clear(shot);
           if (failed(t)) { shot.appendChild(el("div", "cdbx-note cdbx-warn", "No preview: " + reason(t))); return; }
           cubgImage(shot, t.dataUrl, "Preview of " + c.display);
@@ -2808,7 +2904,7 @@
     btn.setAttribute("aria-expanded", "false");
     btn.setAttribute("aria-controls", bodyId);
     var lbl = document.createElement("span");
-    lbl.textContent = openLabel;
+    copyText(lbl, openLabel);
     var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     svg.setAttribute("class", "cdbx-fold-chev");
     svg.setAttribute("viewBox", "0 0 12 12");
@@ -2833,7 +2929,7 @@
       open = !!next;
       body.hidden = !open;
       btn.setAttribute("aria-expanded", open ? "true" : "false");
-      lbl.textContent = open ? closeLabel : openLabel;
+      copyText(lbl, open ? closeLabel : openLabel);
     }
     btn.addEventListener("click", function () { setOpen(!open); });
     return { btn: btn, body: body, isOpen: function () { return open; }, setOpen: setOpen };
@@ -2896,7 +2992,7 @@
     save.addEventListener("click", function () {
       if (busy || locked) return;
       var entries = area.value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
-      busy = true; save.disabled = true; area.disabled = true; state.textContent = "Saving...";
+      busy = true; save.disabled = true; area.disabled = true; copyText(state, "Saving...");
       api.autoFixAuthorSet(entries).then(function (res) {
         busy = false;
         if (failed(res)) {
@@ -2941,7 +3037,7 @@
     area.rows = 6;
     area.maxLength = 500000;
     area.spellcheck = false;
-    area.placeholder = "Answer in Portuguese. Run the tests before you say a change works.";
+    copyAttr(area, "placeholder", "Answer in Portuguese. Run the tests before you say a change works.");
     area.disabled = true;
     var save = el("button", "cdbx-btn", "Save instructions");
     save.type = "button";
@@ -2965,15 +3061,18 @@
       if (typeof res.max === "number" && res.max > 0) area.maxLength = res.max;
       area.value = res.text;
       area.disabled = locked; save.disabled = locked;
-      var used = res.text.trim() ? res.text.length + " characters added to new Code sessions" : "off - sessions are Anthropic's";
-      if (typeof res.max === "number") used += " (limit " + res.max + ")";
-      state.textContent = (res.warning || used) +
-        (locked ? " - set in claude-desktop-extra.jsonc; edit that file to change this" : "");
+      var length = res.text.trim() ? res.text.length : 0;
+      composedText(state, function () {
+        var used = length ? tr("{count} characters added to new Code sessions", length) : tr("off - sessions are Anthropic's");
+        if (typeof res.max === "number") used += tr(" (limit {count})", res.max);
+        return (res.warning || used) +
+          (locked ? tr(" - set in claude-desktop-extra.jsonc; edit that file to change this") : "");
+      });
     }
     api.codeInstructionsRead().then(show, function (e) { state.textContent = "Unavailable: " + String(e); });
     save.addEventListener("click", function () {
       if (busy || locked) return;
-      busy = true; save.disabled = true; area.disabled = true; state.textContent = "Saving...";
+      busy = true; save.disabled = true; area.disabled = true; copyText(state, "Saving...");
       api.codeInstructionsSet(area.value).then(function (res) {
         busy = false;
         if (failed(res)) {
@@ -3190,7 +3289,7 @@
     input.step = "5";
     input.value = "20";
     input.disabled = true;
-    input.setAttribute("aria-label", "transparent window transparency");
+    copyAttr(input, "aria-label", "transparent window transparency");
     var value = el("span", "cdbx-range-val", "20%");
     wrap.appendChild(el("span", "cdbx-range-label", "Transparency"));
     wrap.appendChild(input);
@@ -3330,16 +3429,16 @@
       "and environment - quitting and reopening from the launcher is the cleanest way";
     restart.addEventListener("click", function () {
       restart.disabled = true;
-      restart.textContent = "Restarting...";
+      copyText(restart, "Restarting...");
       api.appRelaunch().then(function (res) {
         if (failed(res)) {
           restart.disabled = false;
-          restart.textContent = "Restart now";
+          copyText(restart, "Restart now");
           toast("Could not restart: " + reason(res), true);
         }
       }, function (err) {
         restart.disabled = false;
-        restart.textContent = "Restart now";
+        copyText(restart, "Restart now");
         toast("Could not restart: " + (err && err.message ? err.message : String(err)), true);
       });
     });
@@ -3377,7 +3476,7 @@
       // in either case its line is not ours to rewrite.
       if (!toggle || !stateLine || windowNative === null) return;
       var text = stateLine.textContent || "";
-      if (text === "Loading..." || text.indexOf("Unavailable") === 0) return;
+      if (text === tr("Loading...") || text.indexOf("Unavailable") === 0) return;
 
       var locked = !!(windowControlsRes && windowControlsRes.lockedByJsonc);
       var on = toggle.getAttribute("aria-checked") === "true";
@@ -3385,7 +3484,7 @@
       // says exactly what the row's own read path would have said.
       var want = controls.spec.describe(on) +
         (locked ? " - set in " + controls.spec.lockFile : "");
-      if (stateLine.textContent !== want) stateLine.textContent = want;
+      if (stateLine.textContent !== tr(want)) copyText(stateLine, want);
 
       // Assign only on a real change: this row's own switch is observed below,
       // and rewriting an attribute with the value it already has would notify
@@ -3402,7 +3501,7 @@
       var title = windowNative === true
         ? "The native titlebar is on, and it wins over this"
         : (locked ? "Edit " + controls.spec.lockFile + " to change this" : "");
-      if (toggle.title !== title) toggle.title = title;
+      if (toggle.title !== tr(title)) copyAttr(toggle, "title", title);
     }
 
     // The native row may be absent on a partially updated install (older
@@ -3515,9 +3614,9 @@
       if (busy || locked) return;
       var minutes = select.value === "custom" ? Number(custom.value) : Number(select.value);
       if (!Number.isInteger(minutes) || minutes < (select.value === "custom" ? 1 : 0) || minutes > 10080) {
-        state.textContent = "Enter a whole number from 1 to 10080 minutes."; custom.focus(); return;
+        copyText(state, "Enter a whole number from 1 to 10080 minutes."); custom.focus(); return;
       }
-      busy = true; controls(); state.textContent = "Saving...";
+      busy = true; controls(); copyText(state, "Saving...");
       api.autoArchiveGraceSet(minutes).then(function (res) {
         busy = false;
         if (failed(res)) { controls(); state.textContent = "Could not save delay: " + reason(res); return; }
@@ -3664,7 +3763,7 @@
     var labelRow = el("div", "cdbx-jira-labelrow"), tip = el("span", "cdbx-jira-info");
     var info = el("button", "cdbx-jira-i", "i"), pop = el("div", "cdbx-jira-pop");
     info.type = "button";
-    info.setAttribute("aria-label", "Which scopes the token needs");
+    copyAttr(info, "aria-label", "Which scopes the token needs");
     info.setAttribute("aria-expanded", "false");
     pop.id = "cdbx-jira-scopes";
     pop.hidden = true;
@@ -3701,8 +3800,8 @@
       pop.appendChild(el("p", "cdbx-jira-pop-lead", "A classic token needs no scopes. A scoped token needs these:"));
       (Array.isArray(groups) ? groups : []).forEach(function (g) {
         var box = el("div", "cdbx-jira-scope-group"), list = el("div", "cdbx-jira-scope-list");
-        box.appendChild(el("div", "cdbx-jira-scope-name", g && g.name));
-        (g && Array.isArray(g.scopes) ? g.scopes : []).forEach(function (sc) { list.appendChild(el("code", null, sc)); });
+        box.appendChild(literal("div", "cdbx-jira-scope-name", g && g.name));
+        (g && Array.isArray(g.scopes) ? g.scopes : []).forEach(function (sc) { list.appendChild(literal("code", null, sc)); });
         box.appendChild(list);
         pop.appendChild(box);
       });
@@ -3735,9 +3834,9 @@
       site.value = res.site || ""; email.value = res.email || ""; token.value = "";
       template.value = res.template || res.defaultTemplate || "";
       fillScopes(res.scopes);
-      state.textContent = !res.keyringOk
+      copyText(state, !res.keyringOk
         ? "The system keyring is not available (" + (res.keyringBackend || "unknown") + "), so a token cannot be stored. Start GNOME Keyring or KWallet and restart Claude."
-        : res.tokenSet ? "Token saved, encrypted by the system keyring." : "No token saved.";
+        : res.tokenSet ? "Token saved, encrypted by the system keyring." : "No token saved.");
       controls();
     }
     function run(promise, done) {
@@ -3767,7 +3866,7 @@
       });
     });
     test.addEventListener("click", function () {
-      state.textContent = "Testing...";
+      copyText(state, "Testing...");
       showChecks(null);
       run(api.jiraPrefTest(), function (res) {
         if (failed(res)) { state.textContent = "Test failed: " + reason(res); return; }
@@ -3843,8 +3942,8 @@
     function show(res) {
       if (failed(res)) { count.textContent = ""; forget.disabled = true; return; }
       var n = typeof res.grants === "number" ? res.grants : 0;
-      count.textContent = n === 0 ? "No remembered approvals."
-        : n === 1 ? "1 project/destination approval remembered." : n + " project/destination approvals remembered.";
+      copyText(count, n === 0 ? "No remembered approvals."
+        : n === 1 ? "1 project/destination approval remembered." : "{count} project/destination approvals remembered.", n);
       forget.disabled = n === 0;
     }
     function refresh() { api.sessionStartAlwaysAllowRead().then(show, function () { show({ ok: false }); }); }
@@ -4069,7 +4168,9 @@
       }
 
       if (state.overlay) {
-        main.appendChild(el("div", "cdbx-id", "Overlay: " + labelOf(state.overlay)));
+        var current = el("div", "cdbx-id");
+        composedText(current, function () { return tr("Overlay") + ": " + labelOf(state.overlay); });
+        main.appendChild(current);
         main.appendChild(el("div", "cdbx-note",
           "Merges its colors over every theme you pick, so the active theme below is not quite what is on screen."));
         main.appendChild(el("div", "cdbx-state", "set as themeOverlay in the config file"));
@@ -4086,12 +4187,12 @@
         "palette (matugen, pywal, wallust) follows the theme you like."));
       main.appendChild(el("div", "cdbx-state", "off"));
       var select = el("select", "cdbx-select");
-      select.setAttribute("aria-label", "theme to merge over the active theme");
+      copyAttr(select, "aria-label", "theme to merge over the active theme");
       var none = el("option", null, "none");
       none.value = "";
       select.appendChild(none);
       state.entries.forEach(function (e) {
-        var opt = el("option", null, e.displayName || e.name);
+        var opt = literal("option", null, e.displayName || e.name);
         opt.value = e.name;
         select.appendChild(opt);
       });
@@ -4158,12 +4259,14 @@
       host.appendChild(node);
 
       var eff = state.effective ? entryOf(state.effective) : null;
-      var titleText = state.backdrop === "off"
-        ? "Animated backdrop: Off"
-        : state.backdrop
-          ? "Animated backdrop: " + ((eff && eff.displayName) || state.backdrop)
-          : "Animated backdrop" + (eff ? " (" + eff.displayName + ")" : "");
-      main.appendChild(el("div", "cdbx-id", titleText));
+      var title = el("div", "cdbx-id");
+      composedText(title, function () {
+        if (state.backdrop === "off") return tr("Animated backdrop: Off");
+        var label = tr("Animated backdrop");
+        if (state.backdrop) return label + ": " + ((eff && eff.displayName) || state.backdrop);
+        return label + (eff ? " (" + eff.displayName + ")" : "");
+      });
+      main.appendChild(title);
       main.appendChild(el("div", "cdbx-note",
         eff && eff.blurb
           ? eff.blurb + " — animated SVG backdrop and frosted glass across Chat, Cowork and Code."
@@ -4176,7 +4279,7 @@
       main.appendChild(el("div", "cdbx-state", stateDesc));
 
       var select = el("select", "cdbx-select");
-      select.setAttribute("aria-label", "animated backdrop scene");
+      copyAttr(select, "aria-label", "animated backdrop scene");
       var follow = el("option", null, "Follow theme");
       follow.value = "";
       select.appendChild(follow);
@@ -4185,13 +4288,13 @@
       select.appendChild(off);
 
       var linuxGroup = el("optgroup");
-      linuxGroup.label = "Linux Scenes";
+      copyAttr(linuxGroup, "label", "Linux Scenes");
       var scenesGroup = el("optgroup");
-      scenesGroup.label = "Animated Scenes";
+      copyAttr(scenesGroup, "label", "Animated Scenes");
       var gamingGroup = el("optgroup");
-      gamingGroup.label = "Gaming Scenes";
+      copyAttr(gamingGroup, "label", "Gaming Scenes");
       state.entries.forEach(function (e) {
-        var opt = el("option", null, e.displayName || e.id);
+        var opt = literal("option", null, e.displayName || e.id);
         opt.value = e.id;
         if (e.category === "linux") linuxGroup.appendChild(opt);
         else if (e.category === "gaming") gamingGroup.appendChild(opt);
@@ -4316,7 +4419,7 @@
     var state = el("div", "cdbx-state", "Loading...");
     main.appendChild(state);
     var select = el("select", "cdbx-select");
-    select.setAttribute("aria-label", "Temperature unit");
+    copyAttr(select, "aria-label", "Temperature unit");
     [["F", "Fahrenheit (\u00b0F)"], ["C", "Celsius (\u00b0C)"]].forEach(function (pair) {
       var option = el("option", "", pair[1]); option.value = pair[0]; select.appendChild(option);
     });
@@ -4330,7 +4433,7 @@
       if (failed(res)) { state.textContent = "Unavailable: " + reason(res); return; }
       select.value = res.unit === "C" ? "C" : "F";
       if (res.lockedByJsonc) { state.textContent = describe(select.value) + " - set in claude-desktop-extra.jsonc"; return; }
-      state.textContent = describe(select.value);
+      copyText(state, describe(select.value));
       select.disabled = false;
       select.addEventListener("change", function () {
         var next = select.value === "C" ? "C" : "F";
@@ -4343,7 +4446,7 @@
         api.systemInfoUnitSet(next).then(function (r) {
           if (failed(r)) { fail(reason(r)); return; }
           select.disabled = false;
-          state.textContent = describe(next);
+          copyText(state, describe(next));
           toast(next === "C" ? "Temperature in Celsius" : "Temperature in Fahrenheit");
         }, function (err) { fail(err && err.message ? err.message : String(err)); });
       });
@@ -4414,7 +4517,7 @@
 
       var search = el("input", "cdbx-search");
       search.type = "search";
-      search.placeholder = "Filter " + result.entries.length + " themes";
+      copyAttr(search, "placeholder", "Filter {count} themes", result.entries.length);
       panel.appendChild(search);
       if (!(target && target.rowTitle)) focusFilter(search);
 
@@ -4464,7 +4567,7 @@
           dots.appendChild(dot);
         });
         node.appendChild(dots);
-        node.appendChild(el("div", "cdbx-cardname", entry.displayName));
+        node.appendChild(literal("div", "cdbx-cardname", entry.displayName));
         node.appendChild(el("div", "cdbx-badge",
           entry.source + (entry.name === active ? (overlayName ? " - active + overlay" : " - active") : "")));
 
@@ -4657,7 +4760,7 @@
     // that outlive a flip, so they are the one pair here that cannot report
     // itself row by row.
     linkWindowRows(rows);
-    search.placeholder = "Filter " + rows.length + " features by name or description";
+    copyAttr(search, "placeholder", "Filter {count} features by name or description", rows.length);
     // Nothing to filter is not a filter bar: an install whose preload predates
     // every one of these switches gets the explanation below instead.
     if (!rows.length) search.style.display = "none";
@@ -4676,7 +4779,7 @@
       var needle = (filter || "").trim().toLowerCase();
       var shown = 0;
       rows.forEach(function (row) {
-        var hay = (row.spec.title + " " + row.spec.note + " " + (row.spec.keywords || "")).toLowerCase();
+        var hay = [row.spec.title, row.spec.note, row.spec.keywords, tr(row.spec.title), tr(row.spec.note)].join(" ").toLowerCase();
         var hit = !row.spec.gone && (!needle || hay.indexOf(needle) >= 0);
         row.head.style.display = hit ? "" : "none";
         row.host.style.display = hit ? "" : "none";
@@ -4906,7 +5009,7 @@
       var n = st.models;
       var usable = (st.providers || []).filter(function (p) { return p.models.length; }).length;
       if (!st.configured) {
-        stateLine.textContent = "No model configured yet - add a provider and a model below.";
+        copyText(stateLine, "No model configured yet - add a provider and a model below.");
       } else if (st.enabled) {
         // Agrees with the routing state: models are only in the picker while
         // the local forwarder routes them.
@@ -4945,10 +5048,10 @@
       flip.type = "button";
       flip.setAttribute("role", "switch");
       flip.setAttribute("aria-checked", st.enabled ? "true" : "false");
-      flip.setAttribute("aria-label", "custom models in the Code model picker");
+      copyAttr(flip, "aria-label", "custom models in the Code model picker");
       flip.disabled = !st.configured || !!st.lockedByJsonc;
-      if (!st.configured) flip.title = "Add a provider and a model first";
-      else if (st.lockedByJsonc) flip.title = "Set in claude-desktop-extra.jsonc - edit that file to change it";
+      if (!st.configured) copyAttr(flip, "title", "Add a provider and a model first");
+      else if (st.lockedByJsonc) copyAttr(flip, "title", "Set in claude-desktop-extra.jsonc - edit that file to change it");
       flip.addEventListener("click", function () {
         if (flip.disabled) return;
         flip.disabled = true;
@@ -4979,7 +5082,7 @@
         // there after a reload of the Code tab (the routing itself is live).
         var reload = el("button", "cdbx-btn cdbx-models-reload", "Reload the Code tab");
         reload.type = "button";
-        reload.title = "Reloads this page so the model picker lists the current models. Open sessions keep running.";
+        copyAttr(reload, "title", "Reloads this page so the model picker lists the current models. Open sessions keep running.");
         reload.addEventListener("click", function () {
           // Close the settings dialog first (Escape, as the user would), or the
           // reloaded page opens it again on its first section.
@@ -5038,20 +5141,20 @@
       (st.providers || []).forEach(function (p) {
         p.models.forEach(function (m) {
           if (m.webSearch === false) return;
-          var o = el("option", "", p.id + " / " + m.name);
+          var o = literal("option", "", p.id + " / " + m.name);
           o.value = m.alias;
           wsSel.appendChild(o);
         });
       });
       (st.anthropicModels || []).forEach(function (m) {
-        var o = el("option", "", "Anthropic / " + m.name);
+        var o = literal("option", "", "Anthropic / " + m.name);
         o.value = m.id;
         wsSel.appendChild(o);
       });
       wsSel.value = st.webSearch || "";
       if (wsSel.value !== (st.webSearch || "")) wsSel.value = "";
       wsSel.disabled = !!st.webSearchLocked;
-      if (st.webSearchLocked) wsSel.title = "Set in claude-desktop-extra.jsonc - edit that file to change it";
+      if (st.webSearchLocked) copyAttr(wsSel, "title", "Set in claude-desktop-extra.jsonc - edit that file to change it");
       wsSel.addEventListener("change", function () {
         wsSel.disabled = true;
         call("customModelsWebSearchSet", wsSel.value).then(function (okd) {
@@ -5085,13 +5188,13 @@
       sfSel.appendChild(sfNone);
       (st.providers || []).forEach(function (p) {
         p.models.forEach(function (m) {
-          var o = el("option", "", p.id + " / " + m.name);
+          var o = literal("option", "", p.id + " / " + m.name);
           o.value = m.alias;
           sfSel.appendChild(o);
         });
       });
       (st.anthropicModels || []).forEach(function (m) {
-        var o = el("option", "", "Anthropic / " + m.name);
+        var o = literal("option", "", "Anthropic / " + m.name);
         o.value = m.id;
         sfSel.appendChild(o);
       });
@@ -5099,7 +5202,7 @@
       sfSel.value = sfCur;
       if (sfSel.value !== sfCur) sfSel.value = "";
       sfSel.disabled = !!st.smallFastModelLocked;
-      if (st.smallFastModelLocked) sfSel.title = "Set in claude-desktop-extra.jsonc - edit that file to change it";
+      if (st.smallFastModelLocked) copyAttr(sfSel, "title", "Set in claude-desktop-extra.jsonc - edit that file to change it");
       sfSel.addEventListener("change", function () {
         sfSel.disabled = true;
         call("customModelsSmallFastSet", sfSel.value).then(function (okd) {
@@ -5135,7 +5238,7 @@
       saSel.appendChild(saNone);
       (st.providers || []).forEach(function (p) {
         p.models.forEach(function (m) {
-          var o = el("option", "", p.id + " / " + m.name);
+          var o = literal("option", "", p.id + " / " + m.name);
           o.value = m.alias;
           saSel.appendChild(o);
         });
@@ -5144,7 +5247,7 @@
       saSel.value = saCur;
       if (saSel.value !== saCur) saSel.value = "";
       saSel.disabled = !!st.subagentModelLocked;
-      if (st.subagentModelLocked) saSel.title = "Set in claude-desktop-extra.jsonc - edit that file to change it";
+      if (st.subagentModelLocked) copyAttr(saSel, "title", "Set in claude-desktop-extra.jsonc - edit that file to change it");
       saSel.addEventListener("change", function () {
         saSel.disabled = true;
         call("customModelsSubagentSet", saSel.value).then(function (okd) {
@@ -5164,7 +5267,7 @@
         "Adds one line to the system prompt of every new session: the ids, the sub-agent types and how to use " +
         "them in the Agent tool and in workflows. Without it Claude only knows what your CLAUDE.md says."));
       if (st.announce && st.announceText) {
-        var anText = el("div", "cdbx-note cdbx-models-announce", st.announceText);
+        var anText = literal("div", "cdbx-note cdbx-models-announce", st.announceText);
         anMain.appendChild(anText);
       }
       anRow.appendChild(anMain);
@@ -5173,9 +5276,9 @@
       anBox.type = "button";
       anBox.setAttribute("role", "switch");
       anBox.setAttribute("aria-checked", st.announce !== false ? "true" : "false");
-      anBox.setAttribute("aria-label", "tell Claude about custom models in the system prompt");
+      copyAttr(anBox, "aria-label", "tell Claude about custom models in the system prompt");
       anBox.disabled = !!st.announceLocked;
-      if (st.announceLocked) anBox.title = "Set in claude-desktop-extra.jsonc - edit that file to change it";
+      if (st.announceLocked) copyAttr(anBox, "title", "Set in claude-desktop-extra.jsonc - edit that file to change it");
       anBox.addEventListener("click", function () {
         if (anBox.disabled) return;
         anBox.disabled = true;
@@ -5205,9 +5308,9 @@
       rcBox.type = "button";
       rcBox.setAttribute("role", "switch");
       rcBox.setAttribute("aria-checked", st.preferRemoteControl === true ? "true" : "false");
-      rcBox.setAttribute("aria-label", "prefer Remote Control in new sessions");
+      copyAttr(rcBox, "aria-label", "prefer Remote Control in new sessions");
       rcBox.disabled = !!st.preferRemoteControlLocked;
-      if (st.preferRemoteControlLocked) rcBox.title = "Set in claude-desktop-extra.jsonc - edit that file to change it";
+      if (st.preferRemoteControlLocked) copyAttr(rcBox, "title", "Set in claude-desktop-extra.jsonc - edit that file to change it");
       rcBox.addEventListener("click", function () {
         if (rcBox.disabled) return;
         rcBox.disabled = true;
@@ -5241,7 +5344,7 @@
       var card = el("div", "cdbx-models-card" + (p.locked ? " cdbx-models-locked" : ""));
       var head = el("div", "cdbx-row");
       var main = el("div", "cdbx-row-main");
-      main.appendChild(el("div", "cdbx-id", p.id + (p.locked ? " - set in claude-desktop-extra.jsonc" : "")));
+      main.appendChild(literal("div", "cdbx-id", p.id + (p.locked ? " - set in claude-desktop-extra.jsonc" : "")));
       main.appendChild(el("div", "cdbx-note", p.baseUrl +
         (p.native ? " - Anthropic's API on your API credit: the CLI's requests go as they are (prompt caching kept), " +
           "Claude models listed as claude-" + p.id + "-<model> next to the subscription's" : "") +
@@ -5296,7 +5399,8 @@
       var aside = el("div", "cdbx-row-aside");
       var test = el("button", "cdbx-clear", "test");
       test.type = "button";
-      test.title = "Send a minimal request to the first model" + (p.keyNotNeeded === true || (p.noKey && p.keySource === "none") ? " (no key needed)" : " with the stored key");
+      copyAttr(test, "title", "Send a minimal request to the first model" +
+        (p.keyNotNeeded === true || (p.noKey && p.keySource === "none") ? " (no key needed)" : " with the stored key"));
       function showTest(text, bad) {
         testLine.textContent = text;
         testLine.className = "cdbx-note cdbx-models-testline" + (bad ? " cdbx-models-warn" : "");
@@ -5308,15 +5412,15 @@
         if (!p.keyOk) { showTest("Provider " + p.id + ": no API key - edit the provider and paste one", true); return; }
         if (!p.models.length) { showTest("Provider " + p.id + ": add a model first (test sends a minimal request to the first model)", true); return; }
         test.disabled = true;
-        test.textContent = "testing...";
+        copyText(test, "testing...");
         api.customModelsTest(p.id).then(function (r) {
           test.disabled = false;
-          test.textContent = "test";
+          copyText(test, "test");
           if (failed(r)) showTest("Provider " + p.id + ": " + reason(r), true);
           else { var tt = modelsTestText(p.id, r); showTest(tt.text, tt.bad); }
         }, function (err) {
           test.disabled = false;
-          test.textContent = "test";
+          copyText(test, "test");
           showTest("Provider " + p.id + ": " + (err && err.message ? err.message : String(err)), true);
         });
       });
@@ -5331,14 +5435,14 @@
         aside.appendChild(edit);
         var del = el("button", "cdbx-clear", "remove");
         del.type = "button";
-        del.title = "Removes the provider, its models and its stored key";
+        copyAttr(del, "title", "Removes the provider, its models and its stored key");
         // Two clicks within 15 s: long enough to read the label, short
         // enough that a stray click a minute later removes nothing.
         del.addEventListener("click", function () {
           if (!del.classList.contains("cdbx-armed")) {
             del.classList.add("cdbx-armed");
-            del.textContent = "remove? click again";
-            setTimeout(function () { del.classList.remove("cdbx-armed"); del.textContent = "remove"; }, 15000);
+            copyText(del, "remove? click again");
+            setTimeout(function () { del.classList.remove("cdbx-armed"); copyText(del, "remove"); }, 15000);
             return;
           }
           call("customModelsProviderDelete", p.id).then(function (okd) {
@@ -5356,7 +5460,7 @@
       p.models.forEach(function (m) {
         var row = el("div", "cdbx-row");
         var rm = el("div", "cdbx-row-main");
-        rm.appendChild(el("div", "cdbx-id", m.name + (m.name !== m.id && m.name.indexOf(m.id + " (") !== 0 ? "  (" + m.id + ")" : "")));
+        rm.appendChild(literal("div", "cdbx-id", m.name + (m.name !== m.id && m.name.indexOf(m.id + " (") !== 0 ? "  (" + m.id + ")" : "")));
         var traits = [];
         traits.push("in the picker as " + (Array.isArray(m.listedAs) && m.listedAs.length ? m.listedAs.join(" and ") : m.alias));
         traits.push(m.context === "1m" ? "1M context" : m.context === "both" ? "200k and a 1M twin" : (m.context || "200k") + " context");
@@ -5395,21 +5499,21 @@
         // preset's knowledge when there is any; detect covers the rest.
         var fetchBtn = el("button", "cdbx-btn", "Fetch models");
         fetchBtn.type = "button";
-        fetchBtn.title = "Ask the provider which models it serves";
+        copyAttr(fetchBtn, "title", "Ask the provider which models it serves");
         fetchBtn.addEventListener("click", function () {
           if (!p.keyOk) { toast("Provider " + p.id + ": no API key - edit the provider and paste one before fetching its models", true); return; }
           var old = card.querySelector(".cdbx-models-fetched");
           if (old) old.remove();
           fetchBtn.disabled = true;
-          fetchBtn.textContent = "Fetching...";
+          copyText(fetchBtn, "Fetching...");
           api.customModelsModelsList(p.id).then(function (r) {
             fetchBtn.disabled = false;
-            fetchBtn.textContent = "Fetch models";
+            copyText(fetchBtn, "Fetch models");
             if (failed(r)) { toast("Could not list models: " + reason(r), true); return; }
             card.insertBefore(fetchedList(p, r), actions);
           }, function (err) {
             fetchBtn.disabled = false;
-            fetchBtn.textContent = "Fetch models";
+            copyText(fetchBtn, "Fetch models");
             toast("Could not list models: " + (err && err.message ? err.message : String(err)), true);
           });
         });
@@ -5516,7 +5620,7 @@
       var c = el("input", "cdbx-input");
       c.type = type;
       c.value = value || "";
-      if (placeholder) c.placeholder = placeholder;
+      if (placeholder) copyAttr(c, "placeholder", placeholder);
       c.autocomplete = "off";
       c.spellcheck = false;
       return c;
@@ -5539,7 +5643,7 @@
         none.value = "";
         preset.appendChild(none);
         st.presets.forEach(function (pr) {
-          var o = el("option", "", pr.label + " - " + pr.baseUrl);
+          var o = literal("option", "", pr.label + " - " + pr.baseUrl);
           o.value = pr.id;
           preset.appendChild(o);
         });
@@ -5561,7 +5665,7 @@
       form.appendChild(noKeyWarn);
       function syncNoKey() {
         noKeyWarn.style.display = noKey.checked && url.value.trim() && !loopbackUrl(url.value.trim()) ? "" : "none";
-        if (!keyStored) key.placeholder = noKey.checked ? "none needed - type one only if the endpoint wants it" : (key.dataset.hint || "API key");
+        if (!keyStored) copyAttr(key, "placeholder", noKey.checked ? "none needed - type one only if the endpoint wants it" : (key.dataset.hint || "API key"));
       }
       noKey.addEventListener("change", syncNoKey);
       url.addEventListener("input", syncNoKey);
@@ -5600,22 +5704,25 @@
       });
       var detect = el("button", "cdbx-clear", "detect");
       detect.type = "button";
-      detect.title = "Send one minimal request with each level to this provider's first model and tick the ones it accepts";
       detect.disabled = !(existing && existing.keyOk && existing.models.length);
-      if (detect.disabled) detect.title = existing ? (existing.keyOk ? "Needs at least one model" : "Needs the key and at least one model") : "Save the provider and add a model first";
+      var detectHint = "Send one minimal request with each level to this provider's first model and tick the ones it accepts";
+      if (!existing) detectHint = "Save the provider and add a model first";
+      else if (!existing.keyOk) detectHint = "Needs the key and at least one model";
+      else if (!existing.models.length) detectHint = "Needs at least one model";
+      copyAttr(detect, "title", detectHint);
       detect.addEventListener("click", function () {
         detect.disabled = true;
-        detect.textContent = "detecting...";
+        copyText(detect, "detecting...");
         api.customModelsEffortProbe(existing.id, "").then(function (r) {
           detect.disabled = false;
-          detect.textContent = "detect";
+          copyText(detect, "detect");
           if (failed(r)) { toast("Could not detect: " + reason(r), true); return; }
           EFFORT_LEVELS.forEach(function (lv) { levelBoxes[lv].checked = r.accepted.indexOf(lv) !== -1; });
           var refused = Object.keys(r.rejected || {});
           toast(existing.id + " accepts " + r.accepted.join(", ") + (refused.length ? " - refused: " + refused.join(", ") : "") + " - Save to apply");
         }, function (err) {
           detect.disabled = false;
-          detect.textContent = "detect";
+          copyText(detect, "detect");
           toast("Could not detect: " + (err && err.message ? err.message : String(err)), true);
         });
       });
@@ -5697,7 +5804,7 @@
       var avail = Array.isArray(p.effort) && p.effort.length ? p.effort : EFFORT_LEVELS;
       var effort = el("select", "cdbx-select");
       avail.forEach(function (lv) {
-        var o = el("option", "", lv);
+        var o = literal("option", "", lv);
         o.value = lv;
         effort.appendChild(o);
       });
@@ -5761,7 +5868,7 @@
         (defaults.description ? " Generated: \"" + defaults.description + "\"" : ""));
       var agentPrompt = el("textarea", "cdbx-area cdbx-models-agent-prompt");
       agentPrompt.value = existing ? existing.agentPrompt || "" : "";
-      agentPrompt.placeholder = "generated";
+      copyAttr(agentPrompt, "placeholder", "generated");
       agentPrompt.spellcheck = false;
       field(form, "Sub-agent prompt", agentPrompt,
         "Its system prompt. Empty: a generic one." + (defaults.prompt ? " Generated: \"" + defaults.prompt + "\"" : ""));
@@ -5941,13 +6048,13 @@
     }
     var clearBtn = el("button", "cdbx-clear cdbx-hide", "clear");
     clearBtn.type = "button";
-    clearBtn.title = "Remove your overrides of these flags and follow Anthropic again";
+    copyAttr(clearBtn, "title", "Remove your overrides of these flags and follow Anthropic again");
     aside.appendChild(clearBtn);
     var toggle = el("button", "cdbx-switch");
     toggle.type = "button";
     toggle.setAttribute("role", "switch");
     toggle.setAttribute("aria-checked", "false");
-    toggle.setAttribute("aria-label", "let Code sessions use Computer Use");
+    copyAttr(toggle, "aria-label", "let Code sessions use Computer Use");
     toggle.disabled = true;
     aside.appendChild(toggle);
     list.appendChild(node);
@@ -5971,7 +6078,7 @@
         : "Anthropic has this on for your account. To force a flag off, use the Anthropic page.";
       clearBtn.disabled = false;
       clearBtn.classList.toggle("cdbx-hide", !st.canClear);
-      stateLine.textContent = st.line;
+      copyText(stateLine, st.line);
       if (restart) restart.classList.toggle("cdbx-hide", !(st.pending || (changed && !st.runningKnown)));
     }
 
@@ -6218,7 +6325,7 @@
         if (has() && !clearBtn) {
           clearBtn = el("button", "cdbx-clear", "clear");
           clearBtn.type = "button";
-          clearBtn.title = "Remove this override and follow Anthropic again";
+          copyAttr(clearBtn, "title", "Remove this override and follow Anthropic again");
           clearBtn.addEventListener("click", function () {
             api.flagsUnset(id).then(function (res) {
               if (failed(res)) { toast("Could not clear " + id + ": " + reason(res), true); return; }
@@ -6238,7 +6345,7 @@
       }
       sync();
       if (locked) {
-        toggle.title = "Edit claude-desktop-extra.jsonc to change this flag";
+        copyAttr(toggle, "title", "Edit claude-desktop-extra.jsonc to change this flag");
         return;
       }
       toggle.disabled = false;
@@ -6305,7 +6412,7 @@
 
       var search = el("input", "cdbx-search");
       search.type = "search";
-      search.placeholder = "Filter " + catalog.entries.length + " flags by id or description";
+      copyAttr(search, "placeholder", "Filter {count} flags by id or description", catalog.entries.length);
       panel.appendChild(search);
       focusFilter(search);
 
@@ -6344,7 +6451,7 @@
         var id = entry.id;
         var node = el("div", "cdbx-row");
         var main = el("div", "cdbx-row-main");
-        main.appendChild(el("div", "cdbx-id", id));
+        main.appendChild(literal("div", "cdbx-id", id));
         if (entry.note) main.appendChild(el("div", "cdbx-note" + (entry.warn ? " cdbx-warn" : ""), entry.note));
         var stateLine = el("div", "cdbx-state", origin(id));
         main.appendChild(stateLine);
@@ -6365,7 +6472,7 @@
           var text = current && current.value !== undefined
             ? JSON.stringify(current.value)
             : "not set";
-          var chip = el("div", "cdbx-value", text);
+          var chip = literal("div", "cdbx-value", text);
           chip.title = text;
           aside.appendChild(chip);
           stateLine.textContent = origin(id) + " - value flag, read-only here";
@@ -6385,7 +6492,7 @@
           stateLine.textContent = origin(id) + " - locked by claude-desktop-extra";
         } else if (lockedJsonc) {
           toggle.disabled = true;
-          toggle.title = "Edit claude-desktop-extra.jsonc to change this flag";
+          copyAttr(toggle, "title", "Edit claude-desktop-extra.jsonc to change this flag");
         }
 
         var clearBtn = null;
@@ -6394,14 +6501,14 @@
           if (has && !clearBtn) {
             clearBtn = el("button", "cdbx-clear", "clear");
             clearBtn.type = "button";
-            clearBtn.title = "Remove this override and follow your account again";
+            copyAttr(clearBtn, "title", "Remove this override and follow your account again");
             clearBtn.addEventListener("click", function () {
               api.flagsUnset(id).then(function (res) {
                 if (failed(res)) { toast("Could not clear " + id + ": " + reason(res), true); return; }
                 delete overrides[id];
                 if (effective[id]) delete effective[id];
                 toggle.setAttribute("aria-checked", isOn(id) ? "true" : "false");
-                stateLine.textContent = origin(id);
+                copyText(stateLine, origin(id));
                 syncClear();
                 flash();
                 toast("Cleared the override for " + id + " - restart to pick it up");
@@ -6425,7 +6532,7 @@
             if (failed(res)) { toast("Could not save " + id + ": " + reason(res), true); return; }
             overrides[id] = next;
             toggle.setAttribute("aria-checked", next ? "true" : "false");
-            stateLine.textContent = origin(id);
+            copyText(stateLine, origin(id));
             syncClear();
             flash();
             toast(id + " set to " + next + " - saved, restart to pick it up");
@@ -6518,6 +6625,36 @@
     return String(value);
   }
 
+  function extraLanguagePicker(panel) {
+    var row = el("label", "cdbx-row");
+    var main = el("span", "cdbx-row-main");
+    main.appendChild(el("span", "cdbx-label", "Extra language"));
+    main.appendChild(el("span", "cdbx-note", "Only changes the Extra settings in this profile."));
+    row.appendChild(main);
+    var select = el("select", "cdbx-select cdbx-extra-locale");
+    var follow = el("option", "", "Follow Claude");
+    follow.value = "";
+    select.appendChild(follow);
+    [["zh-Hans", "中文（简体）"], ["zh-Hant", "中文（繁體）"], ["en", "English"]].forEach(function (pair) {
+      var option = literal("option", "", pair[1]);
+      option.value = pair[0];
+      select.appendChild(option);
+    });
+    select.value = preference;
+    select.addEventListener("change", function () {
+      preference = select.value;
+      syncLanguage();
+      try {
+        if (preference) localStorage.setItem(localeKey, preference);
+        else localStorage.removeItem(localeKey);
+      } catch (e) {
+        toast("Could not save the Extra language. This choice applies to this window only.", true);
+      }
+    });
+    row.appendChild(select);
+    panel.appendChild(row);
+  }
+
   function renderDeploy(panel, target) {
     clear(panel);
     panel.appendChild(el("div", "cdbx-h1", "Deployment"));
@@ -6525,6 +6662,8 @@
       "Personal claude.ai (1P) or your own inference backend (3P) - Bedrock, Vertex AI, Azure AI Foundry " +
       "or any Anthropic-compatible gateway. Both the switch and the values below are written to this " +
       "profile's own config directory, so no root and no enterprise policy file is needed."));
+
+    if (localApp) extraLanguagePicker(panel);
 
     if (!api || typeof api.deployRead !== "function") {
       panel.appendChild(el("div", "cdbx-error",
@@ -6558,7 +6697,7 @@
     var card = el("div", "cdbx-mode");
     var live = el("div", "cdbx-mode-live");
     live.appendChild(el("div", "cdbx-mode-now", "Running now: " + modeName(state.running)));
-    live.appendChild(el("div", "cdbx-mode-path", state.paths.userData));
+    live.appendChild(literal("div", "cdbx-mode-path", state.paths.userData));
     card.appendChild(live);
 
     // Undoing the mode choice itself: the same "clear" the Anthropic Features panel offers
@@ -6567,17 +6706,17 @@
     // the file forever and keeps overriding the stored configuration.
     var modeClear = el("button", "cdbx-clear", "clear");
     modeClear.type = "button";
-    modeClear.title = "Forget the saved choice and let the stored configuration decide again";
+    copyAttr(modeClear, "title", "Forget the saved choice and let the stored configuration decide again");
     card.appendChild(modeClear);
 
     var seg = el("div", "cdbx-seg");
     seg.setAttribute("role", "group");
-    seg.setAttribute("aria-label", "deployment mode");
+    copyAttr(seg, "aria-label", "deployment mode");
     var segButtons = {};
     ["1p", "3p"].forEach(function (mode) {
       var b = el("button", "cdbx-seg-b", MODE_SHORT[mode]);
       b.type = "button";
-      b.title = modeName(mode);
+      copyAttr(b, "title", modeName(mode));
       b.setAttribute("aria-pressed", expected === mode ? "true" : "false");
       seg.appendChild(b);
       segButtons[mode] = b;
@@ -6607,8 +6746,10 @@
       var from = state.source === "managed" ? "the managed policy file"
         : state.source === "local" ? "the stored configuration"
         : "no stored configuration";
-      nextLine.textContent = "Next start: " + modeName(expected) + " - decided from " + from +
-        (state.persisted ? " and the saved deploymentMode \"" + state.persisted + "\"" : "");
+      composedText(nextLine, function () {
+        return tr("Next start: ") + tr(modeName(expected)) + tr(" - decided from ") + tr(from) +
+          (state.persisted ? tr(" and the saved deploymentMode \"") + state.persisted + "\"" : "");
+      });
       if (expected === state.running) notice.classList.add("cdbx-hide");
       else notice.classList.remove("cdbx-hide");
       // Nothing saved, nothing to clear - and with an enterprise policy forcing
@@ -6693,7 +6834,7 @@
       none.value = "";
       select.appendChild(none);
       entries.forEach(function (e) {
-        var opt = el("option", "", (e.name || "unnamed") + " (" + e.id.slice(0, 8) + ")");
+        var opt = literal("option", "", (e.name || "unnamed") + " (" + e.id.slice(0, 8) + ")");
         opt.value = e.id;
         select.appendChild(opt);
       });
@@ -6733,22 +6874,22 @@
     // finding each one again. Two clicks, because it does throw away real work.
     var clearAll = el("button", "cdbx-clear cdbx-sec-act", "clear all");
     clearAll.type = "button";
-    clearAll.title = "Remove every key from this configuration - the file and its name stay";
+    copyAttr(clearAll, "title", "Remove every key from this configuration - the file and its name stay");
     var armed = null;
     function disarm() {
       if (armed) { clearTimeout(armed); armed = null; }
-      clearAll.textContent = "clear all";
+      copyText(clearAll, "clear all");
       clearAll.classList.remove("cdbx-armed");
     }
     function syncSetCount() {
       var n = Object.keys(values).length;
-      setCount.textContent = String(n) + " set";
+      copyText(setCount, "{count} set", n);
       if (n && state.editable) clearAll.classList.remove("cdbx-hide");
       else { clearAll.classList.add("cdbx-hide"); disarm(); }
     }
     clearAll.addEventListener("click", function () {
       if (!armed) {
-        clearAll.textContent = "click again to clear " + Object.keys(values).length + " keys";
+        copyText(clearAll, "click again to clear {count} keys", Object.keys(values).length);
         clearAll.classList.add("cdbx-armed");
         armed = setTimeout(disarm, 5000);
         return;
@@ -6777,7 +6918,7 @@
     var tools = el("div", "cdbx-tools");
     var search = el("input", "cdbx-search cdbx-search-inline");
     search.type = "search";
-    search.placeholder = "Filter keys";
+    copyAttr(search, "placeholder", "Filter keys");
     tools.appendChild(search);
     focusFilter(search);
     var allBox = el("label", "cdbx-check");
@@ -6798,14 +6939,14 @@
     }
 
     function rowNote(entry, value) {
-      if (entry.lock) return "read-only: " + entry.lock;
-      if (readOnly) return "read-only while the managed policy file is active";
+      if (entry.lock) return tr("read-only: ") + tr(entry.lock);
+      if (readOnly) return tr("read-only while the managed policy file is active");
       if (isSet(value)) {
-        if (entry.kind === "secret") return "stored - type a new value to replace it";
-        return "set in this configuration";
+        if (entry.kind === "secret") return tr("stored - type a new value to replace it");
+        return tr("set in this configuration");
       }
-      var bits = ["not set"];
-      if (entry.dflt !== undefined) bits.push("Claude Desktop default: " + JSON.stringify(entry.dflt));
+      var bits = [tr("not set")];
+      if (entry.dflt !== undefined) bits.push(tr("Claude Desktop default: ") + JSON.stringify(entry.dflt));
       return bits.join(" - ");
     }
 
@@ -6827,7 +6968,7 @@
       var line = el("div", "cdbx-note cdbx-deploy-ollama" + (t.bad ? " cdbx-warn" : ""), t.text);
       var again = el("button", "cdbx-clear", "check again");
       again.type = "button";
-      again.title = "Ask the Ollama server at this address again";
+      copyAttr(again, "title", "Ask the Ollama server at this address again");
       again.addEventListener("click", function () { again.disabled = true; probeOllama(); });
       line.appendChild(again);
       ollamaMain.appendChild(line);
@@ -6859,9 +7000,10 @@
       else if (entry.scope === "1p") head2.appendChild(el("span", "cdbx-tag", "1P"));
       else head2.appendChild(el("span", "cdbx-tag", "1P + 3P"));
       main.appendChild(head2);
-      main.appendChild(el("div", "cdbx-id", entry.key));
+      main.appendChild(literal("div", "cdbx-id", entry.key));
       if (entry.note) main.appendChild(el("div", "cdbx-note", entry.note));
-      var stateLine = el("div", "cdbx-state", rowNote(entry, value));
+      var stateLine = el("div", "cdbx-state");
+      var paintNote = composedText(stateLine, function () { return rowNote(entry, values[entry.key]); });
       main.appendChild(stateLine);
       node.appendChild(main);
 
@@ -6881,7 +7023,7 @@
         if (has && !clearBtn && !readOnly && !entry.lock) {
           clearBtn = el("button", "cdbx-clear", "clear");
           clearBtn.type = "button";
-          clearBtn.title = "Remove this key from the configuration file";
+          copyAttr(clearBtn, "title", "Remove this key from the configuration file");
           clearBtn.addEventListener("click", function () { save(null); });
           aside.insertBefore(clearBtn, aside.firstChild);
         } else if ((!has || readOnly) && clearBtn) {
@@ -6927,14 +7069,14 @@
       // Repaint a control from `values` after a rejected write.
       function paint() {
         var v = values[entry.key];
-        stateLine.textContent = rowNote(entry, v);
+        paintNote();
         if (!control) return;
         if (entry.kind === "bool") control.setAttribute("aria-checked", v === true ? "true" : "false");
         else if (entry.kind === "secret") {
           // The field itself never holds the credential; only the placeholder
           // says whether one is stored, so it has to follow.
           control.value = "";
-          control.placeholder = isSet(v) ? "stored - type to replace" : "not set";
+          copyAttr(control, "placeholder", isSet(v) ? "stored - type to replace" : "not set");
         } else control.value = showValue(entry, v);
       }
 
@@ -6956,7 +7098,7 @@
         empty.value = "";
         control.appendChild(empty);
         entry.options.forEach(function (o) {
-          var opt = el("option", "", o);
+          var opt = literal("option", "", o);
           opt.value = o;
           control.appendChild(opt);
         });
@@ -6976,7 +7118,7 @@
         control.rows = entry.kind === "json" ? 4 : 3;
         control.spellcheck = false;
         control.value = showValue(entry, value);
-        control.placeholder = entry.kind === "json" ? "{ }" : "one entry per line";
+        copyAttr(control, "placeholder", entry.kind === "json" ? "{ }" : "one entry per line");
         control.disabled = readOnly || !!entry.lock;
         var saveBtn = el("button", "cdbx-clear", "save");
         saveBtn.type = "button";
@@ -7000,11 +7142,11 @@
         if (entry.kind === "num") control.step = "any";
         if (entry.kind === "secret") {
           control.value = "";
-          control.placeholder = isSet(value) ? "stored - type to replace" : "not set";
+          copyAttr(control, "placeholder", isSet(value) ? "stored - type to replace" : "not set");
           control.autocomplete = "off";
         } else {
           control.value = showValue(entry, value);
-          control.placeholder = entry.dflt !== undefined ? String(entry.dflt) : "not set";
+          copyAttr(control, "placeholder", entry.dflt !== undefined ? String(entry.dflt) : "not set");
         }
         control.disabled = readOnly || !!entry.lock;
         var commit = function () {
@@ -7035,8 +7177,7 @@
     function visible(entry, needle) {
       if (needle) {
         return entry.key.toLowerCase().indexOf(needle) >= 0 ||
-          entry.label.toLowerCase().indexOf(needle) >= 0 ||
-          (entry.note || "").toLowerCase().indexOf(needle) >= 0;
+          [entry.label, entry.note, tr(entry.label), tr(entry.note)].join(" ").toLowerCase().indexOf(needle) >= 0;
       }
       if (!entry.only) return true;
       if (allInput.checked) return true;
@@ -7090,7 +7231,7 @@
     var rawOpen = false;
     rawToggle.addEventListener("click", function () {
       rawOpen = !rawOpen;
-      rawToggle.textContent = rawOpen ? "Hide the configuration file" : "Show the configuration file";
+      copyText(rawToggle, rawOpen ? "Hide the configuration file" : "Show the configuration file");
       if (!rawOpen) { rawBox.classList.add("cdbx-hide"); return; }
       rawBox.classList.remove("cdbx-hide");
       clear(rawBox);
@@ -7347,7 +7488,7 @@
     pill.setAttribute("data-keyboard-shortcut-input", "");
     pill.setAttribute("aria-label", "Quick write key for " + item.title + ": " + shown);
     pill.setAttribute("aria-describedby", feedback.id);
-    if (item.editable) pill.title = "Click, then press and let go of the key (Escape to cancel, Backspace for the default)";
+    if (item.editable) copyAttr(pill, "title", "Click, then press and let go of the key (Escape to cancel, Backspace for the default)");
     else {
       pill.setAttribute("aria-disabled", "true");
       pill.title = item.locked ? "Edit claude-desktop-extra.jsonc to change this" : hk.asking ? "Answer the open window first" : "This key cannot be changed here";
@@ -7537,16 +7678,19 @@
       stMain.appendChild(el("div", "cdbx-id", "Enable custom shortcuts"));
       var stLine = el("div", "cdbx-state");
       var bound = typeof state.boundCount === "number" ? state.boundCount : 0;
-      if (state.enabled) {
-        stLine.textContent = bound
-          ? "On - " + bound + " shortcut" + (bound === 1 ? "" : "s") + " active"
-          : "On - click a shortcut pill below and press a key combination";
-      } else {
-        stLine.textContent = bound
-          ? "Off - " + bound + " shortcut" + (bound === 1 ? "" : "s") + " saved (toggle on or assign a key to activate)"
-          : "Off - unbound by default; upstream shortcuts stay untouched";
-      }
-      if (state.enabledLocked) stLine.textContent += " (set in claude-desktop-extra.jsonc)";
+      composedText(stLine, function () {
+        var status;
+        if (state.enabled) {
+          status = bound
+            ? tr("On - {count} shortcut" + (bound === 1 ? "" : "s") + " active", bound)
+            : tr("On - click a shortcut pill below and press a key combination");
+        } else {
+          status = bound
+            ? tr("Off - {count} shortcut" + (bound === 1 ? "" : "s") + " saved (toggle on or assign a key to activate)", bound)
+            : tr("Off - unbound by default; upstream shortcuts stay untouched");
+        }
+        return status + (state.enabledLocked ? tr(" (set in claude-desktop-extra.jsonc)") : "");
+      });
       stMain.appendChild(stLine);
       stRow.appendChild(stMain);
 
@@ -7555,9 +7699,9 @@
       flip.type = "button";
       flip.setAttribute("role", "switch");
       flip.setAttribute("aria-checked", state.enabled ? "true" : "false");
-      flip.setAttribute("aria-label", "enable custom keyboard shortcuts");
+      copyAttr(flip, "aria-label", "enable custom keyboard shortcuts");
       flip.disabled = !!state.enabledLocked;
-      if (state.enabledLocked) flip.title = "Edit claude-desktop-extra.jsonc to change this";
+      if (state.enabledLocked) copyAttr(flip, "title", "Edit claude-desktop-extra.jsonc to change this");
       flip.addEventListener("click", function () {
         if (flip.disabled || typeof api.customShortcutsSet !== "function") return;
         flip.disabled = true;
@@ -7582,7 +7726,9 @@
       // 2. Shortcut actions
       var actHead = el("div", "cdbx-sec-h");
       actHead.appendChild(el("span", "cdbx-sec-t", "Actions"));
-      actHead.appendChild(el("span", "cdbx-sec-n", actions.length + " action" + (actions.length === 1 ? "" : "s")));
+      var actionCount = el("span", "cdbx-sec-n");
+      copyText(actionCount, actions.length === 1 ? "{count} action" : "{count} actions", actions.length);
+      actHead.appendChild(actionCount);
       host.appendChild(actHead);
 
       var actList = el("div", "cdbx-list");
@@ -7615,8 +7761,8 @@
         scopeSel.appendChild(optGlobal);
         scopeSel.value = act.scope === "global" ? "global" : "app";
         scopeSel.disabled = !!(act.locked || act.globalOnly);
-        if (act.globalOnly) scopeSel.title = "This action works as a Global shortcut only";
-        if (act.locked) scopeSel.title = "Edit claude-desktop-extra.jsonc to change this";
+        if (act.globalOnly) copyAttr(scopeSel, "title", "This action works as a Global shortcut only");
+        if (act.locked) copyAttr(scopeSel, "title", "Edit claude-desktop-extra.jsonc to change this");
         scopeSel.addEventListener("change", function () {
           if (act.locked || typeof api.customShortcutsScope !== "function") return;
           var nextScope = scopeSel.value === "global" ? "global" : "app";
@@ -7649,9 +7795,9 @@
         pill.setAttribute("aria-label", "Shortcut for " + act.title + ": " + (act.accelerator || "not set"));
         if (act.locked) {
           pill.setAttribute("aria-disabled", "true");
-          pill.title = "Edit claude-desktop-extra.jsonc to change this";
+          copyAttr(pill, "title", "Edit claude-desktop-extra.jsonc to change this");
         } else {
-          pill.title = "Click and press your shortcut (Escape to cancel, Backspace to clear)";
+          copyAttr(pill, "title", "Click and press your shortcut (Escape to cancel, Backspace to clear)");
         }
 
         var pillText = el("span", "cdbx-sc-pill-text", act.accelerator || "Click to record");
@@ -7722,7 +7868,7 @@
           if (!recording) return;
           recording = false;
           pill.classList.remove("cdbx-sc-recording");
-          pillText.textContent = act.accelerator || "Click to record";
+          copyText(pillText, act.accelerator || "Click to record");
           notifyRecording(false);
         }
 
@@ -7733,7 +7879,7 @@
           pill.classList.add("cdbx-sc-recording");
           pill.classList.remove("cdbx-sc-bad");
           feedback.style.display = "none";
-          pillText.textContent = "Press shortcut…";
+          copyText(pillText, "Press shortcut…");
           notifyRecording(true);
           try { pill.focus({ preventScroll: true }); } catch (e) { try { pill.focus(); } catch (e2) {} }
         }
@@ -7745,7 +7891,7 @@
             busy = false;
             if (failed(res)) {
               setPillError(reason(res), false);
-              if (recording) pillText.textContent = "Press shortcut…";
+              if (recording) copyText(pillText, "Press shortcut…");
               return;
             }
             recording = false;
@@ -7764,7 +7910,7 @@
           }, function (err) {
             busy = false;
             setPillError((err && err.message) ? err.message : String(err), false);
-            if (recording) pillText.textContent = "Press shortcut…";
+            if (recording) copyText(pillText, "Press shortcut…");
           });
         }
 
@@ -7792,7 +7938,7 @@
           var clr = el("button", "cdbx-sc-clear", "×");
           clr.type = "button";
           clr.setAttribute("aria-label", "Clear shortcut for " + act.title);
-          clr.title = "Clear shortcut";
+          copyAttr(clr, "title", "Clear shortcut");
           clr.addEventListener("mousedown", function (ev) {
             ev.preventDefault();
             ev.stopPropagation();
@@ -7829,7 +7975,7 @@
       actions.forEach(function (act) {
         var cmd = (state.cliCommand || "claude-desktop") + " " + cliFlag + " " + act.slug;
         var cliRow = el("div", "cdbx-sc-cli-row");
-        var codeEl = el("code", null, cmd);
+        var codeEl = literal("code", null, cmd);
         var copyBtn = el("button", "cdbx-btn", "Copy");
         copyBtn.type = "button";
         copyBtn.setAttribute("aria-label", "Copy CLI command for " + act.title);
@@ -7854,13 +8000,13 @@
       var resetArmed = null;
       function disarmReset() {
         if (resetArmed) { clearTimeout(resetArmed); resetArmed = null; }
-        resetBtn.textContent = "Reset all shortcuts";
+        copyText(resetBtn, "Reset all shortcuts");
         resetBtn.classList.remove("cdbx-armed");
       }
       resetBtn.addEventListener("click", function () {
         if (resetBtn.disabled) return;
         if (!resetArmed) {
-          resetBtn.textContent = "Click again to reset all shortcuts";
+          copyText(resetBtn, "Click again to reset all shortcuts");
           resetBtn.classList.add("cdbx-armed");
           resetArmed = setTimeout(disarmReset, 5000);
           return;
@@ -8194,7 +8340,7 @@
     // Themes
     { kind: "themes", title: "Overlay", rowTitle: "Overlay",
       keywords: "matugen pywal wallust wallpaper generated theme merge overlay" },
-    { kind: "themes", title: "Backdrop", rowTitle: "Backdrop",
+    { kind: "themes", title: "Backdrop", rowTitle: "Animated backdrop",
       keywords: "animated svg backdrop scene frosted glass wallpaper" },
     // Deployment
     { kind: "deploy", title: "Deployment mode (1P / 3P)",
@@ -8369,7 +8515,7 @@
         var meta = EXTRA_SEARCH_SECTIONS[kind] || { title: nav ? nav.label : kind, keywords: "" };
         buckets[kind] = {
           kind: kind,
-          sectionTitle: meta.title,
+          sectionTitle: tr(meta.title),
           icon: nav ? nav.icon : ICON_FEATURES,
           sectionScore: 999,
           nameMatched: false,
@@ -8384,7 +8530,9 @@
     for (var i = 0; i < NAV_ITEMS.length; i++) {
       var nav = NAV_ITEMS[i];
       var meta = EXTRA_SEARCH_SECTIONS[nav.kind] || { title: nav.label, keywords: "" };
-      var s = matchScore(meta.title + " " + nav.label, meta.keywords, tokens, 0);
+      var titles = tr(meta.title) + " " + tr(nav.label);
+      var original = meta.title + " " + nav.label;
+      var s = matchScore(titles + (titles === original ? "" : " " + original), meta.keywords, tokens, 0);
       if (s >= 0) {
         var b = bucketFor(nav.kind);
         b.sectionScore = Math.min(b.sectionScore, s);
@@ -8399,11 +8547,11 @@
       if (!kinds[item.kind]) continue;
       pool.push({
         kind: item.kind,
-        title: item.title,
-        keywords: item.keywords || "",
+        title: tr(item.title),
+        keywords: item.title + " " + (item.keywords || ""),
         tier: 2,
         minLen: 1,
-        target: item.section ? { section: item.section } : item.rowTitle ? { rowTitle: item.rowTitle } : null
+        target: item.section ? { section: item.section } : item.rowTitle ? { rowTitle: tr(item.rowTitle) } : null
       });
     }
     for (var d = 0; d < st.dynamicItems.length; d++) {
@@ -8414,13 +8562,16 @@
     for (var p = 0; p < pool.length; p++) {
       var entry = pool[p];
       if (entry.minLen && q.length < entry.minLen) continue;
-      var sc = matchScore(entry.title, entry.keywords, tokens, entry.tier);
+      // Dynamic themes and models may be user-named. Only our shortcuts and
+      // deployment labels are translated here, in the current language.
+      var title = entry.kind === "shortcuts" || entry.kind === "deploy" ? tr(entry.title) : entry.title;
+      var sc = matchScore(title, entry.keywords + " " + entry.title, tokens, entry.tier);
       if (sc < 0) continue;
       var bk = bucketFor(entry.kind);
       var dedup = entry.title.toLowerCase();
       if (bk.seen[dedup]) continue;
       bk.seen[dedup] = 1;
-      bk.children.push({ title: entry.title, score: sc, target: entry.target || null });
+      bk.children.push({ title: title, score: sc, target: entry.target || null });
       if (sc < bk.sectionScore) bk.sectionScore = sc;
     }
 
@@ -8471,7 +8622,7 @@
           type: "more",
           kind: grp.kind,
           count: rest,
-          title: "+" + rest + " more"
+          title: tr("+{count} more", rest)
         });
       }
     }
@@ -8504,7 +8655,7 @@
     var cur = 0;
     for (var m = 0; m < merged.length; m++) {
       if (merged[m][0] > cur) node.appendChild(document.createTextNode(str.slice(cur, merged[m][0])));
-      node.appendChild(el("mark", "cdbx-sr-mark", str.slice(merged[m][0], merged[m][1])));
+      node.appendChild(literal("mark", "cdbx-sr-mark", str.slice(merged[m][0], merged[m][1])));
       cur = merged[m][1];
     }
     if (cur < str.length) node.appendChild(document.createTextNode(str.slice(cur)));
@@ -8850,6 +9001,7 @@
       }, 0);
     }
 
+    st.syncLanguage = scheduleSync;
     st.onFocusIn = function (ev) {
       if (!isSettingsSearchInput(ev.target)) return;
       st.input = ev.target;
@@ -9193,6 +9345,8 @@
     pending = setTimeout(function () { pending = null; safeScan(); }, 80);
   });
   observer.observe(document.body, { childList: true, subtree: true });
+  var languageObserver = new MutationObserver(syncLanguage);
+  languageObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
   safeScan();
 
   return "extra-settings: installed, watching for the settings dialog";

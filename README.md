@@ -1,20 +1,17 @@
-# Claude Desktop for Linux
+# Claude Desktop Next
 
-[![Claude Desktop](https://img.shields.io/endpoint?url=https://patrickjaja.github.io/claude-desktop-extra/badges/version-check.json)](https://claude.ai/download)
-[![Build & Release](https://github.com/patrickjaja/claude-desktop-extra/actions/workflows/build-and-release.yml/badge.svg)](https://github.com/patrickjaja/claude-desktop-extra/actions/workflows/build-and-release.yml)
-[![Website](https://img.shields.io/badge/Website-Landing_Page-a78bfa?logo=github)](https://patrickjaja.github.io/claude-desktop-extra/)
-[![Reddit](https://img.shields.io/badge/Reddit-Discussion-FF4500?logo=reddit&logoColor=white)](https://www.reddit.com/r/ClaudeAI/comments/1r871b0/claude_desktop_on_linux_chat_cowork_code/)
-[![Pacman repo](https://img.shields.io/endpoint?url=https://patrickjaja.github.io/claude-desktop-extra/badges/pacman-repo.json)](https://github.com/patrickjaja/claude-desktop-extra#arch-linux--manjaro-pacman-repository)
-[![APT repo](https://img.shields.io/endpoint?url=https://patrickjaja.github.io/claude-desktop-extra/badges/apt-repo.json)](https://github.com/patrickjaja/claude-desktop-extra#debian--ubuntu-apt-repository)
-[![RPM repo](https://img.shields.io/endpoint?url=https://patrickjaja.github.io/claude-desktop-extra/badges/rpm-repo.json)](https://github.com/patrickjaja/claude-desktop-extra#fedora--rhel-dnf-repository)
-[![AppImage](https://img.shields.io/endpoint?url=https://patrickjaja.github.io/claude-desktop-extra/badges/appimage.json)](https://github.com/patrickjaja/claude-desktop-extra#appimage-any-distro)
-[![Nix flake](https://img.shields.io/endpoint?url=https://patrickjaja.github.io/claude-desktop-extra/badges/nix.json)](https://github.com/patrickjaja/claude-desktop-extra#nixos--nix)
+Claude Desktop Next is an independently maintained Linux packaging project for Claude Desktop. It builds on Anthropic’s official Linux `.deb` and adds [Computer Use](#computer-use), [custom themes](#custom-themes), [multiple profiles](#multiple-profiles), [Quick Entry](#quick-entry), and [Quick write on Wayland](#quick-write).
 
-**Anthropic's official Claude Desktop Linux build, repackaged for Arch, Fedora/RHEL, NixOS and AppImage (plus our own `.deb`), with Linux-only extras on top:** [Computer Use](#computer-use), [Install as app](#install-as-app-artifacts), [custom themes](#custom-themes), [multiple profiles](#multiple-profiles), [Quick Entry](#quick-entry), [Quick write on Wayland](#quick-write), and more under [Settings → Extra](#the-extra-settings).
-
-Everything else - Chat, Cowork, Claude Code, Browser Tools, 3P inference - is Anthropic's own build. New upstream releases reach you automatically through your package manager. On Ubuntu 22.04+ / Debian 12+ you can also install [Anthropic's official `.deb`](https://code.claude.com/docs/en/desktop-linux) directly; this package is the same app with [Linux fixes](docs/patches.md#linux-compatibility) and the extras above.
+Thanks to Patrick Jaja and the contributors to [claude-desktop-extra](https://github.com/patrickjaja/claude-desktop-extra) for the Linux packaging, patch framework, and desktop integrations that made this project possible.
 
 ## Quick install
+
+To try Claude Desktop Next on Arch Linux or CachyOS, [build it from source](#development). The package currently uses the name `claude-desktop-extra`.
+
+<details>
+<summary>Upstream installation reference for claude-desktop-extra</summary>
+
+The commands below install upstream builds of `claude-desktop-extra` and follow their release channels. Ubuntu 22.04+ and Debian 12+ users can also install [Anthropic’s official `.deb`](https://code.claude.com/docs/en/desktop-linux).
 
 | Distro | Command |
 |--------|---------|
@@ -213,9 +210,11 @@ Fingerprint: 825A 7D15 D78B ABE4 5646  D5DF 3824 09F5 9790 8867
 Check it with `curl -fsSL https://patrickjaja.github.io/claude-desktop-extra/gpg-key.asc | gpg --show-keys --with-fingerprint`.
 </details>
 
+</details>
+
 ## The "Extra" Settings
 
-Settings → **Extra** holds everything this project adds, no config file or `sudo` needed:
+Settings → **Extra** follows Claude’s interface language for English, Simplified Chinese, and Traditional Chinese. In third-party inference mode, choose a separate language for these panels under **Extra → Deployment → Extra language**.
 
 - **[Themes](docs/themes.md)** - pick one of 141 palettes and 50 animated SVG backdrops (or your own), applied live across Chat, Cowork and Code.
 - **[Community](docs/patches.md#community-features)** - opt-in switches such as Files quick open, custom models and Escape stops Computer Use (see [Computer Use](docs/cu-escape-abort.md)).
@@ -364,7 +363,8 @@ cp ~/.config/Claude/logs/claude-patches.log .   # 3P mode: ~/.config/Claude-3p/l
 ## Development
 
 ```bash
-git clone https://github.com/patrickjaja/claude-desktop-extra.git && cd claude-desktop-extra
+git clone https://github.com/hakanocturne/claude-desktop-next.git
+cd claude-desktop-next
 ./scripts/build-local.sh
 ```
 

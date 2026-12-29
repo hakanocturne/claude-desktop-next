@@ -85,7 +85,21 @@ const GUARD_JS = staticRead("../../js/sender_guard.js")
 # treat a missing probe as "not Ollama".
 const PROBE_JS = staticRead("../../js/ollama_probe.js")
 const MAIN_JS = staticRead("../../js/extra_settings_main.js")
-const PAGE_JS = staticRead("../../js/extra_settings_page.js")
+const PAGE_TEMPLATE = staticRead("../../js/extra_settings_page.js")
+const ZH_CATALOG = staticRead("../../js/extra_settings_zh.json")
+const ZH_SLOT = "\"__CDB_EX_ZH__\""
+
+static:
+  doAssert PAGE_TEMPLATE.count(ZH_SLOT) == 1, "expected exactly one Extra language catalog slot"
+  let catalog = parseJson(ZH_CATALOG)
+  doAssert catalog.hasKey("Extra"), "missing Extra group title"
+  for key, pair in catalog:
+    doAssert pair.kind == JArray and pair.len == 2, "expected zh-Hans and zh-Hant for " & key
+    for translation in pair:
+      doAssert translation.getStr.len > 0, "empty translation for " & key
+      doAssert translation.getStr.count("{count}") == key.count("{count}"), "count mismatch for " & key
+
+const PAGE_JS = PAGE_TEMPLATE.replace(ZH_SLOT, ZH_CATALOG)
 const PAGE_CSS = staticRead("../../js/extra_settings_page.css")
 
 # The page script and its stylesheet are spliced into the main-process IIFE as
@@ -108,6 +122,7 @@ const EXPECTED_PATCHES = 4 # A IIFE, B relaunch, C navigation, D VM probe
 # injection" on a pristine bundle.
 const MARKERS = [
   "__cdb_extra_settings", "\"cdb-flags:set\"", "\"cdb-deploy:mode\"", "cdbx-navgroup",
+  "cdbx-extra-locale", "扩展语言", "擴充語言",
   "globalThis.__cdbSenderGuard = Object.freeze(",
   "globalThis.__cdbOllamaProbe = Object.freeze(",
 ]
