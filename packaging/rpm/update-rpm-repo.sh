@@ -6,7 +6,7 @@
 # IMPORTANT: This script must run inside a Fedora/RHEL container (or host)
 # where rpm-sign and createrepo_c are native packages. Do NOT run on Ubuntu.
 #
-# 1. Auto-detects arch from .rpm filename (x86_64 or aarch64)
+# 1. Checks the package name and architecture (x86_64 or aarch64)
 # 2. Copies new .rpm into repo_dir/rpm/<arch>/
 # 3. GPG-signs the RPM package (rpmsign --addsign)
 # 4. Verifies the signature (rpm -K)
@@ -25,14 +25,14 @@ if [ ! -f "$RPM_FILE" ]; then
   exit 1
 fi
 
-# Auto-detect architecture from .rpm filename (e.g., .x86_64.rpm or .aarch64.rpm)
 RPM_BASENAME=$(basename "$RPM_FILE")
-if [[ "$RPM_BASENAME" =~ \.(x86_64|aarch64|noarch)\.rpm$ ]]; then
-    RPM_ARCH="${BASH_REMATCH[1]}"
-else
-    echo "WARNING: Could not detect arch from filename, defaulting to x86_64"
-    RPM_ARCH="x86_64"
+RPM_ARCH=$(rpm -qp --qf '%{ARCH}' "$RPM_FILE")
+if [[ $(rpm -qp --qf '%{NAME}' "$RPM_FILE") != claude-desktop-next ||
+      ! $RPM_ARCH =~ ^(x86_64|aarch64)$ || $RPM_BASENAME != claude-desktop-next-*."$RPM_ARCH".rpm ]]; then
+    echo "ERROR: expected a Next x86_64 or aarch64 package: $RPM_BASENAME" >&2
+    exit 1
 fi
+REPO_DIR=$(realpath -m -- "$REPO_DIR")
 
 echo "=== Updating RPM repository ==="
 echo "  .rpm file:  $RPM_FILE"
@@ -47,29 +47,36 @@ mkdir -p "$REPO_DIR/rpm/$RPM_ARCH"
 cp "$RPM_FILE" "$REPO_DIR/rpm/$RPM_ARCH/"
 echo "Copied $RPM_BASENAME to rpm/$RPM_ARCH/"
 
-# Sign the RPM package (gpgcheck=1 in repo config requires this)
-cat > ~/.rpmmacros <<MACROS
-%_gpg_name $GPG_KEY_ID
-%__gpg_sign_cmd %{__gpg} --batch --verbose --no-armor --no-secmem-warning -u "%{_gpg_name}" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}
-MACROS
-rpmsign --addsign "$REPO_DIR/rpm/$RPM_ARCH/$RPM_BASENAME"
+# Set signing macros for this command only.
+rpmsign --define "_gpg_name $GPG_KEY_ID" \
+  --define '__gpg_sign_cmd %{__gpg} --batch --verbose --no-armor --no-secmem-warning -u "%{_gpg_name}" -sbo %{__signature_filename} --digest-algo sha256 %{__plaintext_filename}' \
+  --addsign "$REPO_DIR/rpm/$RPM_ARCH/$RPM_BASENAME"
 
 # Verify signature with rpm -K (works natively on Fedora)
-gpg --armor --export "$GPG_KEY_ID" > /tmp/rpm-verify-key.asc
-rpm --import /tmp/rpm-verify-key.asc
-rpm -K "$REPO_DIR/rpm/$RPM_ARCH/$RPM_BASENAME" | grep -qi "signatures ok" || {
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+gpg --armor --export "$GPG_KEY_ID" > "$work/rpm-verify-key.asc"
+mkdir "$work/verify-db"
+rpm --dbpath "$work/verify-db" --import "$work/rpm-verify-key.asc"
+rpm --dbpath "$work/verify-db" -K "$REPO_DIR/rpm/$RPM_ARCH/$RPM_BASENAME" | grep -qi "signatures ok" || {
   echo "ERROR: RPM signature verification failed for $RPM_BASENAME"
-  rpm -K "$REPO_DIR/rpm/$RPM_ARCH/$RPM_BASENAME"
   exit 1
 }
 echo "Signed and verified $RPM_BASENAME"
 
-# Prune old versions within this arch — keep only the latest 1
-cd "$REPO_DIR/rpm/$RPM_ARCH"
-# shellcheck disable=SC2012
-ls -t *.rpm 2>/dev/null | tail -n +2 | xargs -r rm -f
-KEPT=$(ls -1 *.rpm 2>/dev/null | wc -l)
-echo "Kept $KEPT .rpm file(s) in $RPM_ARCH after pruning"
+# Never sign a mixed repository or prune another package's files.
+for package in "$REPO_DIR/rpm"/*/*.rpm; do
+    [[ -f $package ]] || continue
+    if [[ $(rpm -qp --qf '%{NAME}' "$package") != claude-desktop-next ]]; then
+        echo "ERROR: unrelated package in Next repository: $package" >&2
+        exit 1
+    fi
+done
+for old in "$REPO_DIR/rpm/$RPM_ARCH/claude-desktop-next-"*.rpm; do
+    if [[ -f $old && ${old##*/} != "$RPM_BASENAME" ]]; then
+        rm -f -- "$old"
+    fi
+done
 
 # Generate repository metadata (createrepo_c handles multi-arch natively)
 cd "$REPO_DIR/rpm"

@@ -1,277 +1,183 @@
-name: Version Check
+name: Verify upstream inputs
 
+# Read-only preparation shared by PRs, scheduled candidates, manual builds and
+# the reproducibility probe. Never grant this workflow a publish credential.
 on:
-  schedule:
-    - cron: '0 */2 * * *'  # Every 2 hours
-  workflow_dispatch:  # Allow manual trigger
+  workflow_call:
+    inputs:
+      deb_version:
+        type: string
+        default: ''
+      discover:
+        type: boolean
+        default: false
+      publish:
+        type: boolean
+        default: false
+    outputs:
+      version:
+        value: ${{ jobs.prepare.outputs.version }}
+      pkgrel:
+        value: ${{ jobs.prepare.outputs.pkgrel }}
+      tag:
+        value: ${{ jobs.prepare.outputs.tag }}
+      make_latest:
+        value: ${{ jobs.prepare.outputs.make_latest }}
+      should_build:
+        value: ${{ jobs.prepare.outputs.should_build }}
+      bridges:
+        value: ${{ jobs.prepare.outputs.bridges }}
 
 permissions:
-  issues: write
-  contents: write
-  actions: write   # to dispatch build-and-release.yml on a new version (auto-PR path)
+  contents: read
 
 jobs:
-  check-version:
-    runs-on: ubuntu-latest
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      pkgrel: ${{ steps.plan.outputs.pkgrel }}
+      tag: ${{ steps.plan.outputs.tag }}
+      make_latest: ${{ steps.plan.outputs.make_latest }}
+      should_build: ${{ steps.build.outputs.enabled }}
+      bridges: ${{ steps.build.outputs.bridges }}
     steps:
       - uses: actions/checkout@v7
+        with: { persist-credentials: false }
 
-      # ----------------------------------------------------------------
-      # Poll the official Linux .deb apt repository (NOT the old Windows
-      # win32/x64/.latest endpoint). The shared helper GPG-verifies the
-      # signed Release, validates the Packages index against it, and prints
-      # the highest version across amd64+arm64.
-      # ----------------------------------------------------------------
-      - name: Query latest upstream version (apt Packages, GPG-verified)
-        id: upstream
-        run: |
-          if ! VERSION=$(bash .github/scripts/apt-fetch-verify.sh poll 2>/tmp/poll.err); then
-            echo "::warning::Failed to query/verify the apt repository"
-            cat /tmp/poll.err >&2 || true
-            exit 0
-          fi
-          VERSION=$(echo "$VERSION" | tr -d '[:space:]')
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Upstream version (apt): ${VERSION}"
-
-      - name: Get current tracked version
-        id: tracked
-        if: steps.upstream.outputs.version
-        run: |
-          # .upstream-version tracks which Claude Desktop version our patches &
-          # docs were last validated against. Bump + commit it once a version is
-          # handled - even a trivial build bump - to silence the issue.
-          if [ -f .upstream-version ]; then
-            CURRENT=$(tr -d '[:space:]' < .upstream-version)
-          else
-            CURRENT=""
-          fi
-          echo "version=${CURRENT}" >> "$GITHUB_OUTPUT"
-          echo "Current tracked version: ${CURRENT}"
-
-      - name: Ensure new-version label exists
-        if: steps.upstream.outputs.version && steps.tracked.outputs.version != steps.upstream.outputs.version
+      - name: Choose pinned, requested or newly discovered upstream version
+        id: plan
         env:
+          DEB_VERSION: ${{ inputs.deb_version }}
+          DISCOVER: ${{ inputs.discover }}
+          PUBLISH: ${{ inputs.publish }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh label create "new-version" \
-            --repo "${{ github.repository }}" \
-            --description "Auto-created: new upstream Claude Desktop version detected" \
-            --color "0E8A16" \
-            2>/dev/null || true
-
-      - name: Check for existing notification issue
-        id: existing
-        if: steps.upstream.outputs.version && steps.tracked.outputs.version != steps.upstream.outputs.version
-        env:
-          GH_TOKEN: ${{ github.token }}
-          UPSTREAM: ${{ steps.upstream.outputs.version }}
-        run: |
-          ISSUE_COUNT=$(gh issue list \
-            --repo "${{ github.repository }}" \
-            --label "new-version" \
-            --state open \
-            --search "New Claude Desktop v${UPSTREAM}" \
-            --json number \
-            --jq 'length')
-
-          echo "count=${ISSUE_COUNT}" >> "$GITHUB_OUTPUT"
-          echo "Open issues for v${UPSTREAM}: ${ISSUE_COUNT}"
-
-      - name: Render issue body
-        id: body
-        if: |
-          steps.upstream.outputs.version &&
-          steps.tracked.outputs.version != steps.upstream.outputs.version &&
-          steps.existing.outputs.count == '0'
-        env:
-          UPSTREAM: ${{ steps.upstream.outputs.version }}
-          TRACKED: ${{ steps.tracked.outputs.version }}
-          REPO: ${{ github.repository }}
-        run: |
-          RUNS="https://github.com/${REPO}/actions/workflows/build-and-release.yml"
-          {
-            echo "Upstream \`${UPSTREAM}\` detected (tracked: \`${TRACKED}\`). An automatic [release run](${RUNS}) has been dispatched."
-            echo ""
-            echo "- **Success:** this issue closes automatically."
-            echo "- **Failure:** a comment below links the failed run, and an automated \`/update ${UPSTREAM}\` run starts and links a draft pull request here. By hand instead: \`/update ${UPSTREAM}\` in a Claude Code session in this repo."
-          } > /tmp/issue-body.md
-
-      - name: Create notification issue
-        if: |
-          steps.upstream.outputs.version &&
-          steps.tracked.outputs.version != steps.upstream.outputs.version &&
-          steps.existing.outputs.count == '0'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          UPSTREAM: ${{ steps.upstream.outputs.version }}
-          REPO: ${{ github.repository }}
-        run: |
-          gh issue create \
-            --repo "${REPO}" \
-            --label "new-version" \
-            --title "New Claude Desktop v${UPSTREAM} detected" \
-            --body-file /tmp/issue-body.md
-
-          echo "::notice::Created issue for new version v${UPSTREAM}"
-
-      # ----------------------------------------------------------------
-      # AUTO-RELEASE path: on a newly detected version, kick off a full
-      # release run. Patches are strict (every sub-patch must apply or the
-      # build fails loud), so a green run means the new version is handled:
-      # it publishes the release (packages + signed apt/rpm/pacman repos) and
-      # commits README versions + Nix hash + .upstream-version back to
-      # master. On failure the run
-      # comments on the tracking issue created above - that is the signal
-      # for a human to run the /update skill (fix or remove patches).
-      # We dispatch only once per version by gating on the same "no open
-      # issue yet" condition used above, so the 2-hourly cron doesn't spawn
-      # duplicate runs while a release attempt is in flight or has failed.
-      # ----------------------------------------------------------------
-      - name: Trigger auto-release build for the new version
-        if: |
-          steps.upstream.outputs.version &&
-          steps.tracked.outputs.version != steps.upstream.outputs.version &&
-          steps.existing.outputs.count == '0'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          UPSTREAM: ${{ steps.upstream.outputs.version }}
-          REPO: ${{ github.repository }}
-        run: |
-          if gh workflow run build-and-release.yml \
-              --repo "${REPO}" \
-              --ref master \
-              -f deb_version="${UPSTREAM}" 2>/tmp/dispatch.err; then
-            echo "::notice::Dispatched auto-release build for v${UPSTREAM}"
-          else
-            echo "::warning::Could not dispatch auto-release build (continuing; issue still filed)"
-            cat /tmp/dispatch.err >&2 || true
-          fi
-
-      - name: Update version badge on gh-pages
-        if: steps.upstream.outputs.version && steps.tracked.outputs.version
-        env:
-          GH_TOKEN: ${{ github.token }}
-          UPSTREAM: ${{ steps.upstream.outputs.version }}
-          TRACKED: ${{ steps.tracked.outputs.version }}
-        run: |
-          if [ "${TRACKED}" = "${UPSTREAM}" ]; then
-            COLOR="brightgreen"
-            MESSAGE="v${TRACKED} (latest)"
-          else
-            COLOR="red"
-            MESSAGE="v${TRACKED} <- v${UPSTREAM} available"
-          fi
-
-          REMOTE="https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
-          REPO_DIR="/tmp/gh-pages-badge"
-          rm -rf "$REPO_DIR"
-
-          # Probe for the gh-pages branch, distinguishing "branch missing"
-          # (bootstrap it) from "ls-remote failed" (transient GitHub error,
-          # e.g. HTTP 503 - run 30801072411). Piping straight into grep
-          # swallowed such errors and misfired the bootstrap path, whose
-          # root-commit push was then rejected non-fast-forward.
-          LSOUT=""
-          for i in 1 2 3; do
-            if LSOUT=$(git ls-remote --heads "$REMOTE" gh-pages); then
-              break
+          set -euo pipefail
+          if [[ "$DISCOVER" == true ]]; then
+            stable=$(<.upstream-version)
+            amd64=$(bash .github/scripts/apt-fetch-verify.sh resolve amd64 | cut -f1)
+            arm64=$(bash .github/scripts/apt-fetch-verify.sh resolve arm64 | cut -f1)
+            printf 'Validated pin: %s, signed APT indices: amd64 %s, arm64 %s.\n' \
+              "$stable" "$amd64" "$arm64" >> "$GITHUB_STEP_SUMMARY"
+            if [[ "$amd64" != "$arm64" ]]; then
+              echo 'Waiting for both architectures to list the same release.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
             fi
-            if [ "$i" = 3 ]; then
-              echo "::error::git ls-remote failed 3 times - cannot tell whether gh-pages exists, refusing to bootstrap. Next scheduled run retries."
-              exit 1
+            if [[ "$stable" == "$(printf '%s\n' "$stable" "$amd64" | sort -V | tail -1)" ]]; then
+              echo 'No newer version to validate.' >> "$GITHUB_STEP_SUMMARY"
+              exit 0
             fi
-            echo "ls-remote failed (attempt $i/3), retrying in 15s..."
-            sleep 15
+            DEB_VERSION="$amd64"
+          fi
+          python3 -I .github/scripts/release-plan.py "$DEB_VERSION" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Check whether this candidate already passed at this commit
+        id: validated
+        if: inputs.discover && steps.plan.outputs.version != ''
+        uses: actions/cache/restore@v6
+        with:
+          key: validated-${{ github.sha }}-${{ steps.plan.outputs.version }}
+          path: .candidate-passed
+          lookup-only: true
+
+      - name: Report a previously verified candidate
+        if: steps.validated.outputs.cache-hit == 'true'
+        run: echo 'This candidate already passed all checks at this commit.' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Validate the bridge lock
+        id: build
+        if: steps.plan.outputs.version != '' && steps.validated.outputs.cache-hit != 'true'
+        run: |
+          jq -e '
+            (map(.bin) | sort) == ["gnome-portal-bridge", "kwin-portal-bridge", "wlroots-bridge", "x11-bridge"] and
+            all(.[]; (.rev | test("^[0-9a-f]{40}$")) and (.repo | test("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")))
+          ' .github/bridges.json
+          echo "bridges=$(jq -c . .github/bridges.json)" >> "$GITHUB_OUTPUT"
+          echo 'enabled=true' >> "$GITHUB_OUTPUT"
+
+      - name: Verify signed Release, per-architecture Packages and both exact .deb files
+        if: steps.build.outputs.enabled == 'true'
+        env:
+          WANT_VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            deb=$(bash .github/scripts/apt-fetch-verify.sh download "$arch" deb-artifacts "$WANT_VERSION")
+            test "$(dpkg-deb -f "$deb" Package)" = claude-desktop
+            test "$(dpkg-deb -f "$deb" Architecture)" = "$arch"
+            test "$(dpkg-deb -f "$deb" Version)" = "$WANT_VERSION"
+            test "$deb" = "deb-artifacts/claude-desktop_${WANT_VERSION}_${arch}.deb"
           done
 
-          if echo "$LSOUT" | grep -q gh-pages; then
-            git clone --depth 1 --branch gh-pages "$REMOTE" "$REPO_DIR"
-          else
-            mkdir -p "$REPO_DIR" && cd "$REPO_DIR"
-            git init && git checkout -b gh-pages && git remote add origin "$REMOTE"
-            cd -
-          fi
+      # Both architectures use the same snapshot. A later run of this Desktop
+      # version can verify it locally even when claude.ai is unavailable.
+      - name: Restore public catalogs for this Desktop version
+        if: steps.build.outputs.enabled == 'true'
+        id: catalogs
+        uses: actions/cache/restore@v6
+        with:
+          path: deb-artifacts/locale-cache
+          key: desktop-locales-${{ steps.plan.outputs.version }}-${{ hashFiles('scripts/desktop-locales.txt', 'scripts/fetch-3p-locales.*') }}
 
-          mkdir -p "$REPO_DIR/badges"
-          cat > "$REPO_DIR/badges/version-check.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "Claude Desktop",
-            "message": "${MESSAGE}",
-            "color": "${COLOR}"
-          }
-          BADGE_EOF
+      - uses: actions/setup-node@v6
+        if: steps.build.outputs.enabled == 'true' && steps.catalogs.outputs.cache-hit != 'true'
+        with:
+          node-version: '24'
+          package-manager-cache: false
 
-          # Seed APT/RPM badges from repo contents (if not yet present)
-          if [ ! -f "$REPO_DIR/badges/apt-repo.json" ] && [ -f "$REPO_DIR/deb/Packages" ]; then
-            DEB_VER=$(grep -m1 '^Version:' "$REPO_DIR/deb/Packages" | awk '{print $2}' | cut -d- -f1)
-            DEB_ARCHS=$(grep '^Architecture:' "$REPO_DIR/deb/Packages" | awk '{print $2}' | sort -u | paste -sd', ')
-            cat > "$REPO_DIR/badges/apt-repo.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "APT repo",
-            "message": "v${DEB_VER} (${DEB_ARCHS})",
-            "color": "blue"
-          }
-          BADGE_EOF
-          fi
+      - name: Prepare the official Electron runtime for the shared locale fetch
+        if: steps.build.outputs.enabled == 'true' && steps.catalogs.outputs.cache-hit != 'true'
+        run: |
+          bash scripts/ci-dns-fallback.sh
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libgtk-3-0t64 libnss3 libasound2t64 libgbm1 libxss1 libx11-xcb1
+          npm install --prefix "$RUNNER_TEMP/asar" --ignore-scripts --no-audit --no-fund @electron/asar@4
+          echo "$RUNNER_TEMP/asar/node_modules/.bin" >> "$GITHUB_PATH"
 
-          if [ ! -f "$REPO_DIR/badges/rpm-repo.json" ] && [ -d "$REPO_DIR/rpm" ]; then
-            RPM_ARCHS=""
-            [ -d "$REPO_DIR/rpm/x86_64" ] && RPM_ARCHS="x86_64"
-            [ -d "$REPO_DIR/rpm/aarch64" ] && RPM_ARCHS="${RPM_ARCHS:+$RPM_ARCHS, }aarch64"
-            RPM_VER=$(ls "$REPO_DIR/rpm/x86_64/" 2>/dev/null | head -1 | grep -oP '\d+\.\d+\.\d+' || echo "${TRACKED}")
-            cat > "$REPO_DIR/badges/rpm-repo.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "RPM repo",
-            "message": "v${RPM_VER} (${RPM_ARCHS})",
-            "color": "blue"
-          }
-          BADGE_EOF
-          fi
+      - name: Fetch one set of catalogs for both architectures
+        if: steps.build.outputs.enabled == 'true'
+        timeout-minutes: 10
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          python3 -I scripts/fetch-3p-locales.py \
+            --deb "deb-artifacts/claude-desktop_${VERSION}_amd64.deb" --output deb-artifacts/locale-cache
 
-          # Seed AppImage/Nix badges from GitHub release assets (if not yet present)
-          if [ ! -f "$REPO_DIR/badges/appimage.json" ] || [ ! -f "$REPO_DIR/badges/nix.json" ]; then
-            ASSETS=$(curl -sf -H "Authorization: Bearer ${{ github.token }}" "https://api.github.com/repos/${{ github.repository }}/releases/latest" | python3 -c "
-          import sys, json
-          data = json.load(sys.stdin)
-          for a in data.get('assets', []):
-              print(a['name'])
-          " 2>/dev/null || true)
+      - name: Cache verified public catalogs
+        if: >-
+          steps.build.outputs.enabled == 'true' && steps.catalogs.outputs.cache-hit != 'true' &&
+          github.event_name != 'pull_request' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        uses: actions/cache/save@v6
+        with:
+          path: deb-artifacts/locale-cache
+          key: ${{ steps.catalogs.outputs.cache-primary-key }}
 
-            if [ ! -f "$REPO_DIR/badges/appimage.json" ] && echo "$ASSETS" | grep -q '\.AppImage$'; then
-              APPIMAGE_ARCHS=""
-              echo "$ASSETS" | grep -q 'x86_64\.AppImage$' && APPIMAGE_ARCHS="x86_64"
-              echo "$ASSETS" | grep -q 'aarch64\.AppImage$' && APPIMAGE_ARCHS="${APPIMAGE_ARCHS:+$APPIMAGE_ARCHS, }aarch64"
-              cat > "$REPO_DIR/badges/appimage.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "AppImage",
-            "message": "v${TRACKED} (${APPIMAGE_ARCHS})",
-            "color": "blue"
-          }
-          BADGE_EOF
-            fi
+      - uses: actions/upload-artifact@v7
+        if: steps.build.outputs.enabled == 'true'
+        with:
+          name: locale-cache
+          path: deb-artifacts/locale-cache/
+          include-hidden-files: true
+          if-no-files-found: error
+          compression-level: 6
+          retention-days: 1
 
-            if [ ! -f "$REPO_DIR/badges/nix.json" ]; then
-              cat > "$REPO_DIR/badges/nix.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "Nix flake",
-            "message": "v${TRACKED}",
-            "color": "blue"
-          }
-          BADGE_EOF
-            fi
-          fi
+      - uses: actions/upload-artifact@v7
+        if: steps.build.outputs.enabled == 'true'
+        with:
+          name: claude-deb-amd64
+          path: deb-artifacts/claude-desktop_*_amd64.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
 
-          cd "$REPO_DIR"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add badges/
-          git diff --staged --quiet || {
-            git commit -m "Update version badge: ${MESSAGE}"
-            git push origin gh-pages
-          }
+      - uses: actions/upload-artifact@v7
+        if: steps.build.outputs.enabled == 'true'
+        with:
+          name: claude-deb-arm64
+          path: deb-artifacts/claude-desktop_*_arm64.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1

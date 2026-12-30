@@ -54,7 +54,7 @@ if [ -z "$TARBALL_PATH" ] || [ -z "$OUTPUT_DIR" ]; then
     echo "  pkgrel        Package release number (default: 1)"
     echo ""
     echo "Output:"
-    echo "  <output_dir>/claude-desktop-extra-<version>-<pkgrel>.<arch>.rpm"
+    echo "  <output_dir>/claude-desktop-next-<version>-<pkgrel>.<arch>.rpm"
     exit 1
 fi
 
@@ -88,7 +88,7 @@ cp "$TARBALL_PATH" "$RPM_BUILD/SOURCES/$TARBALL_NAME"
 log_info "Copied tarball to SOURCES/"
 
 # Copy spec file
-cp "$SCRIPT_DIR/claude-desktop-extra.spec" "$RPM_BUILD/SPECS/"
+cp "$SCRIPT_DIR/claude-desktop-next.spec" "$RPM_BUILD/SPECS/"
 
 # Build RPM
 log_info "Running rpmbuild..."
@@ -100,18 +100,17 @@ rpmbuild -bb \
     --define "pkg_version $VERSION" \
     --define "pkg_release $PKGREL" \
     --define "pkg_source $TARBALL_NAME" \
-    "$RPM_BUILD/SPECS/claude-desktop-extra.spec"
+    "$RPM_BUILD/SPECS/claude-desktop-next.spec"
 
-# Copy RPM to output
-RPM_FILE=$(find "$RPM_BUILD/RPMS" -name "*.rpm" -type f | head -1)
-if [ -z "$RPM_FILE" ]; then
-    log_error "No RPM file found after build!"
+# rpmbuild can also emit subpackages. Select the exact package we requested.
+RPM_BASENAME="claude-desktop-next-$VERSION-$PKGREL.$RPM_ARCH.rpm"
+RPM_FILE="$RPM_BUILD/RPMS/$RPM_ARCH/$RPM_BASENAME"
+if [[ ! -s $RPM_FILE ]]; then
+    log_error "Missing RPM after build: $RPM_FILE"
     exit 1
 fi
-
-cp "$RPM_FILE" "$OUTPUT_DIR/"
-RPM_BASENAME=$(basename "$RPM_FILE")
 RPM_PATH="$OUTPUT_DIR/$RPM_BASENAME"
+cp "$RPM_FILE" "$RPM_PATH"
 
 # Calculate SHA256
 SHA256=$(sha256sum "$RPM_PATH" | cut -d' ' -f1)

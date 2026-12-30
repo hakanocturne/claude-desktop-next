@@ -3,11 +3,11 @@
 #
 # Usage: update-apt-repo.sh <deb_file> <repo_dir> <gpg_key_id>
 #
-# Multi-arch support: the architecture is auto-detected from the .deb filename.
+# Multi-arch support: the architecture is read from the .deb control fields.
 # The script places packages in deb/<arch>/ subdirectories and generates
 # a combined Packages index covering all architectures.
 #
-# 1. Auto-detects arch from .deb filename (amd64 or arm64)
+# 1. Checks the package name and architecture (amd64 or arm64)
 # 2. Copies new .deb into repo_dir/deb/<arch>/
 # 3. Prunes old versions per arch (keeps latest 1)
 # 4. Generates Packages, Packages.gz, Release (covering all arches)
@@ -24,14 +24,14 @@ if [ ! -f "$DEB_FILE" ]; then
   exit 1
 fi
 
-# Auto-detect architecture from .deb filename (e.g., _amd64.deb or _arm64.deb)
 DEB_BASENAME=$(basename "$DEB_FILE")
-if [[ "$DEB_BASENAME" =~ _([a-z0-9]+)\.deb$ ]]; then
-    DEB_ARCH="${BASH_REMATCH[1]}"
-else
-    echo "WARNING: Could not detect arch from filename, defaulting to amd64"
-    DEB_ARCH="amd64"
+DEB_ARCH=$(dpkg-deb -f "$DEB_FILE" Architecture)
+if [[ $(dpkg-deb -f "$DEB_FILE" Package) != claude-desktop-next ||
+      ! $DEB_ARCH =~ ^(amd64|arm64)$ || $DEB_BASENAME != claude-desktop-next_*_"$DEB_ARCH".deb ]]; then
+    echo "ERROR: expected a Next amd64 or arm64 package: $DEB_BASENAME" >&2
+    exit 1
 fi
+REPO_DIR=$(realpath -m -- "$REPO_DIR")
 
 echo "=== Updating APT repository ==="
 echo "  .deb file:  $DEB_FILE"
@@ -46,17 +46,12 @@ mkdir -p "$REPO_DIR/deb/$DEB_ARCH"
 cp "$DEB_FILE" "$REPO_DIR/deb/$DEB_ARCH/"
 echo "Copied $DEB_BASENAME to deb/$DEB_ARCH/"
 
-# Prune old versions within this arch - keep only the latest 1 PER PACKAGE NAME
-# (the repo carries claude-desktop-extra plus the transitional claude-desktop-bin,
-# so pruning must group by the package-name part before the first underscore).
-cd "$REPO_DIR/deb/$DEB_ARCH"
-# shellcheck disable=SC2012
-for pkg_name in $(ls -1 *.deb 2>/dev/null | sed 's/_.*$//' | sort -u); do
-    # shellcheck disable=SC2012
-    ls -t "${pkg_name}"_*.deb 2>/dev/null | tail -n +2 | xargs -r rm -f
+# Only prune earlier versions of Next for this architecture.
+for old in "$REPO_DIR/deb/$DEB_ARCH/claude-desktop-next_"*.deb; do
+    if [[ -f $old && ${old##*/} != "$DEB_BASENAME" ]]; then
+        rm -f -- "$old"
+    fi
 done
-KEPT=$(ls -1 *.deb 2>/dev/null | wc -l)
-echo "Kept $KEPT .deb file(s) in $DEB_ARCH after pruning"
 
 # Generate combined Packages index covering all architectures
 cd "$REPO_DIR/deb"
@@ -67,9 +62,14 @@ for arch_dir in */; do
     arch_dir="${arch_dir%/}"
     [ -d "$arch_dir" ] || continue
     # Only process directories that contain .deb files
-    if ls "$arch_dir"/*.deb &>/dev/null; then
-        dpkg-scanpackages --multiversion --arch "$arch_dir" "$arch_dir/" >> Packages
-    fi
+    for package in "$arch_dir"/*.deb; do
+        [[ -f $package ]] || continue
+        if [[ $(dpkg-deb -f "$package" Package) != claude-desktop-next ]]; then
+            echo "ERROR: unrelated package in Next repository: $package" >&2
+            exit 1
+        fi
+    done
+    dpkg-scanpackages --multiversion --arch "$arch_dir" "$arch_dir/" >> Packages
 done
 
 gzip -9c Packages > Packages.gz

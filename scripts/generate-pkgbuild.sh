@@ -4,10 +4,10 @@
 #
 # Usage: ./scripts/generate-pkgbuild.sh <version> <sha256sum> [source_override] [pkgrel]
 #
-# Without source_override the PKGBUILD derives its release URLs from pkgver and
-# _upstreamrel (= pkgrel). An override (local builds: file://...tar.gz) replaces
-# both source lines; the aarch64 one comes from DOWNLOAD_URL_AARCH64 or is
-# derived from the override.
+# The default URLs use the Next release tag. Supply SHA256SUM_AARCH64 for
+# a dual-architecture release. With a single digest, generate only the local
+# tarball's architecture (x86_64 unless its name ends in -linux-aarch64.tar.gz).
+# DOWNLOAD_URL_AARCH64 overrides the derived arm64 URL for dual-arch builds.
 #
 # Electron is no longer a separate source — it ships inside the pre-patched tarball
 # (extracted from the official Linux .deb), so there are no Electron version/shasum
@@ -40,14 +40,25 @@ if [[ ! $PKGREL =~ ^[1-9][0-9]*$ ]]; then
     exit 1
 fi
 
-if [ -z "$SHA256SUM" ]; then
-    SHA256SUM="SKIP"
+# Never put an x86_64 checksum on an arm64 source or skip integrity checks.
+if [[ ! $SHA256SUM =~ ^[[:xdigit:]]{64}$ ]]; then
+    echo "Error: expected the SHA256 checksum of the tarball" >&2
+    exit 1
 fi
-SHA256SUM_AARCH64="${SHA256SUM_AARCH64:-SKIP}"
-
-# GITHUB_REPOSITORY is set by CI (owner/repo) and auto-flips when the GitHub
-# repository is renamed; the default stays the current name for local runs.
-GITHUB_REPO="${GITHUB_REPOSITORY:-patrickjaja/claude-desktop-extra}"
+SHA256SUM_AARCH64="${SHA256SUM_AARCH64:-}"
+if [[ -n $SHA256SUM_AARCH64 ]]; then
+    if [[ ! $SHA256SUM_AARCH64 =~ ^[[:xdigit:]]{64}$ ]]; then
+        echo "Error: invalid SHA256SUM_AARCH64" >&2
+        exit 1
+    fi
+    ARCHES=(x86_64 aarch64)
+elif [[ $SOURCE_OVERRIDE == *-linux-aarch64.tar.gz ]]; then
+    ARCHES=(aarch64)
+    SHA256SUM_AARCH64=$SHA256SUM
+else
+    ARCHES=(x86_64)
+fi
+GITHUB_REPO="hakanocturne/claude-desktop-next"
 
 # Find the template
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -71,13 +82,16 @@ PKGBUILD_CONTENT=$(sed \
 
 if [ -n "$SOURCE_OVERRIDE" ]; then
     SOURCE_OVERRIDE_AARCH64="${DOWNLOAD_URL_AARCH64:-${SOURCE_OVERRIDE/-linux.tar.gz/-linux-aarch64.tar.gz}}"
+    # Preserve spaces, quotes and shell metacharacters when makepkg sources the file.
+    printf -v SOURCE_OVERRIDE '%q' "$SOURCE_OVERRIDE"
+    printf -v SOURCE_OVERRIDE_AARCH64 '%q' "$SOURCE_OVERRIDE_AARCH64"
     # The download name before "::" keeps makepkg's cache key stable. ${pkgver}
     # and ${_upstreamrel} are literal text in the PKGBUILD. awk reads the values
     # from the environment, so no character in a path needs escaping.
     # shellcheck disable=SC2016
     PKGBUILD_CONTENT=$(
-        SRC_X86_64='source_x86_64=("claude-desktop-${pkgver}-${_upstreamrel}-linux.tar.gz::'"$SOURCE_OVERRIDE"'")' \
-        SRC_AARCH64='source_aarch64=("claude-desktop-${pkgver}-${_upstreamrel}-linux-aarch64.tar.gz::'"$SOURCE_OVERRIDE_AARCH64"'")' \
+        SRC_X86_64='source_x86_64=("claude-desktop-${pkgver}-${_upstreamrel}-linux.tar.gz::"'"$SOURCE_OVERRIDE"')' \
+        SRC_AARCH64='source_aarch64=("claude-desktop-${pkgver}-${_upstreamrel}-linux-aarch64.tar.gz::"'"$SOURCE_OVERRIDE_AARCH64"')' \
         awk '
             /^source_x86_64=/  { print ENVIRON["SRC_X86_64"];  x86++; next }
             /^source_aarch64=/ { print ENVIRON["SRC_AARCH64"]; arm++; next }
@@ -90,11 +104,23 @@ if [ -n "$SOURCE_OVERRIDE" ]; then
     }
 fi
 
+if (( ${#ARCHES[@]} == 1 )); then
+    PKGBUILD_CONTENT=$(awk -v arch="${ARCHES[0]}" '
+        /^arch=/ { print "arch=(" arch ")"; next }
+        /^(source|sha256sums)_(x86_64|aarch64)=/ && index($0, "_" arch "=") == 0 { next }
+        { print }
+    ' <<< "$PKGBUILD_CONTENT")
+fi
+
 if [[ $PKGBUILD_CONTENT == *'{{'* ]]; then
     echo "Error: unfilled placeholder left in the PKGBUILD" >&2
     exit 1
 fi
-for _var in source_x86_64 sha256sums_x86_64 source_aarch64 sha256sums_aarch64 _upstreamrel; do
+required=(arch _upstreamrel)
+for arch in "${ARCHES[@]}"; do
+    required+=("source_$arch" "sha256sums_$arch")
+done
+for _var in "${required[@]}"; do
     _count=$(grep -c "^${_var}=" <<< "$PKGBUILD_CONTENT" || true)
     if [ "$_count" != 1 ]; then
         echo "Error: expected exactly one '${_var}=' line in the PKGBUILD, found $_count" >&2

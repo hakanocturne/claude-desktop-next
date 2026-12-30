@@ -8,8 +8,8 @@
   the helper's absolute path; each change asks for an administrator password.
 -->
 <policyconfig>
-  <vendor>claude-desktop-extra</vendor>
-  <vendor_url>https://github.com/patrickjaja/claude-desktop-extra</vendor_url>
+  <vendor>Claude Desktop Next</vendor>
+  <vendor_url>https://github.com/hakanocturne/claude-desktop-next</vendor_url>
 
   <action id="io.github.patrickjaja.claude-desktop-extra.tpm-access">
     <description>Change Claude Desktop TPM access</description>

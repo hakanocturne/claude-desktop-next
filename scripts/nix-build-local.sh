@@ -2,11 +2,8 @@
 #
 # Build the Nix package from a LOCAL release tarball and print its out path.
 #
-# packaging/nix/package.nix fetches the last PUBLISHED release (version, pkgrel
-# and hash move only after a green release), so `nix build .#claude-desktop`
-# checks the previous tarball. This builds the flake against the tarball you
-# pass, which is what the release will ship, so the Electron major check in
-# package.nix compares the right claude-desktop/version.
+# Use the exact local archive and its measured SRI even before a release
+# is published. The Electron major check runs against this archive.
 #
 # Usage: scripts/nix-build-local.sh [--in-place] <claude-desktop-X.Y.Z-N-linux.tar.gz>
 #   default     build from a temporary copy of flake.nix, flake.lock and
@@ -63,9 +60,13 @@ HASH="$(nix hash file --type sha256 --sri "$TARBALL")"
 
 sed -i -E "s|version = \"[^\"]+\"|version = \"$VERSION\"|" "$PKG"
 sed -i -E "s|pkgrel = \"[0-9]+\"|pkgrel = \"$PKGREL\"|" "$PKG"
-sed -i -E "s|hash = \"sha256-[^\"]+\"|hash = \"$HASH\"|" "$PKG"
+sed -i -E "s|^  hash = .*;$|  hash = \"$HASH\";|" "$PKG"
 awk -v tarball="$TARBALL" '
-  /src = fetchurl \{/ { print "  src = " tarball ";"; skip=1; next }
+  /src = fetchurl \{/ {
+    print "  src = builtins.path { path = " tarball "; recursive = false; sha256 = hash; };"
+    skip=1
+    next
+  }
   skip && /\};/ { skip=0; next }
   !skip' "$PKG" > "$PKG.new"
 mv "$PKG.new" "$PKG"
@@ -75,14 +76,14 @@ mv "$PKG.new" "$PKG"
 grep -qF "version = \"$VERSION\";" "$PKG" || { echo "ERROR: version not set in $PKG" >&2; exit 1; }
 grep -qF "pkgrel = \"$PKGREL\";" "$PKG" || { echo "ERROR: pkgrel not set in $PKG" >&2; exit 1; }
 grep -qF "hash = \"$HASH\";" "$PKG" || { echo "ERROR: hash not set in $PKG" >&2; exit 1; }
-grep -qF "  src = $TARBALL;" "$PKG" || { echo "ERROR: src not pointed at $TARBALL in $PKG" >&2; exit 1; }
+grep -qF "  src = builtins.path { path = $TARBALL; recursive = false; sha256 = hash; };" "$PKG" || { echo "ERROR: src not pointed at $TARBALL in $PKG" >&2; exit 1; }
 if grep -q 'fetchurl {' "$PKG"; then
     echo "ERROR: $PKG still fetches src" >&2
     exit 1
 fi
 
 echo "nix-build-local: building $VERSION-$PKGREL from $TARBALL ($HASH)" >&2
-OUT="$(NIXPKGS_ALLOW_UNFREE=1 nix build "$FLAKE_REF#claude-desktop" --no-link --print-build-logs --print-out-paths --impure)"
+OUT="$(NIXPKGS_ALLOW_UNFREE=1 nix build "$FLAKE_REF#claude-desktop-next" --no-link --print-build-logs --print-out-paths --impure)"
 if [[ ! "$OUT" =~ ^/nix/store/[^[:space:]]+$ ]]; then
     echo "ERROR: nix build printed '$OUT', not one store path" >&2
     exit 1

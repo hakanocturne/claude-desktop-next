@@ -1,0 +1,85 @@
+name: Build pinned Computer Use bridges
+
+on:
+  workflow_call:
+    inputs:
+      bridges:
+        description: Validated contents of .github/bridges.json
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.bridges) }}
+    env:
+      BRIDGE: ${{ matrix.bin }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+
+      - uses: actions/cache@v6
+        id: cache
+        with:
+          path: bridge-output
+          key: next-${{ matrix.bin }}-${{ matrix.rev }}-${{ hashFiles('.github/scripts/build-bridge.sh', '.github/bridges.json') }}
+
+      - name: Check out the pinned public bridge
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.rev }}
+          path: source
+          persist-credentials: false
+
+      - name: Cross-build both architectures
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          REV: ${{ matrix.rev }}
+          BRIDGE_APT: ${{ matrix.apt }}
+        run: |
+          test "$(git -C source rev-parse HEAD)" = "$REV"
+          bash scripts/ci-dns-fallback.sh
+          mkdir bridge-output
+          docker run --rm -e DEBIAN_FRONTEND=noninteractive -e BRIDGE -e BRIDGE_APT \
+            -v "$PWD/source:/source:ro" -v "$PWD/bridge-output:/output" \
+            -v "$PWD/.github/scripts/build-bridge.sh:/build-bridge.sh:ro" \
+            ubuntu:24.04 bash /build-bridge.sh
+
+      - name: Verify ELF architectures, static linking and the glibc floor
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            file="bridge-output/$arch/$BRIDGE"
+            test -x "$file"
+            bash scripts/build-patched-tarball.sh --check-elf-arch "bridge-output/$arch" "$arch"
+            case "$BRIDGE" in
+              x11-bridge|wlroots-bridge)
+                file "$file" | grep -E 'statically linked|static-pie'
+                if readelf -d "$file" | grep 'NEEDED'; then
+                  echo "::error::$file has dynamic dependencies"
+                  exit 1
+                fi
+                ;;
+              gnome-portal-bridge|kwin-portal-bridge)
+                glibc=$(readelf -V "$file" | grep -oP 'GLIBC_\K[0-9.]+' | sort -uV | tail -1)
+                echo "$file needs glibc $glibc"
+                dpkg --compare-versions "$glibc" le 2.39
+                ;;
+            esac
+          done
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: bridge-${{ matrix.bin }}
+          path: bridge-output/
+          if-no-files-found: error
+          retention-days: 1

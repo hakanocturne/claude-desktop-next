@@ -1,342 +1,48 @@
 name: Build & Release
 
+# Validation is the default. Only a manual dispatch with publish checked can
+# grant contents:write, and only to the final, separate release job.
 on:
   pull_request:
-    # ready_for_review: the automated /update PR is a draft opened with the
-    # Actions token, which starts no run; "Ready for review" starts this build.
+    branches: [master, main]
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [master]
-    paths-ignore:
-      - '*.md'
-      - 'docs/**'
-      - 'LICENSE'
-      - '.gitignore'
-  workflow_dispatch:  # Release trigger (dispatched automatically by version-check.yml on a new upstream version, or manually)
+    paths:
+      - '**'
+      - '!*.md'
+      - '!docs/**'
+      - '!LICENSE'
+      - '!.gitignore'
+      - 'docs/en/patches.md'
+      - 'docs/claude-desktop-extra.jsonc'
+  schedule:
+    - cron: '0 */2 * * *'
+  workflow_dispatch:
     inputs:
-      force_rebuild:
-        description: 'Force rebuild & release even if upstream version unchanged (bumps pkgrel for patch/feature updates)'
-        required: false
-        type: boolean
-        default: false
-      auto_pr:
-        description: 'Auto-PR mode: build the official .deb, then open a PR bumping .upstream-version + Nix hash instead of publishing a release (manual conservative alternative; the auto-release path dispatched by version-check.yml does NOT set this).'
-        required: false
-        type: boolean
-        default: false
       deb_version:
-        description: 'Pin a specific upstream .deb version to ingest (e.g. 1.17377.0). Empty = highest available in the apt repo.'
+        description: 'Official X.Y.Z to verify and build (empty uses .upstream-version)'
         required: false
         type: string
         default: ''
+      publish:
+        description: 'Publish a new Claude Desktop Next GitHub Release after all checks pass'
+        type: boolean
+        default: false
 
-# Serialize release runs: all workflow_dispatch runs share ONE group with
-# cancel-in-progress off, so a second dispatch (e.g. version-check auto-release
-# firing while a manual /deploy is in flight) QUEUES instead of racing the
-# first run's release/master-commit section. PR validation keeps the
-# per-branch group with cancellation (new push supersedes the old validation).
+permissions:
+  contents: read
+
 concurrency:
-  group: ${{ github.event_name == 'workflow_dispatch' && format('{0}-release-train', github.workflow) || format('{0}-{1}', github.workflow, github.head_ref || github.run_id) }}
-  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
-
-# ──────────────────────────────────────────────────────────────────────
-# Job graph (fan-out / fan-in):
-#
-#   check-version ──► build-bridges (Computer Use bridges, both arches, cached)
-#         │                  ├── build-tarball         (amd64: ingest official .deb)
-#         │                  └── build-aarch64-tarball (arm64: ingest official arm64 .deb)
-#         │                  │
-#         │                  ├── package-appimage (matrix: x86_64, aarch64)
-#         │                  ├── package-deb      (matrix: amd64, arm64)
-#         │                  ├── package-rpm      (matrix: x86_64, aarch64)
-#         │                  ├── test-nix
-#         │                  └── generate-pkgbuild ──► test-pkgbuild (matrix: x86_64, aarch64;
-#         │                          │                                makepkg + namcap + depends
-#         │                          │                                owner check, uploads
-#         │                          │                                the real .pkg.tar.zst)
-#         │                  release (needs all above — workflow_dispatch, NOT auto_pr)
-#         │                          │
-#         │                  deploy-rpm-repo (fedora:40, signs RPMs — release path)
-#         │                          │
-#         │                  deploy-pages (deploys to GitHub Pages — release path)
-#         │                          │
-#         │                  verify-install-channels (README install commands in
-#         │                    fresh containers: apt/dnf/pacman/AUR/nix — release path)
-#         │
-#         └────────────────► open-version-pr (auto_pr mode only: bump .upstream-version + Nix hash, open PR)
-#
-# check-version polls Anthropic's official Linux .deb apt repo, GPG-verifies the
-# signed Release, and downloads the amd64+arm64 .debs as artifacts. The build
-# jobs ingest those .debs (Electron + node-pty come bundled inside — no pin, no
-# cross-rebuild). kwin-portal-bridge is still built from source (Computer Use).
-#
-# On pull_request: all validation jobs run, release/deploy/PR jobs are skipped.
-# On workflow_dispatch (default): full pipeline including release and deploy.
-#   This is the AUTO-RELEASE path - version-check.yml dispatches it on a new
-#   upstream version. Green run = released unattended (+ closes the tracking
-#   issue via close-version-issue); red run = notify-version-issue-failure
-#   starts the automated /update run (auto-update.yml, once per version)
-#   and comments on the tracking issue; its draft PR is merged by hand,
-#   which dispatches this workflow again (auto-update-release.yml).
-# On workflow_dispatch with auto_pr=true: build + validate, then open a PR; no
-#   release is published (manual conservative alternative to auto-release).
-# ──────────────────────────────────────────────────────────────────────
+  group: ${{ inputs.publish && 'next-release' || format('next-validate-{0}-{1}', github.event_name, github.ref) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # ================================================================
-  # Job 1: Check version & determine if update is needed
-  # ================================================================
   check-version:
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.version.outputs.version }}
-      needs_update: ${{ steps.check.outputs.needs_update }}
-      highest_version: ${{ steps.check.outputs.highest_version }}
-      pkgrel: ${{ steps.pkgrel.outputs.pkgrel || steps.pr-defaults.outputs.pkgrel || '1' }}
-      tag: ${{ steps.pkgrel.outputs.tag || steps.pr-defaults.outputs.tag }}
-      release_name: ${{ steps.pkgrel.outputs.release_name || steps.pr-defaults.outputs.release_name }}
-      make_latest: ${{ steps.pkgrel.outputs.make_latest || steps.pr-defaults.outputs.make_latest }}
-      changelog: ${{ steps.git_changelog.outputs.content }}
-      should_build: ${{ steps.decide.outputs.should_build }}
-      overwrite_refused: ${{ steps.overwrite-guard.outcome == 'failure' }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0  # Full history for git changelog generation
+    uses: ./.github/workflows/version-check.yml
+    with:
+      deb_version: ${{ inputs.deb_version || '' }}
+      discover: ${{ github.event_name == 'schedule' }}
+      publish: ${{ github.event_name == 'workflow_dispatch' && inputs.publish }}
 
-      # ----------------------------------------------------------------
-      # Query Anthropic's official Linux .deb apt repo, GPG-verify the signed
-      # Release, and resolve + download the .deb(s). Electron, node-pty,
-      # chrome-sandbox, etc. all ship inside the .deb, so there is nothing to
-      # pin or cross-rebuild here.
-      # ----------------------------------------------------------------
-      - name: Resolve upstream version from apt (GPG-verified)
-        id: version
-        env:
-          DEB_VERSION_INPUT: ${{ github.event.inputs.deb_version }}
-        run: |
-          if [ -n "${DEB_VERSION_INPUT}" ]; then
-            # Caller pinned an explicit version (auto-PR dispatch from
-            # version-check.yml). Trust it but confirm the apt repo has it.
-            VERSION="${DEB_VERSION_INPUT}"
-            echo "Using pinned upstream version: ${VERSION}"
-          else
-            VERSION=$(bash .github/scripts/apt-fetch-verify.sh poll)
-            echo "Highest available upstream version (apt): ${VERSION}"
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-
-      - name: Download & GPG/SHA-verify official .deb (amd64 + arm64)
-        id: deb
-        env:
-          WANT_VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          mkdir -p deb-artifacts
-          # The shared helper GPG-verifies the signed Release, checks the
-          # Packages index against it, downloads each arch's .deb, and verifies
-          # its SHA256 against the signed Packages entry.
-          for arch in amd64 arm64; do
-            DEB=$(bash .github/scripts/apt-fetch-verify.sh download "$arch" deb-artifacts)
-            META="deb-artifacts/claude-desktop_${arch}.meta"
-            # shellcheck disable=SC1090
-            source "$META"
-            echo "Resolved ${arch}: v${VERSION} -> $(basename "$DEB")"
-            # Guard: the arch we downloaded must match the version we intend to
-            # build, so amd64 and arm64 never diverge in a single release.
-            if [ -n "${WANT_VERSION}" ] && [ "${VERSION}" != "${WANT_VERSION}" ]; then
-              echo "::error::${arch} apt highest (${VERSION}) != intended version (${WANT_VERSION})"
-              exit 1
-            fi
-          done
-          ls -la deb-artifacts/
-
-      - name: Check if version changed
-        id: check
-        env:
-          CURRENT_VERSION: ${{ steps.version.outputs.version }}
-          REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          RELEASES_JSON=$(curl -sf -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/${REPO}/releases?per_page=20") || {
-            echo "::error::Failed to fetch releases from GitHub API (rate limit or auth issue)"
-            exit 1
-          }
-
-          HIGHEST_VERSION=$(echo "$RELEASES_JSON" | python3 -c "
-          import sys, json
-          releases = json.load(sys.stdin)
-          versions = []
-          for r in releases:
-              tag = r['tag_name'].lstrip('v')
-              base = tag.split('-')[0] if '-' in tag else tag
-              parts = [int(x) for x in base.split('.')]
-              versions.append((parts, base))
-          if versions:
-              versions.sort(key=lambda x: x[0], reverse=True)
-              print(versions[0][1])
-          else:
-              print('')
-          ")
-
-          if [ -z "$HIGHEST_VERSION" ]; then
-            echo "::error::No releases found — cannot determine highest version"
-            exit 1
-          fi
-
-          echo "Highest released version: ${HIGHEST_VERSION}"
-          echo "Current version: ${CURRENT_VERSION}"
-          echo "highest_version=${HIGHEST_VERSION}" >> $GITHUB_OUTPUT
-
-          if [ "$HIGHEST_VERSION" != "${CURRENT_VERSION}" ]; then
-            echo "needs_update=true" >> $GITHUB_OUTPUT
-            echo "Version changed from ${HIGHEST_VERSION} to ${CURRENT_VERSION}"
-          else
-            echo "needs_update=false" >> $GITHUB_OUTPUT
-            echo "Version unchanged"
-          fi
-
-      # A manual run for an already released version needs force_rebuild, which
-      # publishes the next package release. Without it the run would rebuild
-      # package release 1, overwrite that release and move every channel back to it.
-      - name: Refuse to overwrite an existing release
-        id: overwrite-guard
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          VERSION: ${{ steps.version.outputs.version }}
-          NEEDS_UPDATE: ${{ steps.check.outputs.needs_update }}
-          FORCE: ${{ github.event.inputs.force_rebuild }}
-          AUTO_PR: ${{ github.event.inputs.auto_pr }}
-        run: |
-          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ "$NEEDS_UPDATE" != "true" ] && \
-             [ "$FORCE" != "true" ] && [ "$AUTO_PR" != "true" ]; then
-            echo "::error::v${VERSION} is already released and force_rebuild is off. This run would rebuild it as package release 1 and overwrite the existing release. Start it with force_rebuild=true to publish a new package release."
-            exit 1
-          fi
-
-      - name: Determine package release number
-        id: pkgrel
-        if: steps.check.outputs.needs_update == 'true' || github.event_name == 'workflow_dispatch'
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          FORCE: ${{ github.event.inputs.force_rebuild }}
-          NEEDS_UPDATE: ${{ steps.check.outputs.needs_update }}
-          HIGHEST_VERSION: ${{ steps.check.outputs.highest_version }}
-          REPO: ${{ github.repository }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ "$FORCE" == "true" ] && [ "$NEEDS_UPDATE" != "true" ]; then
-            RELEASE_COUNT=$(curl -sf -H "Authorization: Bearer ${GH_TOKEN}" "https://api.github.com/repos/${REPO}/releases?per_page=100" \
-              | jq "[.[] | select(.tag_name | test(\"^v${VERSION}(-[0-9]+)?$\"))] | length")
-            PKGREL=$((RELEASE_COUNT + 1))
-          else
-            PKGREL=1
-          fi
-
-          if [ "$PKGREL" -gt 1 ]; then
-            TAG="v${VERSION}-${PKGREL}"
-            RELEASE_NAME="Claude Desktop ${VERSION} (patch release ${PKGREL})"
-          else
-            TAG="v${VERSION}"
-            RELEASE_NAME="Claude Desktop ${VERSION}"
-          fi
-
-          if [ "$VERSION" = "$HIGHEST_VERSION" ] || [ "$NEEDS_UPDATE" = "true" ]; then
-            MAKE_LATEST="true"
-          else
-            MAKE_LATEST="false"
-            echo "::warning::Building v${VERSION} but v${HIGHEST_VERSION} is higher — will NOT mark as Latest"
-          fi
-
-          echo "pkgrel=${PKGREL}" >> $GITHUB_OUTPUT
-          echo "tag=${TAG}" >> $GITHUB_OUTPUT
-          echo "release_name=${RELEASE_NAME}" >> $GITHUB_OUTPUT
-          echo "make_latest=${MAKE_LATEST}" >> $GITHUB_OUTPUT
-          echo "Package release: pkgrel=${PKGREL}, Tag: ${TAG}, Latest: ${MAKE_LATEST}"
-
-      - name: Extract changelog for this release
-        id: git_changelog
-        if: steps.check.outputs.needs_update == 'true' || github.event_name == 'workflow_dispatch'
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          CHANGELOG_URL="https://github.com/${GITHUB_REPOSITORY}/blob/master/CHANGELOG.md"
-          LAST_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
-
-          if [ -n "$LAST_TAG" ] && git diff --quiet "$LAST_TAG" -- CHANGELOG.md; then
-            # Automated upstream bump: CHANGELOG.md is untouched since the last
-            # release, so its top section describes an older release. Emit an
-            # accurate generic note instead of stale history.
-            CHANGELOG="Automated upstream bump: repackaged the official Claude Desktop v${VERSION} .deb. The existing patch set applied cleanly; CHANGELOG.md has no new entries since ${LAST_TAG}. See the [Full Changelog](${CHANGELOG_URL}) for the latest maintained notes."
-          else
-            SECTION_DATE=$(grep -m1 -oE '^## [0-9]{4}-[0-9]{2}-[0-9]{2}' CHANGELOG.md | cut -c4- || echo "")
-            CHANGELOG=$(awk '
-              /^## [0-9]{4}-[0-9]{2}-[0-9]{2}/ {
-                if (found) exit;
-                found = 1;
-                next
-              }
-              found { print }
-            ' CHANGELOG.md | sed '/^$/N;/^\n$/d')
-            if [ -n "$CHANGELOG" ] && [ -n "$SECTION_DATE" ]; then
-              CHANGELOG=$(printf '_From [CHANGELOG.md](%s), %s:_\n\n%s' "$CHANGELOG_URL" "$SECTION_DATE" "$CHANGELOG")
-            fi
-          fi
-
-          if [ -z "$CHANGELOG" ]; then
-            if [ -n "$LAST_TAG" ]; then
-              CHANGELOG=$(git log "${LAST_TAG}..HEAD" --format="- %s" --no-merges --reverse)
-            else
-              CHANGELOG="No changes since last release."
-            fi
-          fi
-
-          echo "content<<EOF" >> $GITHUB_OUTPUT
-          echo "$CHANGELOG" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-
-      - name: Decide if build should proceed
-        id: decide
-        run: |
-          if [ "${{ github.event_name }}" == "pull_request" ] || \
-             [ "${{ steps.check.outputs.needs_update }}" == "true" ] || \
-             [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
-            echo "should_build=true" >> $GITHUB_OUTPUT
-          else
-            echo "should_build=false" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Set defaults for PR builds
-        id: pr-defaults
-        if: github.event_name == 'pull_request'
-        run: |
-          echo "pkgrel=1" >> $GITHUB_OUTPUT
-          echo "tag=v${{ steps.version.outputs.version }}-pr" >> $GITHUB_OUTPUT
-          echo "release_name=PR Validation" >> $GITHUB_OUTPUT
-          echo "make_latest=false" >> $GITHUB_OUTPUT
-
-      - name: Upload amd64 .deb for build job
-        if: steps.decide.outputs.should_build == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: claude-deb-amd64
-          path: |
-            deb-artifacts/claude-desktop_*_amd64.deb
-            deb-artifacts/claude-desktop_amd64.meta
-          retention-days: 1
-
-      - name: Upload arm64 .deb for build job
-        if: steps.decide.outputs.should_build == 'true'
-        uses: actions/upload-artifact@v7
-        with:
-          name: claude-deb-arm64
-          path: |
-            deb-artifacts/claude-desktop_*_arm64.deb
-            deb-artifacts/claude-desktop_arm64.meta
-          retention-days: 1
-
-  # ================================================================
-  # Job 1b: Lint shell scripts with shellcheck
-  # ================================================================
   lint-scripts:
     needs: check-version
     if: needs.check-version.outputs.should_build == 'true'
@@ -344,6 +50,12 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with: { persist-credentials: false }
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
 
       - name: Use public DNS when the runner cannot resolve Ubuntu's mirrors
         run: bash scripts/ci-dns-fallback.sh
@@ -365,7 +77,10 @@ jobs:
           fi
           echo "All scripts passed shellcheck"
 
-      - name: Offline test of the auto-update publish script
+      - name: Check Next version selection and release history
+        run: python3 -I .github/scripts/test-release-plan.py
+
+      - name: Offline test of the legacy publish script (local repositories only)
         run: bash scripts/tests/ci/test-auto-update-publish.sh
 
       - name: Offline test of the Arch depends check
@@ -374,10 +89,13 @@ jobs:
           sudo apt-get install -y -qq libarchive-tools  # bsdtar
           bash scripts/tests/ci/test-check-arch-depends.sh
 
-      - name: Offline test of the Gentoo install channel check
-        run: bash scripts/tests/ci/test-verify-install-channel-gentoo.sh
+      - name: Check native library names offline
+        run: bash scripts/tests/ci/test-check-native-dlopen-names.sh
 
-      - name: Offline test of the weekly install test report
+      - name: Offline test of local Next package installation checks
+        run: bash scripts/tests/ci/test-verify-install-channel.sh
+
+      - name: Offline test of the legacy weekly report
         run: bash scripts/tests/ci/test-weekly-install-test.sh
 
       - name: Validate .desktop files
@@ -392,9 +110,9 @@ jobs:
           fi
           for f in packaging/arch/*.desktop packaging/debian/*.desktop; do
             [ -f "$f" ] || continue
-            if desktop-file-validate "$f" 2>&1 | grep -q "warning:"; then
-              echo "::error::$f has warnings:"
-              desktop-file-validate "$f" 2>&1 | grep "warning:"
+            if ! validation=$(desktop-file-validate "$f" 2>&1) || grep -q 'warning:' <<< "$validation"; then
+              echo "::error::$f failed desktop-file-validate"
+              echo "$validation"
               FAILED=true
             fi
           done
@@ -486,9 +204,9 @@ jobs:
           # browsable flag catalog cannot drift from what the app produces.
           bash scripts/check-jsonc-template-sync.sh
 
-      - name: Guard landing-page patch catalogue is in sync with docs/patches.md
+      - name: Guard landing-page patch catalogue is in sync with docs/en/patches.md
         run: |
-          # site/index.html renders every patch from docs/patches.md between the
+          # site/index.html renders every patch from docs/en/patches.md between the
           # patch-catalog markers; fail if the generated block drifted or a
           # table no longer matches patches/<dir>/*.nim.
           bash scripts/check-site-catalog-sync.sh
@@ -504,826 +222,80 @@ jobs:
           test -f "$KEY" || { echo "::error::$KEY missing"; exit 1; }
           GNUPGHOME=$(mktemp -d); export GNUPGHOME; chmod 700 "$GNUPGHOME"
           gpg --batch --quiet --import "$KEY"
-          if ! gpg --batch --with-colons --fingerprint 2>/dev/null \
-                | grep -q "^fpr:::::::::${EXPECTED}:"; then
+          fingerprints=$(gpg --batch --with-colons --fingerprint)
+          if ! grep -q "^fpr:::::::::${EXPECTED}:" <<< "$fingerprints"; then
             echo "::error::$KEY fingerprint != expected ${EXPECTED}"
             exit 1
           fi
           echo "apt signing key fingerprint OK (${EXPECTED})"
 
-  # ================================================================
-  # Job 2: Build the patched tarball (the main bottleneck)
-  # ================================================================
-  # ================================================================
-  # Job 2a: Build the Computer Use bridges (both architectures)
-  #
-  # Separate from build-tarball so the amd64 and aarch64 tarball builds can
-  # run in parallel: both only need these binaries (cached on upstream HEAD,
-  # so this job is seconds on a cache hit) and their own .deb artifact.
-  # ================================================================
   build-bridges:
     needs: check-version
     if: needs.check-version.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Use public DNS when the runner cannot resolve Ubuntu's mirrors
-        run: |
-          # Same as scripts/ci-dns-fallback.sh (this job has no checkout yet).
-          if ! timeout 60 getent hosts azure.archive.ubuntu.com archive.ubuntu.com security.ubuntu.com >/dev/null 2>&1; then
-            echo "::warning::Runner resolver cannot resolve Ubuntu's mirrors - switching this job to public DNS"
-            sudo mkdir -p /etc/systemd/resolved.conf.d
-            printf '[Resolve]\nDNS=1.1.1.1 9.9.9.9 8.8.8.8\nDomains=~.\n' | sudo tee /etc/systemd/resolved.conf.d/90-ci-public-dns.conf >/dev/null
-            sudo systemctl restart systemd-resolved || true
-            sleep 2
-          fi
-
-      - name: Get kwin-portal-bridge repo HEAD
-        id: bridge-rev
-        run: |
-          BRIDGE_SHA=$(git ls-remote https://github.com/patrickjaja/kwin-portal-bridge.git HEAD | cut -f1)
-          echo "sha=${BRIDGE_SHA}" >> $GITHUB_OUTPUT
-          echo "kwin-portal-bridge HEAD: ${BRIDGE_SHA}"
-
-      - name: Cache kwin-portal-bridge binaries
-        id: bridge-cache
-        uses: actions/cache@v6
-        with:
-          path: /tmp/bridge-output
-          key: kwin-portal-bridge-${{ steps.bridge-rev.outputs.sha }}
-
-      - name: Build kwin-portal-bridge (x86_64 + aarch64)
-        id: bridge
-        if: steps.bridge-cache.outputs.cache-hit != 'true'
-        run: |
-          echo "=== Building kwin-portal-bridge (Ubuntu Noble base, native cargo cross) ==="
-          mkdir -p /tmp/bridge-output
-
-          docker run --rm \
-            -v /tmp/bridge-output:/output \
-            -e DEBIAN_FRONTEND=noninteractive \
-            ubuntu:noble \
-            bash -c '
-              set -eo pipefail
-
-              # multiarch apt: split host (amd64) and ports (arm64). Noble uses
-              # deb822 sources; rewrite ubuntu.sources from scratch so
-              # dpkg --add-architecture arm64 doesnt make apt fetch arm64
-              # indexes from archive.ubuntu.com (which 404s for non-x86).
-              dpkg --add-architecture arm64
-              cat >/etc/apt/sources.list.d/ubuntu.sources <<SOURCES
-          Types: deb
-          URIs: http://archive.ubuntu.com/ubuntu
-          Suites: noble noble-updates noble-backports
-          Components: main restricted universe multiverse
-          Architectures: amd64
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-
-          Types: deb
-          URIs: http://security.ubuntu.com/ubuntu
-          Suites: noble-security
-          Components: main restricted universe multiverse
-          Architectures: amd64
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-
-          Types: deb
-          URIs: http://ports.ubuntu.com/ubuntu-ports
-          Suites: noble noble-updates noble-security
-          Components: main restricted universe multiverse
-          Architectures: arm64
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          SOURCES
-
-              apt-get update
-              apt-get install -y --no-install-recommends \
-                build-essential pkg-config clang cmake curl ca-certificates git \
-                gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
-                libxkbcommon-dev libpipewire-0.3-dev \
-                libxkbcommon-dev:arm64 libpipewire-0.3-dev:arm64
-
-              # Rust toolchain via rustup (Noble has no rust preinstalled)
-              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | \
-                sh -s -- -y --profile minimal --default-toolchain stable \
-                         --target x86_64-unknown-linux-gnu \
-                         --target aarch64-unknown-linux-gnu
-              export PATH=/root/.cargo/bin:$PATH
-
-              cd /tmp
-              git clone --depth=1 https://github.com/patrickjaja/kwin-portal-bridge.git
-              cd kwin-portal-bridge
-
-              # x86_64 build (native). --locked pins to the repo'\''s committed
-              # Cargo.lock so an unrelated crates.io release cannot silently
-              # change the resolved dependency graph.
-              cargo build --release --locked --target x86_64-unknown-linux-gnu
-              cp target/x86_64-unknown-linux-gnu/release/kwin-portal-bridge /output/kwin-portal-bridge
-              echo "kwin-portal-bridge x86_64 built successfully"
-
-              # aarch64 cross build (gcc-aarch64-linux-gnu as linker)
-              export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-              export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
-              export CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++
-              export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
-              export PKG_CONFIG_ALLOW_CROSS=1
-              export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
-              export PKG_CONFIG_SYSROOT_DIR=/
-              export BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_gnu="--target=aarch64-linux-gnu -I/usr/include/aarch64-linux-gnu -I/usr/include -I/usr/include/pipewire-0.3 -I/usr/include/spa-0.2"
-
-              cargo build --release --locked --target aarch64-unknown-linux-gnu
-              cp target/aarch64-unknown-linux-gnu/release/kwin-portal-bridge /output/kwin-portal-bridge-aarch64
-              echo "kwin-portal-bridge aarch64 built successfully"
-            '
-
-      - name: Verify kwin-portal-bridge binaries
-        run: |
-          echo "--- x86_64 binary ---"
-          file /tmp/bridge-output/kwin-portal-bridge
-          # objdump prints `(GLIBC_2.34)` — strip the parens with a digit-only
-          # char class; `\S+` would swallow the trailing `)`.
-          GLIBC_MAX=$(objdump -T /tmp/bridge-output/kwin-portal-bridge 2>/dev/null | grep -oP 'GLIBC_[0-9.]+' | sort -uV | tail -1 || echo "unknown")
-          echo "kwin-portal-bridge x86_64 max glibc: ${GLIBC_MAX}"
-          # Noble (glibc 2.39) is the floor: kwin-portal-bridge requires Plasma
-          # 6.6+ and Noble is the oldest base any 6.6+ distro ships.
-          # Version-compare via sort -V; `[[ a > b ]]` is lexicographic and
-          # would mis-rank e.g. GLIBC_2.10 < GLIBC_2.4.
-          HIGHEST=$(printf '%s\nGLIBC_2.39\n' "${GLIBC_MAX}" | sort -V | tail -1)
-          if [[ "${HIGHEST}" != "GLIBC_2.39" ]]; then
-            echo "::error::x86_64 binary requires ${GLIBC_MAX}, expected GLIBC_2.39 or lower"
-            exit 1
-          fi
-
-          echo "--- aarch64 binary ---"
-          file /tmp/bridge-output/kwin-portal-bridge-aarch64
-          # Same glibc-2.39 floor as x86_64. The host runner needs an aarch64
-          # objdump to read the symbols; install binutils-aarch64-linux-gnu so
-          # the floor is actually enforced (not just logged) for the arm64 bridge.
-          if ! command -v aarch64-linux-gnu-objdump >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq binutils-aarch64-linux-gnu || true
-          fi
-          if command -v aarch64-linux-gnu-objdump >/dev/null 2>&1; then
-            GLIBC_MAX_ARM=$(aarch64-linux-gnu-objdump -T /tmp/bridge-output/kwin-portal-bridge-aarch64 2>/dev/null | grep -oP 'GLIBC_[0-9.]+' | sort -uV | tail -1 || echo "unknown")
-            echo "kwin-portal-bridge aarch64 max glibc: ${GLIBC_MAX_ARM}"
-            HIGHEST_ARM=$(printf '%s\nGLIBC_2.39\n' "${GLIBC_MAX_ARM}" | sort -V | tail -1)
-            if [[ "${HIGHEST_ARM}" != "GLIBC_2.39" ]]; then
-              echo "::error::aarch64 binary requires ${GLIBC_MAX_ARM}, expected GLIBC_2.39 or lower"
-              exit 1
-            fi
-          else
-            echo "::warning::aarch64-linux-gnu-objdump unavailable — could not enforce glibc floor on the arm64 bridge"
-          fi
-
-      - name: Get x11-bridge repo HEAD
-        id: x11-rev
-        run: |
-          X11_SHA=$(git ls-remote https://github.com/patrickjaja/x11-bridge.git HEAD | cut -f1)
-          echo "sha=${X11_SHA}" >> $GITHUB_OUTPUT
-          echo "x11-bridge HEAD: ${X11_SHA}"
-
-      - name: Cache x11-bridge binaries
-        id: x11-cache
-        uses: actions/cache@v6
-        with:
-          path: /tmp/x11-bridge-output
-          key: x11-bridge-${{ steps.x11-rev.outputs.sha }}
-
-      - name: Build x11-bridge (x86_64 + aarch64 static musl)
-        id: x11
-        if: steps.x11-cache.outputs.cache-hit != 'true'
-        run: |
-          echo "=== Building x11-bridge (pure Rust, static musl, no C deps) ==="
-          mkdir -p /tmp/x11-bridge-output
-
-          # No cross gcc / musl-gcc needed: x11-bridge is pure Rust and the
-          # repo's .cargo/config.toml pins rust-lld + crt-static, so both musl
-          # targets link fully-static without an external cross-linker. A host
-          # gcc IS still required - cargo build scripts (proc-macro2, quote,
-          # rustix) compile for the host gnu triple and link with `cc`.
-          docker run --rm \
-            -v /tmp/x11-bridge-output:/output \
-            -e DEBIAN_FRONTEND=noninteractive \
-            ubuntu:noble \
-            bash -c '
-              set -eo pipefail
-
-              apt-get update
-              apt-get install -y --no-install-recommends curl ca-certificates git gcc libc6-dev
-
-              # Rust toolchain via rustup (Noble has no rust preinstalled).
-              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | \
-                sh -s -- -y --profile minimal --default-toolchain stable
-              export PATH=/root/.cargo/bin:$PATH
-              rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-
-              cd /tmp
-              git clone --depth=1 https://github.com/patrickjaja/x11-bridge.git
-              cd x11-bridge
-
-              # --locked pins to the repo'\''s committed Cargo.lock so an
-              # unrelated crates.io release cannot silently change the
-              # resolved dependency graph.
-              cargo build --release --locked --target x86_64-unknown-linux-musl
-              cp target/x86_64-unknown-linux-musl/release/x11-bridge /output/x11-bridge
-              echo "x11-bridge x86_64 built successfully"
-
-              cargo build --release --locked --target aarch64-unknown-linux-musl
-              cp target/aarch64-unknown-linux-musl/release/x11-bridge /output/x11-bridge-aarch64
-              echo "x11-bridge aarch64 built successfully"
-            '
-
-      - name: Verify x11-bridge binaries (static)
-        run: |
-          # x11-bridge has no glibc floor - it is fully static. Assert that both
-          # arches are statically linked so a dynamic dependency can never sneak
-          # in. `file` reads the ELF header cross-arch; `ldd` only runs on the
-          # native arch, so gate it to x86_64 and rely on `file` for aarch64.
-          echo "--- x86_64 binary ---"
-          file /tmp/x11-bridge-output/x11-bridge
-          if ! file /tmp/x11-bridge-output/x11-bridge | grep -Eq 'statically linked|static-pie'; then
-            echo "::error::x86_64 x11-bridge is not statically linked"
-            exit 1
-          fi
-          if ldd /tmp/x11-bridge-output/x11-bridge 2>&1 | grep -Eq 'not a dynamic executable|statically linked'; then
-            echo "x86_64 x11-bridge: static confirmed (ldd)"
-          else
-            echo "::error::x86_64 x11-bridge reports dynamic dependencies"
-            ldd /tmp/x11-bridge-output/x11-bridge || true
-            exit 1
-          fi
-
-          echo "--- aarch64 binary ---"
-          file /tmp/x11-bridge-output/x11-bridge-aarch64
-          if ! file /tmp/x11-bridge-output/x11-bridge-aarch64 | grep -Eq 'statically linked|static-pie'; then
-            echo "::error::aarch64 x11-bridge is not statically linked"
-            exit 1
-          fi
-
-      - name: Get wlroots-bridge repo HEAD
-        id: wlroots-rev
-        run: |
-          WLR_SHA=$(git ls-remote https://github.com/patrickjaja/wlroots-bridge.git HEAD | cut -f1)
-          echo "sha=${WLR_SHA}" >> $GITHUB_OUTPUT
-          echo "wlroots-bridge HEAD: ${WLR_SHA}"
-
-      - name: Cache wlroots-bridge binaries
-        id: wlroots-cache
-        uses: actions/cache@v6
-        with:
-          path: /tmp/wlroots-bridge-output
-          key: wlroots-bridge-${{ steps.wlroots-rev.outputs.sha }}
-
-      - name: Build wlroots-bridge (x86_64 + aarch64 static musl)
-        id: wlroots
-        if: steps.wlroots-cache.outputs.cache-hit != 'true'
-        run: |
-          echo "=== Building wlroots-bridge (pure Rust, static musl, no C deps) ==="
-          mkdir -p /tmp/wlroots-bridge-output
-
-          # Same model as x11-bridge: pure Rust, .cargo/config.toml pins
-          # rust-lld + crt-static, both musl targets link fully-static. Host
-          # gcc is only for cargo build scripts (they link with `cc`).
-          docker run --rm \
-            -v /tmp/wlroots-bridge-output:/output \
-            -e DEBIAN_FRONTEND=noninteractive \
-            ubuntu:noble \
-            bash -c '
-              set -eo pipefail
-
-              apt-get update
-              apt-get install -y --no-install-recommends curl ca-certificates git gcc libc6-dev
-
-              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | \
-                sh -s -- -y --profile minimal --default-toolchain stable
-              export PATH=/root/.cargo/bin:$PATH
-              rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-
-              cd /tmp
-              git clone --depth=1 https://github.com/patrickjaja/wlroots-bridge.git
-              cd wlroots-bridge
-
-              # --locked pins to the repo'\''s committed Cargo.lock so an
-              # unrelated crates.io release cannot silently change the
-              # resolved dependency graph.
-              cargo build --release --locked --target x86_64-unknown-linux-musl
-              cp target/x86_64-unknown-linux-musl/release/wlroots-bridge /output/wlroots-bridge
-              echo "wlroots-bridge x86_64 built successfully"
-
-              cargo build --release --locked --target aarch64-unknown-linux-musl
-              cp target/aarch64-unknown-linux-musl/release/wlroots-bridge /output/wlroots-bridge-aarch64
-              echo "wlroots-bridge aarch64 built successfully"
-            '
-
-      - name: Verify wlroots-bridge binaries (static)
-        run: |
-          # Fully static like x11-bridge - no glibc floor. `file` reads the ELF
-          # header cross-arch; `ldd` only runs on the native arch.
-          echo "--- x86_64 binary ---"
-          file /tmp/wlroots-bridge-output/wlroots-bridge
-          if ! file /tmp/wlroots-bridge-output/wlroots-bridge | grep -Eq 'statically linked|static-pie'; then
-            echo "::error::x86_64 wlroots-bridge is not statically linked"
-            exit 1
-          fi
-          if ldd /tmp/wlroots-bridge-output/wlroots-bridge 2>&1 | grep -Eq 'not a dynamic executable|statically linked'; then
-            echo "x86_64 wlroots-bridge: static confirmed (ldd)"
-          else
-            echo "::error::x86_64 wlroots-bridge reports dynamic dependencies"
-            ldd /tmp/wlroots-bridge-output/wlroots-bridge || true
-            exit 1
-          fi
-
-          echo "--- aarch64 binary ---"
-          file /tmp/wlroots-bridge-output/wlroots-bridge-aarch64
-          if ! file /tmp/wlroots-bridge-output/wlroots-bridge-aarch64 | grep -Eq 'statically linked|static-pie'; then
-            echo "::error::aarch64 wlroots-bridge is not statically linked"
-            exit 1
-          fi
-
-      - name: Get gnome-portal-bridge repo HEAD
-        id: gnome-rev
-        run: |
-          GNOME_SHA=$(git ls-remote https://github.com/patrickjaja/gnome-bridge.git HEAD | cut -f1)
-          echo "sha=${GNOME_SHA}" >> $GITHUB_OUTPUT
-          echo "gnome-bridge HEAD: ${GNOME_SHA}"
-
-      - name: Cache gnome-portal-bridge binaries
-        id: gnome-cache
-        uses: actions/cache@v6
-        with:
-          path: /tmp/gnome-bridge-output
-          key: gnome-portal-bridge-${{ steps.gnome-rev.outputs.sha }}
-
-      - name: Build gnome-portal-bridge (x86_64 + aarch64)
-        id: gnome
-        if: steps.gnome-cache.outputs.cache-hit != 'true'
-        run: |
-          echo "=== Building gnome-portal-bridge (Ubuntu Noble base, native cargo cross) ==="
-          mkdir -p /tmp/gnome-bridge-output
-
-          # ubuntu:noble (glibc 2.39) is the floor, same as kwin-portal-bridge.
-          # lamco-pipewire 0.4.x calls pw_stream_get_nsec/pw_stream_get_time_n
-          # and the extended pw_time fields, which need PipeWire >= 1.0.5
-          # (Noble). Older bases (Jammy 0.3.48, Debian 12 0.3.65) can neither
-          # compile nor RUN the binary - the .so lacks those symbols and Rust
-          # links with BIND_NOW, so it would fail at load. Noble uses deb822
-          # sources; rewrite ubuntu.sources so arm64 goes to ports.ubuntu.com.
-          docker run --rm \
-            -v /tmp/gnome-bridge-output:/output \
-            -e DEBIAN_FRONTEND=noninteractive \
-            ubuntu:noble \
-            bash -c '
-              set -eo pipefail
-
-              dpkg --add-architecture arm64
-              cat >/etc/apt/sources.list.d/ubuntu.sources <<SOURCES
-          Types: deb
-          URIs: http://archive.ubuntu.com/ubuntu
-          Suites: noble noble-updates noble-backports
-          Components: main restricted universe multiverse
-          Architectures: amd64
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-
-          Types: deb
-          URIs: http://security.ubuntu.com/ubuntu
-          Suites: noble-security
-          Components: main restricted universe multiverse
-          Architectures: amd64
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-
-          Types: deb
-          URIs: http://ports.ubuntu.com/ubuntu-ports
-          Suites: noble noble-updates noble-security
-          Components: main restricted universe multiverse
-          Architectures: arm64
-          Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
-          SOURCES
-
-              apt-get update
-              apt-get install -y --no-install-recommends \
-                build-essential pkg-config clang cmake curl ca-certificates git \
-                gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
-                libpipewire-0.3-dev libpipewire-0.3-dev:arm64
-
-              curl --proto "=https" --tlsv1.2 -sSf https://sh.rustup.rs | \
-                sh -s -- -y --profile minimal --default-toolchain stable \
-                         --target x86_64-unknown-linux-gnu \
-                         --target aarch64-unknown-linux-gnu
-              export PATH=/root/.cargo/bin:$PATH
-
-              cd /tmp
-              git clone --depth=1 https://github.com/patrickjaja/gnome-bridge.git
-              cd gnome-bridge
-
-              # x86_64 build (native). --locked pins to the committed Cargo.lock
-              # so an unrelated crates.io release cannot silently change the
-              # resolved dependency graph.
-              cargo build --release --locked --target x86_64-unknown-linux-gnu
-              cp target/x86_64-unknown-linux-gnu/release/gnome-portal-bridge /output/gnome-portal-bridge
-              echo "gnome-portal-bridge x86_64 built successfully"
-
-              # aarch64 cross build (gcc-aarch64-linux-gnu as linker)
-              export CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc
-              export CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc
-              export CXX_aarch64_unknown_linux_gnu=aarch64-linux-gnu-g++
-              export AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar
-              export PKG_CONFIG_ALLOW_CROSS=1
-              export PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig
-              export PKG_CONFIG_SYSROOT_DIR=/
-              export BINDGEN_EXTRA_CLANG_ARGS_aarch64_unknown_linux_gnu="--target=aarch64-linux-gnu -I/usr/include/aarch64-linux-gnu -I/usr/include -I/usr/include/pipewire-0.3 -I/usr/include/spa-0.2"
-
-              cargo build --release --locked --target aarch64-unknown-linux-gnu
-              cp target/aarch64-unknown-linux-gnu/release/gnome-portal-bridge /output/gnome-portal-bridge-aarch64
-              echo "gnome-portal-bridge aarch64 built successfully"
-            '
-
-      - name: Verify gnome-portal-bridge binaries
-        run: |
-          echo "--- x86_64 binary ---"
-          file /tmp/gnome-bridge-output/gnome-portal-bridge
-          GLIBC_MAX=$(objdump -T /tmp/gnome-bridge-output/gnome-portal-bridge 2>/dev/null | grep -oP 'GLIBC_[0-9.]+' | sort -uV | tail -1 || echo "unknown")
-          echo "gnome-portal-bridge x86_64 max glibc: ${GLIBC_MAX}"
-          # Noble (glibc 2.39) is the floor, matching the PipeWire >= 1.0.5
-          # runtime requirement of lamco-pipewire. Version-compare via sort -V.
-          HIGHEST=$(printf '%s\nGLIBC_2.39\n' "${GLIBC_MAX}" | sort -V | tail -1)
-          if [[ "${HIGHEST}" != "GLIBC_2.39" ]]; then
-            echo "::error::x86_64 binary requires ${GLIBC_MAX}, expected GLIBC_2.39 or lower"
-            exit 1
-          fi
-
-          echo "--- aarch64 binary ---"
-          file /tmp/gnome-bridge-output/gnome-portal-bridge-aarch64
-          if ! command -v aarch64-linux-gnu-objdump >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq binutils-aarch64-linux-gnu || true
-          fi
-          if command -v aarch64-linux-gnu-objdump >/dev/null 2>&1; then
-            GLIBC_MAX_ARM=$(aarch64-linux-gnu-objdump -T /tmp/gnome-bridge-output/gnome-portal-bridge-aarch64 2>/dev/null | grep -oP 'GLIBC_[0-9.]+' | sort -uV | tail -1 || echo "unknown")
-            echo "gnome-portal-bridge aarch64 max glibc: ${GLIBC_MAX_ARM}"
-            HIGHEST_ARM=$(printf '%s\nGLIBC_2.39\n' "${GLIBC_MAX_ARM}" | sort -V | tail -1)
-            if [[ "${HIGHEST_ARM}" != "GLIBC_2.39" ]]; then
-              echo "::error::aarch64 binary requires ${GLIBC_MAX_ARM}, expected GLIBC_2.39 or lower"
-              exit 1
-            fi
-          else
-            echo "::warning::aarch64-linux-gnu-objdump unavailable — could not enforce glibc floor on the arm64 bridge"
-          fi
-
-      # The launcher (--diagnose, --reset-screen-sharing) and the executors talk
-      # to every bridge through one CLI contract (docs/computer-use-bridge-contract.md);
-      # a bridge that breaks it fails here, before it is bundled.
-      - name: Checkout the bridge contract check
-        uses: actions/checkout@v7
-        with:
-          path: cdb
-          sparse-checkout: scripts/check-bridge-contract.sh
-          sparse-checkout-cone-mode: false
-
-      - name: Check x86_64 bridges against the CLI contract
-        run: |
-          # gnome-portal-bridge and kwin-portal-bridge link libpipewire.
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq libpipewire-0.3-0t64 || sudo apt-get install -y -qq libpipewire-0.3-0
-          mkdir -p /tmp/bridge-contract
-          cp /tmp/bridge-output/kwin-portal-bridge /tmp/x11-bridge-output/x11-bridge \
-             /tmp/wlroots-bridge-output/wlroots-bridge /tmp/gnome-bridge-output/gnome-portal-bridge \
-             /tmp/bridge-contract/
-          bash cdb/scripts/check-bridge-contract.sh /tmp/bridge-contract
-
-      - name: Upload x86_64 bridge binaries
-        uses: actions/upload-artifact@v7
-        with:
-          name: bridges-x86_64
-          path: |
-            /tmp/bridge-output/kwin-portal-bridge
-            /tmp/x11-bridge-output/x11-bridge
-            /tmp/wlroots-bridge-output/wlroots-bridge
-            /tmp/gnome-bridge-output/gnome-portal-bridge
-          retention-days: 1
-
-      - name: Upload kwin-portal-bridge aarch64 binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: kwin-portal-bridge-aarch64
-          path: /tmp/bridge-output/kwin-portal-bridge-aarch64
-          retention-days: 1
-
-      - name: Upload x11-bridge aarch64 binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: x11-bridge-aarch64
-          path: /tmp/x11-bridge-output/x11-bridge-aarch64
-          retention-days: 1
-
-      - name: Upload wlroots-bridge aarch64 binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: wlroots-bridge-aarch64
-          path: /tmp/wlroots-bridge-output/wlroots-bridge-aarch64
-          retention-days: 1
-
-      - name: Upload gnome-portal-bridge aarch64 binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: gnome-portal-bridge-aarch64
-          path: /tmp/gnome-bridge-output/gnome-portal-bridge-aarch64
-          retention-days: 1
+    uses: ./.github/workflows/build-bridges.yml
+    with:
+      bridges: ${{ needs.check-version.outputs.bridges }}
 
   build-tarball:
     needs: [check-version, build-bridges]
     if: needs.check-version.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
-    outputs:
-      tarball_sha256: ${{ steps.build.outputs.tarball_sha256 }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, artifact: tarball }
+          - { arch: arm64, artifact: tarball-aarch64 }
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
 
-      - name: Use public DNS when the runner cannot resolve Ubuntu's mirrors
-        run: bash scripts/ci-dns-fallback.sh
-
-      - name: Download amd64 .deb artifact
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@v8
         with:
-          name: claude-deb-amd64
+          name: claude-deb-${{ matrix.arch }}
           path: deb-input
+      - uses: actions/download-artifact@v8
+        with: { name: locale-cache, path: locale-cache }
+      - uses: actions/download-artifact@v8
+        with: { pattern: 'bridge-*', merge-multiple: true, path: bridges }
 
-      - name: Download x86_64 bridge binaries
-        uses: actions/download-artifact@v8
-        with:
-          name: bridges-x86_64
-          path: /tmp
-
-      - name: Build Patched Tarball (ingest official amd64 .deb)
-        id: build
-        env:
-          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
+      # The launcher and executors use one CLI contract (docs/en/computer-use-bridge-contract.md).
+      # Run it before and after packing. Foreign ELF targets get the static checks.
+      - name: Prepare the builder
         run: |
-          echo "=== Ingesting official .deb + applying patches in Arch container ==="
-
-          DEB=$(ls deb-input/claude-desktop_*_amd64.deb)
-          echo "Ingesting: ${DEB}"
-
-          mkdir -p /tmp/build-input /tmp/build-output
-          cp "$DEB" /tmp/build-input/claude.deb
-          cp -r scripts patches js packaging baseline /tmp/build-input/
-
-          # Pass the bridge binaries if available: kwin-portal-bridge for KDE
-          # Wayland Computer Use, x11-bridge for X11 / XWayland Computer Use.
-          BRIDGE_ENV=""
-          if [ -f /tmp/bridge-output/kwin-portal-bridge ]; then
-            cp /tmp/bridge-output/kwin-portal-bridge /tmp/build-input/kwin-portal-bridge
-            BRIDGE_ENV="KWIN_PORTAL_BRIDGE_BIN=/input/kwin-portal-bridge"
-          fi
-          if [ -f /tmp/x11-bridge-output/x11-bridge ]; then
-            cp /tmp/x11-bridge-output/x11-bridge /tmp/build-input/x11-bridge
-            BRIDGE_ENV="${BRIDGE_ENV} X11_BRIDGE_BIN=/input/x11-bridge"
-          fi
-          if [ -f /tmp/wlroots-bridge-output/wlroots-bridge ]; then
-            cp /tmp/wlroots-bridge-output/wlroots-bridge /tmp/build-input/wlroots-bridge
-            BRIDGE_ENV="${BRIDGE_ENV} WLROOTS_BRIDGE_BIN=/input/wlroots-bridge"
-          fi
-          if [ -f /tmp/gnome-bridge-output/gnome-portal-bridge ]; then
-            cp /tmp/gnome-bridge-output/gnome-portal-bridge /tmp/build-input/gnome-portal-bridge
-            BRIDGE_ENV="${BRIDGE_ENV} GNOME_PORTAL_BRIDGE_BIN=/input/gnome-portal-bridge"
-          fi
-
-          # The .deb already bundles Electron + node-pty + chrome-sandbox etc.,
-          # so the container needs only the .deb-cracking + patching toolchain
-          # (binutils 'ar', tar/zstd/xz, asar, python, node, nim). No 'electron'
-          # pacman package, no node-pty rebuild, no 7z.
-          docker run --rm \
-            -v /tmp/build-input:/input:ro \
-            -v /tmp/build-output:/output \
-            archlinux:base-devel \
-            bash -c "
-              set -eo pipefail
-
-              echo '=== Installing build dependencies ==='
-              pacman -Syu --noconfirm
-              pacman -S --noconfirm python nodejs npm git imagemagick shellcheck nim nimble binutils tar zstd xz gnupg asar
-
-              echo '=== Installing Nim regex package ==='
-              nimble install -y regex
-
-              echo '=== Running ingest+patch script (build-patched-tarball.sh) ==='
-              # Local .deb already SHA-verified in check-version; GPG verify of a
-              # signed Release does not apply to a local file, so disable it here.
-              # Skip the smoke test here — it launches the bundled Electron out of
-              # the raw tarball, which needs the host's Electron runtime libs
-              # (nss/gtk3/alsa-lib) that base-devel doesn't ship. The real
-              # smoke test runs in test-pkgbuild, which pacman -U's the built
-              # package so its declared depends() are resolved exactly as a user
-              # would get them.
-              ${BRIDGE_ENV} CLAUDE_GPG_VERIFY=0 SKIP_SMOKE_TEST=1 \
-                bash /input/scripts/build-patched-tarball.sh /input/claude.deb /output "${PKGREL}"
-
-              echo '=== Build completed ==='
-            " 2>&1 | tee build-output.log
-
-          BUILD_EXIT=${PIPESTATUS[0]}
-
-          if [ $BUILD_EXIT -ne 0 ]; then
-            echo ""
-            echo "::error::Build FAILED!"
-            echo ""
-            echo "=== PATCH FAILURE DETAILS ==="
-            grep -E "(ERROR|FAIL|\[FAIL\])" build-output.log || true
-            echo ""
-            echo "The upstream Claude Desktop .deb may have changed."
-            echo "Please update the patch patterns to match the new file structure."
-            exit 1
-          fi
-
-          # The official claude-native binding must stay loadable on the glibc 2.34
-          # floor: every libc version-need above 2.34 has to be WEAK
-          # (scripts/fix-native-glibc-floor.py).
-          NATIVE_DIR=$(mktemp -d)
-          tar -xzf /tmp/build-output/claude-desktop-*-linux.tar.gz -C "$NATIVE_DIR" --wildcards '*/claude-native-binding.node'
-          NATIVE_FOUND=0
-          while IFS= read -r f; do
-            NATIVE_FOUND=1
-            for v in $(readelf -V "$f" | grep -oP 'Name: GLIBC_\K[0-9.]+(?=\s+Flags: none)'); do
-              if [[ "$(printf '%s\n2.34\n' "$v" | sort -V | tail -1)" != "2.34" ]]; then
-                echo "::error::$f requires GLIBC_$v non-weak (floor is 2.34)"
-                exit 1
-              fi
-            done
-            echo "claude-native glibc floor OK: $f"
-          done < <(find "$NATIVE_DIR" -name claude-native-binding.node)
-          [[ "$NATIVE_FOUND" == 1 ]] || { echo "::error::claude-native-binding.node not found in tarball"; exit 1; }
-
-          # shellcheck disable=SC1091
-          source /tmp/build-output/build-info.txt
-          echo "tarball_sha256=${SHA256}" >> "$GITHUB_OUTPUT"
-
-          echo "Build passed - tarball ready for upload"
-          echo "  Version:  ${VERSION}"
-          echo "  Arch:     ${ARCH:-amd64}"
-          echo "  Electron: ${ELECTRON_VERSION:-unknown} (bundled, traceability only)"
-          echo "  SHA256:   ${SHA256}"
-
-      - name: Check bundled bridges against the CLI contract
-        run: |
-          # What users get: the bridges as bundled in resources/ of the tarball.
+          bash scripts/ci-dns-fallback.sh
           sudo apt-get update -qq
-          sudo apt-get install -y -qq libpipewire-0.3-0t64 || sudo apt-get install -y -qq libpipewire-0.3-0
-          BRIDGE_DIR=$(mktemp -d)
-          tar -xzf /tmp/build-output/claude-desktop-*-linux.tar.gz -C "$BRIDGE_DIR" --wildcards '*/resources/*-bridge'
-          RES=$(dirname "$(find "$BRIDGE_DIR" -path '*/resources/*-bridge' -type f | head -1)")
-          [[ -d "$RES" && "$RES" != . ]] || { echo "::error::no bundled *-bridge in the tarball"; exit 1; }
-          bash scripts/check-bridge-contract.sh "$RES"
+          sudo apt-get install -y -qq libpipewire-0.3-0t64
+          docker build -f .github/next-builder.Dockerfile -t claude-next-builder:local .github
 
-      - name: Upload tarball artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: tarball
-          path: /tmp/build-output/claude-desktop-*-linux.tar.gz
-          retention-days: 1
-
-      - name: Upload Build Log
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: build-log
-          path: build-output.log
-          retention-days: 30
-          if-no-files-found: ignore
-
-  # ================================================================
-  # Job 2b: Build aarch64 tarball (ingest the official arm64 .deb directly)
-  #
-  # An official arm64 .deb now exists, so we ingest it the same way as amd64
-  # instead of QEMU-rebuilding node-pty + swapping binaries. The .deb already
-  # carries arm64 Electron + node-pty; we only bundle our arm64
-  # kwin-portal-bridge (built from source in build-tarball). Patches are
-  # arch-agnostic JS, so this runs in an amd64 Arch container — no QEMU.
-  # ================================================================
-  build-aarch64-tarball:
-    needs: [check-version, build-bridges]
-    if: needs.check-version.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
-    outputs:
-      tarball_aarch64_sha256: ${{ steps.build.outputs.tarball_aarch64_sha256 }}
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Download arm64 .deb artifact
-        uses: actions/download-artifact@v8
-        with:
-          name: claude-deb-arm64
-          path: deb-input
-
-      - name: Download kwin-portal-bridge aarch64
-        uses: actions/download-artifact@v8
-        with:
-          name: kwin-portal-bridge-aarch64
-
-      - name: Download x11-bridge aarch64
-        uses: actions/download-artifact@v8
-        with:
-          name: x11-bridge-aarch64
-
-      - name: Download wlroots-bridge aarch64
-        uses: actions/download-artifact@v8
-        with:
-          name: wlroots-bridge-aarch64
-
-      - name: Download gnome-portal-bridge aarch64
-        uses: actions/download-artifact@v8
-        with:
-          name: gnome-portal-bridge-aarch64
-
-      - name: Build aarch64 patched tarball (ingest official arm64 .deb)
-        id: build
+      - name: Apply and validate patches, architecture and bundled bridges
         env:
+          VERSION: ${{ needs.check-version.outputs.version }}
           PKGREL: ${{ needs.check-version.outputs.pkgrel }}
+          ARCH: ${{ matrix.arch }}
         run: |
-          echo "=== Ingesting official arm64 .deb + applying patches ==="
+          set -eo pipefail
+          bash .github/scripts/ci-tarball.sh "$ARCH" "$VERSION" "$PKGREL" 2>&1 | tee build-output.log
 
-          DEB=$(ls deb-input/claude-desktop_*_arm64.deb)
-          echo "Ingesting: ${DEB}"
-
-          mkdir -p /tmp/build-input-arm /tmp/build-output-arm
-          cp "$DEB" /tmp/build-input-arm/claude.deb
-          cp -r scripts patches js packaging baseline /tmp/build-input-arm/
-
-          # Bundle the prebuilt arm64 bridges: kwin-portal-bridge (KDE Wayland)
-          # and x11-bridge (X11 / XWayland).
-          BRIDGE_ENV=""
-          if [ -f kwin-portal-bridge-aarch64 ]; then
-            cp kwin-portal-bridge-aarch64 /tmp/build-input-arm/kwin-portal-bridge
-            BRIDGE_ENV="KWIN_PORTAL_BRIDGE_BIN=/input/kwin-portal-bridge"
-          fi
-          if [ -f x11-bridge-aarch64 ]; then
-            cp x11-bridge-aarch64 /tmp/build-input-arm/x11-bridge
-            BRIDGE_ENV="${BRIDGE_ENV} X11_BRIDGE_BIN=/input/x11-bridge"
-          fi
-          if [ -f wlroots-bridge-aarch64 ]; then
-            cp wlroots-bridge-aarch64 /tmp/build-input-arm/wlroots-bridge
-            BRIDGE_ENV="${BRIDGE_ENV} WLROOTS_BRIDGE_BIN=/input/wlroots-bridge"
-          fi
-          if [ -f gnome-portal-bridge-aarch64 ]; then
-            cp gnome-portal-bridge-aarch64 /tmp/build-input-arm/gnome-portal-bridge
-            BRIDGE_ENV="${BRIDGE_ENV} GNOME_PORTAL_BRIDGE_BIN=/input/gnome-portal-bridge"
-          fi
-
-          docker run --rm \
-            -v /tmp/build-input-arm:/input:ro \
-            -v /tmp/build-output-arm:/output \
-            archlinux:base-devel \
-            bash -c "
-              set -eo pipefail
-              pacman -Syu --noconfirm
-              pacman -S --noconfirm python nodejs npm git imagemagick shellcheck nim nimble binutils tar zstd xz gnupg asar
-              nimble install -y regex
-              # arm64 .deb already SHA-verified in check-version; skip smoke test
-              # (arm64 Electron can't run in this amd64 container) + GPG (local file).
-              ${BRIDGE_ENV} CLAUDE_GPG_VERIFY=0 SKIP_SMOKE_TEST=1 \
-                bash /input/scripts/build-patched-tarball.sh /input/claude.deb /output "${PKGREL}"
-            " 2>&1 | tee build-output-arm.log
-
-          BUILD_EXIT=${PIPESTATUS[0]}
-          if [ $BUILD_EXIT -ne 0 ]; then
-            echo "::error::aarch64 build FAILED"
-            grep -E "(ERROR|FAIL|\[FAIL\])" build-output-arm.log || true
-            exit 1
-          fi
-
-          # build-patched-tarball.sh names the arm64 output with the -aarch64 suffix.
-          # shellcheck disable=SC1091
-          source /tmp/build-output-arm/build-info.txt
-          TARBALL=$(ls /tmp/build-output-arm/claude-desktop-*-linux-aarch64.tar.gz)
-          # The official claude-native binding must stay loadable on the glibc 2.34
-          # floor: every libc version-need above 2.34 has to be WEAK
-          # (scripts/fix-native-glibc-floor.py).
-          NATIVE_DIR=$(mktemp -d)
-          tar -xzf "$TARBALL" -C "$NATIVE_DIR" --wildcards '*/claude-native-binding.node'
-          NATIVE_FOUND=0
-          while IFS= read -r f; do
-            NATIVE_FOUND=1
-            for v in $(readelf -V "$f" | grep -oP 'Name: GLIBC_\K[0-9.]+(?=\s+Flags: none)'); do
-              if [[ "$(printf '%s\n2.34\n' "$v" | sort -V | tail -1)" != "2.34" ]]; then
-                echo "::error::$f requires GLIBC_$v non-weak (floor is 2.34)"
-                exit 1
-              fi
-            done
-            echo "claude-native glibc floor OK: $f"
-          done < <(find "$NATIVE_DIR" -name claude-native-binding.node)
-          [[ "$NATIVE_FOUND" == 1 ]] || { echo "::error::claude-native-binding.node not found in tarball"; exit 1; }
-
-          cp "$TARBALL" .
-          echo "tarball_aarch64_sha256=${SHA256}" >> "$GITHUB_OUTPUT"
-          echo "Built aarch64 tarball: $(basename "$TARBALL") (arch=${ARCH:-arm64}, SHA256: ${SHA256})"
-
-      - name: Upload aarch64 tarball
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: tarball-aarch64
-          path: claude-desktop-*-linux-aarch64.tar.gz
-          retention-days: 1
+          name: ${{ matrix.artifact }}
+          path: out/claude-desktop-*-linux*.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 2
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: build-log-${{ matrix.arch }}
+          path: |
+            build-output.log
+            out/build-info.txt
+          if-no-files-found: ignore
+          retention-days: 14
 
-  # ================================================================
-  # Job 3a: Build & test AppImage (matrix: x86_64, aarch64) — PARALLEL
-  # ================================================================
   package-appimage:
-    needs: [check-version, build-tarball, build-aarch64-tarball]
+    needs: [check-version, build-tarball]
     if: needs.check-version.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -1332,6 +304,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with: { persist-credentials: false }
 
       - name: Use public DNS when the runner cannot resolve Ubuntu's mirrors
         run: bash scripts/ci-dns-fallback.sh
@@ -1360,13 +333,11 @@ jobs:
         run: |
           if [ "${{ matrix.arch }}" = "aarch64" ]; then
             TARBALL="claude-desktop-${VERSION}-${PKGREL}-linux-aarch64.tar.gz"
-            ARCH_FLAG="--arch aarch64"
           else
             TARBALL="claude-desktop-${VERSION}-${PKGREL}-linux.tar.gz"
-            ARCH_FLAG=""
           fi
 
-          bash packaging/appimage/build-appimage.sh $ARCH_FLAG "$TARBALL" ./dist "$PKGREL"
+          bash packaging/appimage/build-appimage.sh --arch "${{ matrix.arch }}" "$TARBALL" ./dist "$PKGREL"
 
       - name: Test AppImage
         run: |
@@ -1376,10 +347,10 @@ jobs:
             # and validate the inner Electron binary is also aarch64.
             sudo apt-get install -y -qq squashfs-tools >/dev/null
 
-            APPIMAGE="$(ls dist/Claude_Desktop-*-aarch64.AppImage)"
+            APPIMAGE="$(ls dist/Claude_Desktop_Next-*-aarch64.AppImage)"
 
             # 1. Verify outer ELF is aarch64
-            file "$APPIMAGE" | grep -q 'aarch64\|ARM aarch64'
+            file "$APPIMAGE" | grep -F 'aarch64'
             echo "AppImage outer ELF is aarch64 — OK"
 
             # 2. Extract squashfs payload (skip ELF runtime to find hsqs magic)
@@ -1389,7 +360,7 @@ jobs:
             # 3. Verify inner contents
             test -f /tmp/squashfs-root/usr/lib/claude-desktop/resources/app.asar
             test -x /tmp/squashfs-root/usr/lib/claude-desktop/claude
-            file /tmp/squashfs-root/usr/lib/claude-desktop/claude | grep -q 'aarch64\|ARM aarch64'
+            file /tmp/squashfs-root/usr/lib/claude-desktop/claude | grep -F 'aarch64'
             echo "aarch64 AppImage smoke test passed"
             rm -rf /tmp/squashfs-root
           else
@@ -1402,10 +373,10 @@ jobs:
                 export DEBIAN_FRONTEND=noninteractive
                 sh /scripts/apt-install-retry.sh xvfb libgtk-3-0 libnss3 libasound2 libgbm1 libnotify4
 
-                cp /dist/Claude_Desktop-*-x86_64.AppImage /tmp/
-                chmod +x /tmp/Claude_Desktop-*-x86_64.AppImage
+                cp /dist/Claude_Desktop_Next-*-x86_64.AppImage /tmp/
+                chmod +x /tmp/Claude_Desktop_Next-*-x86_64.AppImage
                 cd /tmp
-                /tmp/Claude_Desktop-*-x86_64.AppImage --appimage-extract
+                /tmp/Claude_Desktop_Next-*-x86_64.AppImage --appimage-extract
 
                 SKIP_SANDBOX_CHECK=1 bash /scripts/smoke-test.sh \
                   /tmp/squashfs-root/usr/lib/claude-desktop/claude
@@ -1417,15 +388,16 @@ jobs:
         with:
           name: appimage-${{ matrix.arch }}
           path: |
-            dist/Claude_Desktop-*-${{ matrix.arch }}.AppImage
-            dist/Claude_Desktop-*-${{ matrix.arch }}.AppImage.zsync
-          retention-days: 1
+            dist/Claude_Desktop_Next-*-${{ matrix.arch }}.AppImage
+            dist/Claude_Desktop_Next-*-${{ matrix.arch }}.AppImage.zsync
+          if-no-files-found: error
+          retention-days: 2
 
   # ================================================================
   # Job 3b: Build & test Debian package (matrix: amd64, arm64) — PARALLEL
   # ================================================================
   package-deb:
-    needs: [check-version, build-tarball, build-aarch64-tarball]
+    needs: [check-version, build-tarball]
     if: needs.check-version.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -1434,6 +406,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with: { persist-credentials: false }
 
       - name: Use public DNS when the runner cannot resolve Ubuntu's mirrors
         run: bash scripts/ci-dns-fallback.sh
@@ -1470,13 +443,11 @@ jobs:
         run: |
           if [ "${{ matrix.arch }}" = "arm64" ]; then
             TARBALL="claude-desktop-${VERSION}-${PKGREL}-linux-aarch64.tar.gz"
-            ARCH_FLAG="--arch arm64"
           else
             TARBALL="claude-desktop-${VERSION}-${PKGREL}-linux.tar.gz"
-            ARCH_FLAG=""
           fi
 
-          bash packaging/debian/build-deb.sh $ARCH_FLAG "$TARBALL" ./dist "$PKGREL"
+          bash packaging/debian/build-deb.sh --arch "${{ matrix.arch }}" "$TARBALL" ./dist "$PKGREL"
 
       - name: Check TPM access files in the .deb (${{ matrix.arch }})
         run: |
@@ -1484,7 +455,7 @@ jobs:
           # modes; nothing under /etc/udev or /usr/lib/udev; no maintainer
           # script references them.
           set -euo pipefail
-          DEB=$(ls dist/claude-desktop-extra_*_${{ matrix.arch }}.deb)
+          DEB=$(ls dist/claude-desktop-next_*_${{ matrix.arch }}.deb)
           U=usr/lib/claude-desktop/resources/linux-udev
           P=io.github.patrickjaja.claude-desktop-extra.tpm-access.policy
           LIST=$(dpkg-deb -c "$DEB" | awk '{print $1, $2, $NF}' | sed 's| \./| |')
@@ -1496,7 +467,7 @@ jobs:
           done
           if grep -E ' (etc/udev|usr/lib/udev|etc/modules-load.d)/' <<<"$LIST"; then echo "::error::.deb ships udev files outside resources/"; exit 1; fi
           dpkg-deb --fsys-tarfile "$DEB" | tar -xO "./usr/share/polkit-1/actions/$P" \
-            | grep -qF "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-tpm-access</annotate>" \
+            | grep -F "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-tpm-access</annotate>" \
             || { echo "::error::polkit exec.path is not /$U/cdb-tpm-access"; exit 1; }
           CTL=$(mktemp -d); dpkg-deb -e "$DEB" "$CTL"
           if grep -rlE 'tpm|linux-udev|polkit' "$CTL"; then echo "::error::a maintainer script references the TPM access files"; exit 1; fi
@@ -1509,7 +480,7 @@ jobs:
           # modes; nothing under /etc/udev or /usr/lib/udev; no maintainer
           # script references them.
           set -euo pipefail
-          DEB=$(ls dist/claude-desktop-extra_*_${{ matrix.arch }}.deb)
+          DEB=$(ls dist/claude-desktop-next_*_${{ matrix.arch }}.deb)
           U=usr/lib/claude-desktop/resources/linux-udev
           P=io.github.patrickjaja.claude-desktop-extra.kvm-access.policy
           LIST=$(dpkg-deb -c "$DEB" | awk '{print $1, $2, $NF}' | sed 's| \./| |')
@@ -1522,13 +493,16 @@ jobs:
           done
           if grep -E ' (etc/udev|usr/lib/udev|etc/modules-load.d)/' <<<"$LIST"; then echo "::error::.deb ships udev files outside resources/"; exit 1; fi
           dpkg-deb --fsys-tarfile "$DEB" | tar -xO "./usr/share/polkit-1/actions/$P" \
-            | grep -qF "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-kvm-access</annotate>" \
+            | grep -F "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-kvm-access</annotate>" \
             || { echo "::error::polkit exec.path is not /$U/cdb-kvm-access"; exit 1; }
           CTL=$(mktemp -d); dpkg-deb -e "$DEB" "$CTL"
           if grep -rlE 'kvm-access|vsock|linux-udev|polkit' "$CTL"; then echo "::error::a maintainer script references the KVM access files"; exit 1; fi
           echo "KVM access files OK in $(basename "$DEB")"
 
       - name: Test Debian Package (${{ matrix.arch }})
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
         run: |
           if [ "${{ matrix.arch }}" = "arm64" ]; then
             docker run --rm --platform linux/arm64 \
@@ -1538,7 +512,8 @@ jobs:
               bash -c "
                 set -e
                 export DEBIAN_FRONTEND=noninteractive
-                sh /scripts/apt-install-retry.sh /dist/claude-desktop-extra_*_arm64.deb
+                sh /scripts/apt-install-retry.sh /dist/claude-desktop-next_*_arm64.deb
+                bash /scripts/verify-install-channel.sh apt $VERSION $PKGREL --installed
                 test -f /usr/lib/claude-desktop/claude
                 test -f /usr/lib/claude-desktop/resources/app.asar
                 test -x /usr/bin/claude-desktop
@@ -1553,7 +528,8 @@ jobs:
               bash -c "
                 set -e
                 export DEBIAN_FRONTEND=noninteractive
-                sh /scripts/apt-install-retry.sh xvfb /dist/claude-desktop-extra_*_amd64.deb
+                sh /scripts/apt-install-retry.sh xvfb /dist/claude-desktop-next_*_amd64.deb
+                bash /scripts/verify-install-channel.sh apt $VERSION $PKGREL --installed
                 bash /scripts/smoke-test.sh \
                   /usr/lib/claude-desktop/claude
               "
@@ -1566,7 +542,8 @@ jobs:
               bash -c "
                 set -e
                 export DEBIAN_FRONTEND=noninteractive
-                sh /scripts/apt-install-retry.sh xvfb /dist/claude-desktop-extra_*_amd64.deb
+                sh /scripts/apt-install-retry.sh xvfb /dist/claude-desktop-next_*_amd64.deb
+                bash /scripts/verify-install-channel.sh apt $VERSION $PKGREL --installed
                 test -f /usr/lib/claude-desktop/claude
                 test -f /usr/lib/claude-desktop/resources/app.asar
                 test -x /usr/bin/claude-desktop
@@ -1580,11 +557,13 @@ jobs:
             docker run --rm \
               -v "$(pwd)/dist:/dist:ro" \
               -v "$(pwd)/scripts:/scripts:ro" \
+              -e VERSION -e PKGREL \
               ubuntu:24.04 \
               bash -c '
                 set -e
                 export DEBIAN_FRONTEND=noninteractive
-                sh /scripts/apt-install-retry.sh weston /dist/claude-desktop-extra_*_amd64.deb
+                sh /scripts/apt-install-retry.sh weston /dist/claude-desktop-next_*_amd64.deb
+                bash /scripts/verify-install-channel.sh apt $VERSION $PKGREL --installed
                 export XDG_RUNTIME_DIR=/tmp/xdg-smoke
                 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
                 weston --backend=headless --socket=wayland-1 --idle-time=0 >/tmp/weston.log 2>&1 &
@@ -1600,27 +579,15 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: deb-${{ matrix.arch }}
-          path: dist/claude-desktop-extra_*_${{ matrix.arch }}.deb
-          retention-days: 1
-
-      # Transitional claude-desktop-bin dummy (rename migration). build-deb.sh
-      # produces the identical Architecture: all file on BOTH matrix runs, so
-      # only the amd64 run uploads it - one copy serves every arch.
-      # Retire this step with the rename transition window.
-      - name: Upload transitional deb artifact (amd64 build only)
-        if: matrix.arch == 'amd64'
-        uses: actions/upload-artifact@v7
-        with:
-          name: deb-transitional
-          path: dist/claude-desktop-bin_*_all.deb
+          path: dist/claude-desktop-next_*_${{ matrix.arch }}.deb
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 2
 
   # ================================================================
   # Job 3c: Build & test RPM package (matrix: x86_64, aarch64) — PARALLEL
   # ================================================================
   package-rpm:
-    needs: [check-version, build-tarball, build-aarch64-tarball]
+    needs: [check-version, build-tarball]
     if: needs.check-version.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -1629,6 +596,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with: { persist-credentials: false }
 
       # x86_64 -> `tarball`; aarch64 -> `tarball-aarch64` (official arm64 .deb,
       # arm64 Electron + kwin-portal-bridge already bundled).
@@ -1659,20 +627,18 @@ jobs:
         run: |
           if [ "${{ matrix.arch }}" = "aarch64" ]; then
             TARBALL="claude-desktop-${VERSION}-${PKGREL}-linux-aarch64.tar.gz"
-            ARCH_FLAG="--arch aarch64"
           else
             TARBALL="claude-desktop-${VERSION}-${PKGREL}-linux.tar.gz"
-            ARCH_FLAG=""
           fi
 
           docker run --rm \
             -v "$(pwd):/build:ro" \
             -v "$(pwd)/dist:/output" \
-            fedora:40 \
+            fedora:latest \
             bash -c "
               set -euo pipefail
-              dnf install -y rpm-build wget unzip curl
-              bash /build/packaging/rpm/build-rpm.sh $ARCH_FLAG /build/$TARBALL /output $PKGREL
+              dnf install -y rpm-build
+              bash /build/packaging/rpm/build-rpm.sh --arch ${{ matrix.arch }} /build/$TARBALL /output $PKGREL
             "
 
       - name: Check TPM access files in the .rpm (${{ matrix.arch }})
@@ -1682,11 +648,11 @@ jobs:
           # no scriptlet reference. rpm reads the package without installing it.
           docker run --rm \
             -v "$(pwd)/dist:/dist:ro" \
-            fedora:40 \
+            fedora:latest \
             bash -c '
               set -euo pipefail
               dnf install -y -q cpio >/dev/null
-              RPM=$(ls /dist/claude-desktop-extra-*.${{ matrix.arch }}.rpm)
+              RPM=$(ls /dist/claude-desktop-next-*.${{ matrix.arch }}.rpm)
               U=usr/lib/claude-desktop/resources/linux-udev
               P=io.github.patrickjaja.claude-desktop-extra.tpm-access.policy
               LIST=$(rpm -qlvp "$RPM" | awk "{print \$1, \$3\"/\"\$4, \$NF}" | sed "s| /| |")
@@ -1698,7 +664,7 @@ jobs:
               done
               if grep -E " (etc/udev|usr/lib/udev|etc/modules-load.d)/" <<<"$LIST"; then echo "::error::.rpm ships udev files outside resources/"; exit 1; fi
               rpm2cpio "$RPM" | cpio -i --quiet --to-stdout "./usr/share/polkit-1/actions/$P" \
-                | grep -qF "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-tpm-access</annotate>" \
+                | grep -F "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-tpm-access</annotate>" \
                 || { echo "::error::polkit exec.path is not /$U/cdb-tpm-access"; exit 1; }
               if rpm -qp --scripts "$RPM" | grep -E "tpm|linux-udev|polkit"; then echo "::error::an rpm scriptlet references the TPM access files"; exit 1; fi
               echo "TPM access files OK in $(basename "$RPM")"
@@ -1712,11 +678,11 @@ jobs:
           # no scriptlet reference. rpm reads the package without installing it.
           docker run --rm \
             -v "$(pwd)/dist:/dist:ro" \
-            fedora:40 \
+            fedora:latest \
             bash -c '
               set -euo pipefail
               dnf install -y -q cpio >/dev/null
-              RPM=$(ls /dist/claude-desktop-extra-*.${{ matrix.arch }}.rpm)
+              RPM=$(ls /dist/claude-desktop-next-*.${{ matrix.arch }}.rpm)
               U=usr/lib/claude-desktop/resources/linux-udev
               P=io.github.patrickjaja.claude-desktop-extra.kvm-access.policy
               LIST=$(rpm -qlvp "$RPM" | awk "{print \$1, \$3\"/\"\$4, \$NF}" | sed "s| /| |")
@@ -1729,21 +695,26 @@ jobs:
               done
               if grep -E " (etc/udev|usr/lib/udev|etc/modules-load.d)/" <<<"$LIST"; then echo "::error::.rpm ships udev files outside resources/"; exit 1; fi
               rpm2cpio "$RPM" | cpio -i --quiet --to-stdout "./usr/share/polkit-1/actions/$P" \
-                | grep -qF "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-kvm-access</annotate>" \
+                | grep -F "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-kvm-access</annotate>" \
                 || { echo "::error::polkit exec.path is not /$U/cdb-kvm-access"; exit 1; }
               if rpm -qp --scripts "$RPM" | grep -E "kvm-access|vsock|linux-udev|polkit"; then echo "::error::an rpm scriptlet references the KVM access files"; exit 1; fi
               echo "KVM access files OK in $(basename "$RPM")"
             '
 
       - name: Test RPM Package (${{ matrix.arch }})
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
+          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
         run: |
           if [ "${{ matrix.arch }}" = "aarch64" ]; then
             docker run --rm --platform linux/arm64 \
               -v "$(pwd)/dist:/dist:ro" \
-              arm64v8/fedora:40 \
+              -v "$(pwd)/scripts:/scripts:ro" \
+              fedora:latest \
               bash -c "
                 set -e
-                dnf install -y /dist/claude-desktop-extra-*.aarch64.rpm
+                dnf install -y /dist/claude-desktop-next-*.aarch64.rpm
+                bash /scripts/verify-install-channel.sh dnf $VERSION $PKGREL --installed
                 test -f /usr/lib/claude-desktop/claude
                 test -f /usr/lib/claude-desktop/resources/app.asar
                 test -x /usr/bin/claude-desktop
@@ -1753,10 +724,11 @@ jobs:
             docker run --rm \
               -v "$(pwd)/dist:/dist:ro" \
               -v "$(pwd)/scripts:/scripts:ro" \
-              fedora:40 \
+              fedora:latest \
               bash -c "
                 set -e
-                dnf install -y xorg-x11-server-Xvfb /dist/claude-desktop-extra-*.x86_64.rpm
+                dnf install -y xorg-x11-server-Xvfb /dist/claude-desktop-next-*.x86_64.rpm
+                bash /scripts/verify-install-channel.sh dnf $VERSION $PKGREL --installed
                 bash /scripts/smoke-test.sh \
                   /usr/lib/claude-desktop/claude
               "
@@ -1771,7 +743,8 @@ jobs:
               rockylinux:9 \
               bash -c "
                 set -e
-                dnf install -y xorg-x11-server-Xvfb /dist/claude-desktop-extra-*.x86_64.rpm
+                dnf install -y xorg-x11-server-Xvfb /dist/claude-desktop-next-*.x86_64.rpm
+                bash /scripts/verify-install-channel.sh dnf $VERSION $PKGREL --installed
                 test -f /usr/lib/claude-desktop/claude
                 test -f /usr/lib/claude-desktop/resources/app.asar
                 test -x /usr/bin/claude-desktop
@@ -1784,8 +757,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: rpm-${{ matrix.arch }}
-          path: dist/claude-desktop-extra-*.${{ matrix.arch }}.rpm
-          retention-days: 1
+          path: dist/claude-desktop-next-*.${{ matrix.arch }}.rpm
+          if-no-files-found: error
+          retention-days: 2
 
   # ================================================================
   # Job 3d: Test Nix build — PARALLEL
@@ -1799,6 +773,7 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with: { persist-credentials: false }
 
       - name: Download tarball
         uses: actions/download-artifact@v8
@@ -1817,12 +792,13 @@ jobs:
           TARBALL="$(pwd)/claude-desktop-${VERSION}-${PKGREL}-linux.tar.gz"
 
           HASH=$(nix hash file --type sha256 --sri "$TARBALL")
-          echo "nix_hash=${HASH}" >> $GITHUB_OUTPUT
+          echo "nix_hash=${HASH}" >> "$GITHUB_OUTPUT"
 
           # Builds the flake against the local tarball. --in-place rewrites
           # packaging/nix/package.nix (version, pkgrel, hash, src = the tarball)
           # in the working tree, so the module checks below evaluate that tree.
           OUT=$(bash scripts/nix-build-local.sh --in-place "$TARBALL")
+          bash scripts/verify-install-channel.sh nix "$VERSION" "$PKGREL" "$OUT"
           echo "out=${OUT}" >> "$GITHUB_OUTPUT"
 
           # Opt-in TPM access: rule + helper in the tree (no polkit action on
@@ -1835,8 +811,10 @@ jobs:
             || { echo "::error::Nix output lacks $U/70-claude-desktop-extra-tpm.rules"; exit 1; }
           test ! -e "$U/io.github.patrickjaja.claude-desktop-extra.tpm-access.policy" \
             || { echo "::error::Nix output ships the polkit action (its exec.path is the /usr/lib install)"; exit 1; }
-          head -1 "$U/cdb-tpm-access" | grep -q '^#!/nix/store/' \
+          head -1 "$U/cdb-tpm-access" | grep '^#!/nix/store/' \
             || { echo "::error::cdb-tpm-access shebang was not patched to the store"; exit 1; }
+          # Nix evaluates the following interpolations.
+          # shellcheck disable=SC2016
           RULES=$(nix eval --impure --raw --expr '
             let
               f = builtins.getFlake (toString ./.);
@@ -1864,6 +842,7 @@ jobs:
           # script) for option sets that change the scripts' text, built below so
           # writeShellApplication's shellcheck runs on each. claudePackage, the
           # browser, sway and wayvnc are tiny stubs there: nothing big is fetched.
+          # shellcheck disable=SC2016
           BGD=$(nix eval --impure --raw --expr '
             let
               f = builtins.getFlake (toString ./.);
@@ -1926,23 +905,30 @@ jobs:
   # Job 3e: Generate PKGBUILD & .SRCINFO — PARALLEL
   # ================================================================
   generate-pkgbuild:
-    needs: [check-version, build-tarball, build-aarch64-tarball]
+    needs: [check-version, build-tarball]
     if: needs.check-version.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+        with: { persist-credentials: false }
+
+      - name: Download validated tarballs for checksums
+        uses: actions/download-artifact@v8
+        with: { pattern: 'tarball*', merge-multiple: true }
 
       - name: Generate PKGBUILD
         env:
           VERSION: ${{ needs.check-version.outputs.version }}
           PKGREL: ${{ needs.check-version.outputs.pkgrel }}
-          TARBALL_SHA256: ${{ needs.build-tarball.outputs.tarball_sha256 }}
-          SHA256SUM_AARCH64: ${{ needs.build-aarch64-tarball.outputs.tarball_aarch64_sha256 }}
         run: |
+          set -eo pipefail
+          TARBALL_SHA256=$(sha256sum "claude-desktop-$VERSION-$PKGREL-linux.tar.gz" | cut -d' ' -f1)
+          SHA256SUM_AARCH64=$(sha256sum "claude-desktop-$VERSION-$PKGREL-linux-aarch64.tar.gz" | cut -d' ' -f1)
+          export SHA256SUM_AARCH64
           bash ./scripts/generate-pkgbuild.sh "${VERSION}" "${TARBALL_SHA256}" "" "${PKGREL}" > PKGBUILD
           # The artifact is flat (PKGBUILD next to its install= file).
-          cp packaging/arch/claude-desktop-extra.install .
+          cp packaging/arch/claude-desktop-next.install .
           cat PKGBUILD
 
       - name: Generate .SRCINFO
@@ -1950,7 +936,7 @@ jobs:
           VERSION: ${{ needs.check-version.outputs.version }}
           TAG: ${{ needs.check-version.outputs.tag }}
           PKGREL: ${{ needs.check-version.outputs.pkgrel }}
-          REPO: ${{ github.repository }}
+          REPO: hakanocturne/claude-desktop-next
         run: |
           # makepkg is the single source of truth for .SRCINFO: every PKGBUILD
           # field (install, optdepends_<arch>, provides, conflicts, replaces,
@@ -1964,7 +950,7 @@ jobs:
               set -euo pipefail
               useradd -m builder
               install -d -o builder -g builder /tmp/srcinfo
-              install -o builder -g builder -m 644 /input/PKGBUILD /input/claude-desktop-extra.install /tmp/srcinfo/
+              install -o builder -g builder -m 644 /input/PKGBUILD /input/claude-desktop-next.install /tmp/srcinfo/
               cd /tmp/srcinfo
               su builder -c "makepkg --printsrcinfo"
             ' > .SRCINFO
@@ -1972,9 +958,7 @@ jobs:
           cat .SRCINFO
           # The PKGBUILD derives its tag and URLs itself: they must name the
           # assets of the release this run publishes.
-          # A PR build's tag ends in -pr so no release job could publish over a real tag; the PKGBUILD cannot know that suffix.
-          EXPECT_TAG="${TAG%-pr}"
-          BASE="https://github.com/${REPO}/releases/download/${EXPECT_TAG}/claude-desktop-${VERSION}-${PKGREL}"
+          BASE="https://github.com/${REPO}/releases/download/${TAG}/claude-desktop-${VERSION}-${PKGREL}"
           for line in "source_x86_64 = ${BASE}-linux.tar.gz" "source_aarch64 = ${BASE}-linux-aarch64.tar.gz"; do
             grep -qxF $'\t'"$line" .SRCINFO \
               || { echo "::error::.SRCINFO does not contain '$line' - the PKGBUILD points at another URL than the release asset"; exit 1; }
@@ -1990,34 +974,16 @@ jobs:
           path: |
             PKGBUILD
             .SRCINFO
-            claude-desktop-extra.install
+            claude-desktop-next.install
+          if-no-files-found: error
           include-hidden-files: true
-          retention-days: 1
+          retention-days: 2
 
   # ================================================================
-  # Job 3f: Build the REAL Arch packages with makepkg + namcap
-  #         (matrix: x86_64, aarch64) - PARALLEL
-  #
-  # This used to be a throwaway test (built the package, then dropped it).
-  # Since we ship our own signed pacman repository on the release assets
-  # instead of the AUR, the package this job builds IS the shipped
-  # artifact - so it is uploaded, and every existing gate (namcap,
-  # scripts/check-arch-depends.sh, pacman -U, xvfb launch) still has to pass
-  # before it can be released.
-  #
-  # Why a matrix over the existing job rather than a separate second job:
-  # the PKGBUILD compiles NOTHING (it only extracts the prebuilt tarball
-  # and sets options=('!strip')), so an aarch64 package can be produced
-  # inside this same amd64 container by overriding CARCH/CHOST in
-  # /etc/makepkg.conf and pointing source_aarch64 at the locally
-  # downloaded arm64 tarball. Every step is identical except the two that
-  # genuinely cannot run cross-arch (pacman -U and the xvfb launch), so a
-  # matrix keeps ONE copy of the logic, runs both legs in parallel, and
-  # keeps the job id `test-pkgbuild` - which means every existing
-  # `needs:` list (release, notify-version-issue-failure) stays correct.
+  # Build the Arch packages with makepkg and namcap
   # ================================================================
   test-pkgbuild:
-    needs: [check-version, build-tarball, build-aarch64-tarball, generate-pkgbuild]
+    needs: [check-version, build-tarball, generate-pkgbuild]
     if: needs.check-version.outputs.should_build == 'true'
     runs-on: ubuntu-latest
     strategy:
@@ -2026,6 +992,7 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with: { persist-credentials: false }
 
       # x86_64 -> `tarball`; aarch64 -> `tarball-aarch64` (official arm64 .deb,
       # arm64 Electron + kwin-portal-bridge already bundled).
@@ -2058,7 +1025,7 @@ jobs:
               set -euo pipefail
               useradd -m builder
               install -d -o builder -g builder /tmp/srcinfo
-              install -o builder -g builder -m 644 /input/PKGBUILD /input/claude-desktop-extra.install /tmp/srcinfo/
+              install -o builder -g builder -m 644 /input/PKGBUILD /input/claude-desktop-next.install /tmp/srcinfo/
               cd /tmp/srcinfo
               su builder -c "makepkg --printsrcinfo"
             ' > srcinfo.expected
@@ -2068,13 +1035,14 @@ jobs:
           fi
           # Positive assertions: a partial or empty file must fail loud.
           for field in \
-            $'\tinstall = claude-desktop-extra.install' \
+            $'\tinstall = claude-desktop-next.install' \
             $'\tconflicts = claude-desktop' \
+            $'\tconflicts = claude-desktop-extra' \
             $'\tprovides = ' \
             $'\toptdepends_x86_64 = ' \
             $'\toptdepends_aarch64 = ' \
             $'\tsource_x86_64 = ' \
-            'pkgname = claude-desktop-extra'; do
+            'pkgname = claude-desktop-next'; do
             if ! grep -qF -- "$field" .SRCINFO; then
               echo "::error::.SRCINFO lacks '${field}'"
               exit 1
@@ -2098,26 +1066,24 @@ jobs:
           if [ "$TARGET_ARCH" = "aarch64" ]; then
             TARBALL="claude-desktop-${VERSION}-${PKGREL}-linux-aarch64.tar.gz"
             sed -i "s|^source_aarch64=.*|source_aarch64=(\"${TARBALL}\")|" PKGBUILD
-            sed -i "s|^sha256sums_aarch64=.*|sha256sums_aarch64=('SKIP')|" PKGBUILD
             sed -i "s|^source_x86_64=.*|source_x86_64=()|" PKGBUILD
             sed -i "s|^sha256sums_x86_64=.*|sha256sums_x86_64=()|" PKGBUILD
           else
             TARBALL="claude-desktop-${VERSION}-${PKGREL}-linux.tar.gz"
             sed -i "s|^source_x86_64=.*|source_x86_64=(\"${TARBALL}\")|" PKGBUILD
-            sed -i "s|^sha256sums_x86_64=.*|sha256sums_x86_64=('SKIP')|" PKGBUILD
             sed -i "s|^source_aarch64=.*|source_aarch64=()|" PKGBUILD
             sed -i "s|^sha256sums_aarch64=.*|sha256sums_aarch64=()|" PKGBUILD
           fi
 
           # Copy everything into a staging dir for the Docker bind-mount.
-          # claude-desktop-extra.install must sit next to PKGBUILD (makepkg reads
+          # claude-desktop-next.install must sit next to PKGBUILD (makepkg reads
           # the install= file relative to the PKGBUILD dir).
           mkdir -p /tmp/pkgbuild-test dist
-          cp PKGBUILD .SRCINFO claude-desktop-extra.install "$TARBALL" /tmp/pkgbuild-test/
+          cp PKGBUILD .SRCINFO claude-desktop-next.install "$TARBALL" /tmp/pkgbuild-test/
 
           docker run --rm \
-            --tmpfs /tmp/cross-device:exec,size=2g \
-            -e TARGET_ARCH \
+            --tmpfs /tmp/cross-device:exec,size=4g \
+            -e TARGET_ARCH -e VERSION -e PKGREL \
             -v /tmp/pkgbuild-test:/input:ro \
             -v "$(pwd)/scripts:/s:ro" \
             -v "$(pwd)/dist:/output" \
@@ -2151,9 +1117,9 @@ jobs:
               cp /input/* "$BUILD_DIR/"
               chown -R builder:builder "$BUILD_DIR"
 
-              # Run makepkg (skip PGP checks, use local source)
+              # Check the selected local tarball against the generated PKGBUILD.
               cd "$BUILD_DIR"
-              su builder -c "makepkg -sf --noconfirm --skipchecksums 2>&1"
+              su builder -c "makepkg -sf --noconfirm 2>&1"
 
               # Run namcap on the built package to catch dependency issues
               PKG=$(ls "$BUILD_DIR"/*.pkg.tar.zst 2>/dev/null | head -1)
@@ -2197,13 +1163,17 @@ jobs:
               echo ""
               echo "=== namcap package lint ==="
               # namcap returns 0 even with warnings; grep for errors
-              NAMCAP_OUT=$(namcap "$PKG" 2>&1 || true)
+              if ! NAMCAP_OUT=$(namcap "$PKG" 2>&1); then
+                echo "$NAMCAP_OUT"
+                echo "::error::namcap failed to check $PKG"
+                exit 1
+              fi
               echo "$NAMCAP_OUT"
 
               # Fail only on namcap errors (E:), not warnings (W:)
               # W: lines about implicitly satisfied deps, unstripped ELF, etc. are expected
               # for packages that bundle Electron binaries
-              if echo "$NAMCAP_OUT" | grep -qE "^claude-desktop-extra E:.*dependency"; then
+              if grep -qiE "^claude-desktop-next E:.*dependenc(y|ies)" <<< "$NAMCAP_OUT"; then
                 echo "::error::namcap detected dependency errors in the built package"
                 exit 1
               fi
@@ -2226,7 +1196,7 @@ jobs:
               # install and start on a clean Arch system? pacman -U resolves the
               # PKGBUILD depends() (alsa-lib gtk3 nss ...) exactly as a user
               # would get them — so a missing/wrong dependency FAILS here rather
-              # than reaching our pacman repo. Then we launch the installed
+              # than reaching users. Then we launch the installed
               # binary under xvfb and confirm it survives startup (a missing
               # Electron runtime lib would abort with exit 127).
               #
@@ -2244,6 +1214,7 @@ jobs:
                 echo ""
                 echo "=== Installing built package (resolves depends() via pacman) ==="
                 pacman -U --noconfirm "$PKG"
+                bash /s/verify-install-channel.sh pacman "$VERSION" "$PKGREL" --installed
 
                 echo ""
                 echo "=== Launch smoke test (installed /usr/bin/claude-desktop under xvfb) ==="
@@ -2283,9 +1254,7 @@ jobs:
                 echo "Install + launch smoke test passed — package installs and starts cleanly"
               fi
 
-              # Hand the validated package to the runner: it is a RELEASE asset
-              # now (our signed pacman repo is hosted on the release), not a
-              # throwaway. Fail loud if the copy does not happen.
+              # Upload exactly the package that passed the checks above.
               cp "$PKG" /output/
               ls -la /output/
             '
@@ -2296,7 +1265,7 @@ jobs:
           # action, root-owned with fixed modes, no udev path outside resources/,
           # and the .install hook does not reference them.
           set -euo pipefail
-          PKG=$(ls dist/claude-desktop-extra-*-${{ matrix.arch }}.pkg.tar.zst)
+          PKG=$(ls dist/claude-desktop-next-*-${{ matrix.arch }}.pkg.tar.zst)
           U=usr/lib/claude-desktop/resources/linux-udev
           P=io.github.patrickjaja.claude-desktop-extra.tpm-access.policy
           LIST=$(tar --zstd -tvf "$PKG" | awk '{print $1, $2, $NF}')
@@ -2308,7 +1277,7 @@ jobs:
           done
           if grep -E ' (etc/udev|usr/lib/udev|etc/modules-load.d)/' <<<"$LIST"; then echo "::error::pacman package ships udev files outside resources/"; exit 1; fi
           tar --zstd -xOf "$PKG" "usr/share/polkit-1/actions/$P" \
-            | grep -qF "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-tpm-access</annotate>" \
+            | grep -F "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-tpm-access</annotate>" \
             || { echo "::error::polkit exec.path is not /$U/cdb-tpm-access"; exit 1; }
           if tar --zstd -xOf "$PKG" .INSTALL | grep -E 'tpm|linux-udev|polkit'; then echo "::error::the .install hook references the TPM access files"; exit 1; fi
           echo "TPM access files OK in $(basename "$PKG")"
@@ -2320,7 +1289,7 @@ jobs:
           # action, root-owned with fixed modes, no udev path outside resources/,
           # and the .install hook does not reference them.
           set -euo pipefail
-          PKG=$(ls dist/claude-desktop-extra-*-${{ matrix.arch }}.pkg.tar.zst)
+          PKG=$(ls dist/claude-desktop-next-*-${{ matrix.arch }}.pkg.tar.zst)
           U=usr/lib/claude-desktop/resources/linux-udev
           P=io.github.patrickjaja.claude-desktop-extra.kvm-access.policy
           LIST=$(tar --zstd -tvf "$PKG" | awk '{print $1, $2, $NF}')
@@ -2333,7 +1302,7 @@ jobs:
           done
           if grep -E ' (etc/udev|usr/lib/udev|etc/modules-load.d)/' <<<"$LIST"; then echo "::error::pacman package ships udev files outside resources/"; exit 1; fi
           tar --zstd -xOf "$PKG" "usr/share/polkit-1/actions/$P" \
-            | grep -qF "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-kvm-access</annotate>" \
+            | grep -F "<annotate key=\"org.freedesktop.policykit.exec.path\">/$U/cdb-kvm-access</annotate>" \
             || { echo "::error::polkit exec.path is not /$U/cdb-kvm-access"; exit 1; }
           if tar --zstd -xOf "$PKG" .INSTALL | grep -E 'kvm-access|vsock|linux-udev|polkit'; then echo "::error::the .install hook references the KVM access files"; exit 1; fi
           echo "KVM access files OK in $(basename "$PKG")"
@@ -2342,1149 +1311,124 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: arch-package-${{ matrix.arch }}
-          path: dist/claude-desktop-extra-*-${{ matrix.arch }}.pkg.tar.zst
-          # A silently empty artifact would let the release job advertise a
-          # pacman repo with no package in it - fail instead.
+          path: dist/claude-desktop-next-*-${{ matrix.arch }}.pkg.tar.zst
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 2
 
-  # ================================================================
-  # Job 4: Release & Publish (fan-in — waits for ALL parallel jobs)
-  # ================================================================
+  report:
+    needs: [check-version, build-bridges, build-tarball, lint-scripts, package-appimage, package-deb, package-rpm, test-nix, generate-pkgbuild, test-pkgbuild]
+    if: >-
+      !cancelled() && (needs.check-version.outputs.should_build == 'true' || needs.check-version.result == 'failure')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Summarize candidate validation
+        env:
+          JOBS: ${{ toJSON(needs) }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
+          NIX_HASH: ${{ needs.test-nix.outputs.nix_hash }}
+        run: |
+          {
+            echo "## Claude Desktop Next ${VERSION:-input validation} ${PKGREL:+(pkgrel $PKGREL)}"
+            echo
+            echo '| Check | Result |'
+            echo '| --- | --- |'
+            jq -r 'to_entries[] | "| \(.key) | \(.value.result) |"' <<< "$JOBS"
+            echo
+            if [[ -n "$NIX_HASH" ]]; then
+              printf 'x86_64 Nix SRI %s\n' "$NIX_HASH"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success")' <<< "$JOBS"
+          echo "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > .candidate-passed
+
+      - name: Record this successful scheduled candidate
+        if: github.event_name == 'schedule'
+        uses: actions/cache/save@v6
+        with:
+          key: validated-${{ github.sha }}-${{ needs.check-version.outputs.version }}
+          path: .candidate-passed
+
   release:
-    needs: [check-version, build-tarball, build-aarch64-tarball, lint-scripts, package-appimage, package-deb, package-rpm, test-nix, generate-pkgbuild, test-pkgbuild]
-    # Publish only on a real release dispatch — NOT in auto_pr mode (auto_pr
-    # builds + validates everything, then opens a PR via open-version-pr; the
-    # human merge + a follow-up plain workflow_dispatch run does the release).
-    # deploy-rpm-repo / deploy-pages / verify-install-channels all `needs: release`, so they
-    # skip transitively when this is skipped.
-    if: needs.check-version.outputs.should_build == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.auto_pr != 'true'
-    runs-on: ubuntu-latest
+    needs: [check-version, report, test-nix]
+    if: >-
+      github.event_name == 'workflow_dispatch' && inputs.publish &&
+      github.repository == 'hakanocturne/claude-desktop-next' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      needs.report.result == 'success'
+    runs-on: ubuntu-24.04
     permissions:
       contents: write
       id-token: write
       attestations: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Use public DNS when the runner cannot resolve Ubuntu's mirrors
-        run: bash scripts/ci-dns-fallback.sh
-
-      # ── AUR preflight ───────────────────────────────────────────────
-      # The AUR push at the end of this job is the only step that depends
-      # on an external service that can be down (e.g. "The AUR is down due
-      # to maintenance", run 30741060085). Probe it BEFORE anything is
-      # published: failing here stops the release while every channel
-      # (GitHub Release + pacman repo assets, Pages apt/dnf repos, AUR,
-      # README versions) is still consistently on the previous version.
-      # A failure mid-job instead leaves them half-deployed, because the
-      # failed job skips deploy-rpm-repo -> deploy-pages.
-      - name: Setup SSH for AUR
-        run: |
-          mkdir -p ~/.ssh
-          echo "${{ secrets.AUR_SSH_KEY }}" > ~/.ssh/aur
-          chmod 600 ~/.ssh/aur
-          ssh-keyscan -t ed25519 aur.archlinux.org >> ~/.ssh/known_hosts || true
-
-          printf '%s\n' \
-            "Host aur.archlinux.org" \
-            "  User aur" \
-            "  IdentityFile ~/.ssh/aur" \
-            "  StrictHostKeyChecking no" \
-            >> ~/.ssh/config
-
-      - name: Preflight - AUR reachable
-        run: |
-          for i in 1 2 3; do
-            if git ls-remote ssh://aur@aur.archlinux.org/claude-desktop-extra.git HEAD; then
-              exit 0
-            fi
-            echo "AUR unreachable (attempt $i/3), retrying in 30s..."
-            sleep 30
-          done
-          echo "::error::AUR is unreachable - aborting BEFORE publishing anything, all channels stay on the previous version. Re-run this workflow once the AUR is back up."
-          exit 1
-
-      - name: Download all artifacts
-        uses: actions/download-artifact@v8
-        with:
-          path: artifacts
-
-      - name: Organize release files
-        id: files
-        run: |
-          mkdir -p release-files
-
-          # Tarballs
-          cp artifacts/tarball/claude-desktop-*-linux.tar.gz release-files/
-          cp artifacts/tarball-aarch64/claude-desktop-*-linux-aarch64.tar.gz release-files/
-
-          # AppImages
-          cp artifacts/appimage-x86_64/Claude_Desktop-*-x86_64.AppImage release-files/
-          cp artifacts/appimage-aarch64/Claude_Desktop-*-aarch64.AppImage release-files/
-
-          # Zsync files (for AppImage delta updates -- required for --appimage-update)
-          cp artifacts/appimage-x86_64/Claude_Desktop-*-x86_64.AppImage.zsync release-files/
-          cp artifacts/appimage-aarch64/Claude_Desktop-*-aarch64.AppImage.zsync release-files/
-
-          # DEBs
-          cp artifacts/deb-amd64/claude-desktop-extra_*_amd64.deb release-files/
-          cp artifacts/deb-arm64/claude-desktop-extra_*_arm64.deb release-files/
-          # Transitional claude-desktop-bin dummy (rename migration; uploaded by
-          # the amd64 build only). Published as a release asset and fed into the
-          # apt repo so existing installs migrate on a plain `apt upgrade`.
-          # Retire with the rename transition window.
-          cp artifacts/deb-transitional/claude-desktop-bin_*_all.deb release-files/
-
-          # RPMs
-          cp artifacts/rpm-x86_64/claude-desktop-extra-*.x86_64.rpm release-files/
-          cp artifacts/rpm-aarch64/claude-desktop-extra-*.aarch64.rpm release-files/
-
-          # PKGBUILD (+ the .install file it references via install=, + .SRCINFO).
-          # Published as release assets: the AUR push that used to be their only
-          # destination is gone, and users doing the `makepkg -si` fallback need
-          # PKGBUILD and claude-desktop-extra.install side by side.
-          # .SRCINFO is staged under the asset name GitHub would assign it
-          # anyway (dotfile assets are stored as default.SRCINFO). Uploading
-          # it under its final name keeps release re-runs idempotent: with the
-          # names mismatched, action-gh-release's overwrite pass corrupted the
-          # asset and failed the step (run 30801306507 attempt 2).
-          cp artifacts/pkgbuild/PKGBUILD release-files/
-          cp artifacts/pkgbuild/.SRCINFO release-files/default.SRCINFO
-          cp artifacts/pkgbuild/claude-desktop-extra.install release-files/
-
-          # Arch packages: NOT copied into release-files/ here - the pacman
-          # repository step below needs them in a separate input dir (the repo
-          # script copies each package into its output dir itself), and that
-          # output is what lands in release-files/. Checksums are computed from
-          # the artifacts, which are byte-identical to what gets published.
-          PKG_X86_64=$(ls artifacts/arch-package-x86_64/claude-desktop-extra-*-x86_64.pkg.tar.zst)
-          PKG_AARCH64=$(ls artifacts/arch-package-aarch64/claude-desktop-extra-*-aarch64.pkg.tar.zst)
-          echo "pkg_x86_64_sha256=$(sha256sum "$PKG_X86_64" | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-          echo "pkg_aarch64_sha256=$(sha256sum "$PKG_AARCH64" | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-
-          # Compute all SHA256 checksums
-          # Use ls + grep to avoid glob matching both tarballs
-          TARBALL_X86=$(ls release-files/claude-desktop-*-linux.tar.gz | grep -v aarch64)
-          echo "tarball_sha256=$(sha256sum "$TARBALL_X86" | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-          echo "tarball_aarch64_sha256=$(sha256sum release-files/claude-desktop-*-linux-aarch64.tar.gz | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-          echo "appimage_x86_64_sha256=$(sha256sum release-files/Claude_Desktop-*-x86_64.AppImage | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-          echo "appimage_aarch64_sha256=$(sha256sum release-files/Claude_Desktop-*-aarch64.AppImage | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-          echo "deb_amd64_sha256=$(sha256sum release-files/claude-desktop-extra_*_amd64.deb | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-          echo "deb_arm64_sha256=$(sha256sum release-files/claude-desktop-extra_*_arm64.deb | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-          echo "rpm_x86_64_sha256=$(sha256sum release-files/claude-desktop-extra-*.x86_64.rpm | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-          echo "rpm_aarch64_sha256=$(sha256sum release-files/claude-desktop-extra-*.aarch64.rpm | cut -d' ' -f1)" >> $GITHUB_OUTPUT
-
-          ls -la release-files/
-
-      # ----------------------------------------------------------------
-      # Signed pacman repository - hosted on the RELEASE ASSETS, not on
-      # GitHub Pages: each package is ~170 MB and Pages already carries
-      # the apt + rpm repos. Users point pacman at
-      #   Server = https://github.com/<repo>/releases/latest/download
-      # with SigLevel = Required DatabaseRequired, so both the packages
-      # and the db must be detached-signed with the same key as the apt
-      # and rpm repos.
-      #
-      # Runs in an archlinux container: ubuntu-latest has no `repo-add`.
-      # The signing key is imported INSIDE the container (never into the
-      # runner's keyring) via a mounted file rather than an env var.
-      # ----------------------------------------------------------------
-      - name: Build signed pacman repository
-        id: pacman
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
-        run: |
-          mkdir -p pacman-repo pacman-in
-          cp artifacts/arch-package-x86_64/claude-desktop-extra-*-x86_64.pkg.tar.zst pacman-in/
-          cp artifacts/arch-package-aarch64/claude-desktop-extra-*-aarch64.pkg.tar.zst pacman-in/
-
-          if [ -z "$GPG_PRIVATE_KEY" ]; then
-            # Same warn-and-skip convention as the APT deploy below. But a
-            # release whose notes advertise a repo that has no signed database
-            # would be a lie, so this path is NOT silent: we publish the bare
-            # packages only, record repo_available=false, and the release body
-            # prints an explicit note telling users to use `pacman -U` (which
-            # verifies against LocalFileSigLevel, not the repo SigLevel, so an
-            # unsigned local package still installs).
-            #
-            # Deliberately NOT a hard failure: this step runs BEFORE `Create
-            # GitHub Release`, so exiting non-zero here would publish NOTHING
-            # at all - no .deb, .rpm, AppImage or tarball either. That would
-            # punish a fork without the signing secret for an Arch-only gap.
-            # The repo itself is never half-advertised: repo_available=false
-            # rewrites the install instructions, and when the key IS present
-            # the assertions below refuse to publish an incomplete db.
-            echo "::warning::APT_GPG_PRIVATE_KEY secret not set - publishing bare Arch packages WITHOUT a pacman repository database"
-            cp pacman-in/*.pkg.tar.zst release-files/
-            echo "repo_available=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-
-          mkdir -p /tmp/pacman-gpg
-          printf '%s\n' "$GPG_PRIVATE_KEY" > /tmp/pacman-gpg/private.key
-          chmod 600 /tmp/pacman-gpg/private.key
-
-          docker run --rm \
-            -v "$(pwd):/work" \
-            -v /tmp/pacman-gpg:/gpg:ro \
-            -w /work \
-            archlinux:base-devel \
-            bash -c '
-              set -euo pipefail
-              pacman -Syu --noconfirm --needed gnupg
-
-              gpg --batch --import /gpg/private.key
-              # Same runtime key-id derivation as the apt/rpm steps - never a
-              # hardcoded fingerprint.
-              GPG_KEY_ID=$(gpg --show-keys --with-colons /gpg/private.key 2>/dev/null \
-                | grep "^sec:" | head -1 | cut -d: -f5)
-              if [ -z "$GPG_KEY_ID" ]; then
-                echo "::error::could not derive a signing key id from APT_GPG_PRIVATE_KEY"
-                exit 1
-              fi
-              echo "Signing pacman repository with key $GPG_KEY_ID"
-
-              for PKG in /work/pacman-in/*.pkg.tar.zst; do
-                bash /work/packaging/pacman/update-pacman-repo.sh \
-                  "$PKG" /work/pacman-repo "$GPG_KEY_ID"
-              done
-            '
-
-          rm -rf /tmp/pacman-gpg
-
-          # The container wrote as root into the workspace. Reclaim ownership so
-          # the later `git clean -fdx` and Cleanup steps can remove these paths
-          # and so the copy below can read them.
-          sudo chown -R "$(id -u):$(id -g)" pacman-repo pacman-in
-
-          # ── Positive end-state assertions ──────────────────────────────
-          # Never advertise a repo we have not verified. pacman with
-          # `SigLevel = Required DatabaseRequired` needs, per repo: <repo>.db,
-          # <repo>.db.sig, and a .sig next to every package; <repo>.files{,.sig}
-          # back `pacman -F`. Release assets cannot be symlinks (GitHub uploads
-          # the link target's bytes only if it is a real file), so repo-add's
-          # usual .db -> .db.tar.gz symlinks must have been materialised.
-          # Both db name sets must exist: claude-desktop-extra* is the live
-          # repo, claude-desktop-bin* are the LEGACY_DB_ALIAS byte-copies that
-          # keep pre-rename [claude-desktop-bin] pacman.conf sections working.
-          # Retire the legacy pair with the rename transition window.
-          FAILED=0
-          for REPO_NAME in claude-desktop-extra claude-desktop-extra-aarch64 claude-desktop-bin claude-desktop-bin-aarch64; do
-            for SUFFIX in db db.sig files files.sig; do
-              F="pacman-repo/${REPO_NAME}.${SUFFIX}"
-              if [ ! -f "$F" ] || [ -L "$F" ]; then
-                echo "::error::pacman repo database file missing or not a real file: ${F}"
-                FAILED=1
-              fi
-            done
-            # Companion .tar.gz variants exist only for the live repo names -
-            # the LEGACY_DB_ALIAS copies deliberately alias .db/.files alone.
-            case "$REPO_NAME" in claude-desktop-bin*) continue ;; esac
-            for SUFFIX in db.tar.gz db.tar.gz.sig files.tar.gz files.tar.gz.sig; do
-              F="pacman-repo/${REPO_NAME}.${SUFFIX}"
-              if [ ! -f "$F" ] || [ -L "$F" ]; then
-                echo "::warning::pacman repo companion file missing or not a real file: ${F}"
-              fi
-            done
-          done
-          if [ "$FAILED" != 0 ]; then
-            echo "::error::pacman repository is incomplete - refusing to publish a release that advertises it"
-            exit 1
-          fi
-
-          # Copy the whole (flat) repo into the release asset staging dir.
-          find pacman-repo -maxdepth 1 -type f -exec cp -f {} release-files/ \;
-
-          # The db is worthless without the packages it indexes, and each
-          # package needs its detached signature.
-          for PKG in pacman-in/*.pkg.tar.zst; do
-            BASE=$(basename "$PKG")
-            for F in "release-files/${BASE}" "release-files/${BASE}.sig"; do
-              if [ ! -f "$F" ]; then
-                echo "::error::missing pacman release asset: ${F}"
-                FAILED=1
-              fi
-            done
-          done
-          if [ "$FAILED" != 0 ]; then
-            exit 1
-          fi
-
-          echo "repo_available=true" >> $GITHUB_OUTPUT
-          echo "=== pacman repository assets ==="
-          ls -la pacman-repo/
-
-      # Provenance for every release asset: attestations bind to the file's
-      # sha256, so `gh attestation verify --owner <owner> <file>` works on any
-      # downloaded copy. Runs before the release step - nothing is published
-      # unattested.
-      - name: Attest release assets
-        uses: actions/attest-build-provenance@v4
-        with:
-          subject-path: release-files/*
-
-      - name: Create GitHub Release
-        env:
-          TAG: ${{ needs.check-version.outputs.tag }}
-          RELEASE_NAME: ${{ needs.check-version.outputs.release_name }}
-          VERSION: ${{ needs.check-version.outputs.version }}
-          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
-          CHANGELOG: ${{ needs.check-version.outputs.changelog }}
-          MAKE_LATEST: ${{ needs.check-version.outputs.make_latest }}
-          TARBALL_SHA: ${{ steps.files.outputs.tarball_sha256 }}
-          APPIMAGE_X86_SHA: ${{ steps.files.outputs.appimage_x86_64_sha256 }}
-          APPIMAGE_ARM_SHA: ${{ steps.files.outputs.appimage_aarch64_sha256 }}
-          DEB_AMD_SHA: ${{ steps.files.outputs.deb_amd64_sha256 }}
-          DEB_ARM_SHA: ${{ steps.files.outputs.deb_arm64_sha256 }}
-          RPM_X86_SHA: ${{ steps.files.outputs.rpm_x86_64_sha256 }}
-          RPM_ARM_SHA: ${{ steps.files.outputs.rpm_aarch64_sha256 }}
-          REPO: ${{ github.repository }}
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ needs.check-version.outputs.tag }}
-          name: ${{ needs.check-version.outputs.release_name }}
-          # .SRCINFO is staged as default.SRCINFO (its GitHub asset name), so
-          # the plain glob covers it and re-runs overwrite it cleanly.
-          files: |
-            release-files/*
-          body: |
-            ## ${{ needs.check-version.outputs.release_name }}
-
-            This release provides Claude Desktop version ${{ needs.check-version.outputs.version }} pre-patched for Linux.
-
-            ### Installation Options
-
-            **Arch Linux (pacman Repository - recommended)**
-            ```bash
-            curl -fsSL https://patrickjaja.github.io/claude-desktop-extra/install-pacman.sh | sudo bash
-            sudo pacman -Syu claude-desktop-extra
-            ```
-            ${{ steps.pacman.outputs.repo_available != 'true' && '> **NOTE:** this release ships NO signed pacman database (no signing key was available to the build), so the repository above will not serve it. Use the manual `pacman -U` command below instead.' || '' }}
-
-            **Arch Linux (manual package)**
-            ```bash
-            # x86_64
-            sudo pacman -U https://github.com/${{ github.repository }}/releases/download/${{ needs.check-version.outputs.tag }}/claude-desktop-extra-${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}-x86_64.pkg.tar.zst
-            # ARM64
-            sudo pacman -U https://github.com/${{ github.repository }}/releases/download/${{ needs.check-version.outputs.tag }}/claude-desktop-extra-${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}-aarch64.pkg.tar.zst
-            ```
-
-            **Debian/Ubuntu (APT Repository — recommended)**
-            ```bash
-            curl -fsSL https://patrickjaja.github.io/claude-desktop-extra/install.sh | sudo bash
-            sudo apt install claude-desktop-extra
-            ```
-
-            **Debian/Ubuntu (manual .deb)**
-            ```bash
-            # x86_64
-            sudo apt install ./claude-desktop-extra_${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}_amd64.deb
-            # ARM64
-            sudo apt install ./claude-desktop-extra_${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}_arm64.deb
-            ```
-
-            **Fedora/RHEL (RPM Repository — recommended)**
-            ```bash
-            curl -fsSL https://patrickjaja.github.io/claude-desktop-extra/install-rpm.sh | sudo bash
-            sudo dnf install claude-desktop-extra
-            ```
-
-            **Fedora/RHEL (manual .rpm)**
-            ```bash
-            # x86_64
-            sudo dnf install ./claude-desktop-extra-${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}.x86_64.rpm
-            # ARM64
-            sudo dnf install ./claude-desktop-extra-${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}.aarch64.rpm
-            ```
-
-            **NixOS / Nix**
-            ```bash
-            nix run github:patrickjaja/claude-desktop-extra
-            ```
-
-            **AppImage (Any Distro)**
-            ```bash
-            # x86_64
-            chmod +x Claude_Desktop-${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}-x86_64.AppImage
-            ./Claude_Desktop-${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}-x86_64.AppImage
-            # ARM64
-            chmod +x Claude_Desktop-${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}-aarch64.AppImage
-            ./Claude_Desktop-${{ needs.check-version.outputs.version }}-${{ needs.check-version.outputs.pkgrel }}-aarch64.AppImage
-            ```
-
-            > **Update existing AppImage** (delta download — only changed blocks):
-            > ```bash
-            > appimageupdatetool Claude_Desktop-*-x86_64.AppImage
-            > # Or from within the AppImage:
-            > ./Claude_Desktop-*-x86_64.AppImage --appimage-update
-            > ```
-
-            ### Checksums
-            | File | SHA256 |
-            |------|--------|
-            | Arch pacman (x86_64) | `${{ steps.files.outputs.pkg_x86_64_sha256 }}` |
-            | Arch pacman (aarch64) | `${{ steps.files.outputs.pkg_aarch64_sha256 }}` |
-            | Tarball (x86_64) | `${{ steps.files.outputs.tarball_sha256 }}` |
-            | Tarball (aarch64) | `${{ steps.files.outputs.tarball_aarch64_sha256 }}` |
-            | AppImage (x86_64) | `${{ steps.files.outputs.appimage_x86_64_sha256 }}` |
-            | AppImage (aarch64) | `${{ steps.files.outputs.appimage_aarch64_sha256 }}` |
-            | Debian (amd64) | `${{ steps.files.outputs.deb_amd64_sha256 }}` |
-            | Debian (arm64) | `${{ steps.files.outputs.deb_arm64_sha256 }}` |
-            | RPM (x86_64) | `${{ steps.files.outputs.rpm_x86_64_sha256 }}` |
-            | RPM (aarch64) | `${{ steps.files.outputs.rpm_aarch64_sha256 }}` |
-
-            ### Changes since last release
-            ${{ needs.check-version.outputs.changelog }}
-
-            ### Links
-            - [Full Changelog](https://github.com/${{ github.repository }}/blob/master/CHANGELOG.md)
-          draft: false
-          prerelease: false
-          make_latest: ${{ needs.check-version.outputs.make_latest }}
-          token: ${{ secrets.GITHUB_TOKEN }}
-
-      # ── LEGACY MIRROR (retire with the rename transition window) ────────
-      # The stub repo claude-desktop-bin must keep serving the cohorts that
-      # still point at the pre-rename URLs: pacman Server= lines fetch
-      # /releases/latest/download/claude-desktop-bin.db plus the package
-      # files, and already-shipped AppImages zsync-update from
-      # |claude-desktop-bin|latest|. Mirror the EXACT same asset set as the
-      # release above (release-files/*; .SRCINFO is staged as default.SRCINFO).
-      # continue-on-error: a mirror hiccup must never block the main repo's
-      # APT deploy / README commit steps that follow in this job.
-      - name: Mirror release to legacy claude-desktop-bin repo
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ secrets.LEGACY_MIRROR_TOKEN }}
-          TAG: ${{ needs.check-version.outputs.tag }}
-          RELEASE_NAME: ${{ needs.check-version.outputs.release_name }}
-          MAKE_LATEST: ${{ needs.check-version.outputs.make_latest }}
-          REPO: ${{ github.repository }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "LEGACY_MIRROR_TOKEN not set - legacy release mirror disabled, skipping"
-            exit 0
-          fi
-          LEGACY_REPO="patrickjaja/claude-desktop-bin"
-          if ! gh release view "$TAG" -R "$LEGACY_REPO" > /dev/null 2>&1; then
-            gh release create "$TAG" -R "$LEGACY_REPO" \
-              --target main \
-              --title "${RELEASE_NAME} (legacy mirror)" \
-              --latest="${MAKE_LATEST:-true}" \
-              --notes "Legacy mirror of https://github.com/${REPO}/releases/tag/${TAG}. The project was renamed to claude-desktop-extra - see https://github.com/${REPO} for the release notes and migration guide. This mirror keeps pre-rename pacman/AppImage installs updating during the transition window."
-          fi
-          gh release upload "$TAG" -R "$LEGACY_REPO" --clobber \
-            release-files/*
-          echo "Mirrored $(ls release-files | wc -l) assets to ${LEGACY_REPO}@${TAG}"
-
-      - name: Deploy APT Repository and static files
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.check-version.outputs.version }}
-          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
-          REPO: ${{ github.repository }}
-        run: |
-          DEB_FILE_AMD64="$(pwd)/release-files/claude-desktop-extra_${VERSION}-${PKGREL}_amd64.deb"
-          DEB_FILE_ARM64="$(pwd)/release-files/claude-desktop-extra_${VERSION}-${PKGREL}_arm64.deb"
-          RPM_FILE_X86_64="$(pwd)/release-files/claude-desktop-extra-${VERSION}-${PKGREL}.x86_64.rpm"
-          RPM_FILE_AARCH64="$(pwd)/release-files/claude-desktop-extra-${VERSION}-${PKGREL}.aarch64.rpm"
-          PKG_FILE_X86_64="$(pwd)/release-files/claude-desktop-extra-${VERSION}-${PKGREL}-x86_64.pkg.tar.zst"
-          PKG_FILE_AARCH64="$(pwd)/release-files/claude-desktop-extra-${VERSION}-${PKGREL}-aarch64.pkg.tar.zst"
-
-          if [ -z "$GPG_PRIVATE_KEY" ]; then
-            echo "::warning::APT_GPG_PRIVATE_KEY secret not set — skipping repo deploy"
-            exit 0
-          fi
-
-          sudo apt-get install -y dpkg-dev apt-utils
-
-          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
-          GPG_KEY_ID=$(echo "$GPG_PRIVATE_KEY" | gpg --show-keys --with-colons 2>/dev/null \
-            | grep '^sec:' | head -1 | cut -d: -f5)
-
-          REPO_DIR="/tmp/gh-pages-repo"
-          rm -rf "$REPO_DIR"
-          mkdir -p "$REPO_DIR"
-
-          cp packaging/apt/install.sh "$REPO_DIR/"
-          cp site/index.html "$REPO_DIR/"
-          cp packaging/rpm/install-rpm.sh "$REPO_DIR/"
-          # The pacman repo itself lives on the release assets, but its
-          # bootstrap script is served from Pages like the apt/rpm ones.
-          cp packaging/pacman/install-pacman.sh "$REPO_DIR/"
-          gpg --armor --export "$GPG_KEY_ID" > "$REPO_DIR/gpg-key.asc"
-          touch "$REPO_DIR/.nojekyll"
-
-          # Shields.io endpoint badges
-          mkdir -p "$REPO_DIR/badges"
-          cat > "$REPO_DIR/badges/version-check.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "Claude Desktop",
-            "message": "v${VERSION}-${PKGREL} (latest)",
-            "color": "brightgreen"
-          }
-          BADGE_EOF
-
-          # Detect which architectures were actually built
-          DEB_ARCHS=""
-          [ -f "$DEB_FILE_AMD64" ] && DEB_ARCHS="amd64"
-          [ -f "$DEB_FILE_ARM64" ] && DEB_ARCHS="${DEB_ARCHS:+$DEB_ARCHS, }arm64"
-          RPM_ARCHS=""
-          [ -f "$RPM_FILE_X86_64" ] && RPM_ARCHS="x86_64"
-          [ -f "$RPM_FILE_AARCH64" ] && RPM_ARCHS="${RPM_ARCHS:+$RPM_ARCHS, }aarch64"
-          PACMAN_ARCHS=""
-          [ -f "$PKG_FILE_X86_64" ] && PACMAN_ARCHS="x86_64"
-          [ -f "$PKG_FILE_AARCH64" ] && PACMAN_ARCHS="${PACMAN_ARCHS:+$PACMAN_ARCHS, }aarch64"
-
-          cat > "$REPO_DIR/badges/apt-repo.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "APT repo",
-            "message": "v${VERSION}-${PKGREL} (${DEB_ARCHS:-none})",
-            "color": "blue"
-          }
-          BADGE_EOF
-
-          cat > "$REPO_DIR/badges/rpm-repo.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "RPM repo",
-            "message": "v${VERSION}-${PKGREL} (${RPM_ARCHS:-none})",
-            "color": "blue"
-          }
-          BADGE_EOF
-
-          # pacman repo badge - README references badges/pacman-repo.json.
-          cat > "$REPO_DIR/badges/pacman-repo.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "pacman repo",
-            "message": "v${VERSION}-${PKGREL} (${PACMAN_ARCHS:-none})",
-            "color": "blue"
-          }
-          BADGE_EOF
-
-          # AppImage badge — detect from release-files
-          APPIMAGE_ARCHS=""
-          ls release-files/Claude_Desktop-*-x86_64.AppImage >/dev/null 2>&1 && APPIMAGE_ARCHS="x86_64"
-          ls release-files/Claude_Desktop-*-aarch64.AppImage >/dev/null 2>&1 && APPIMAGE_ARCHS="${APPIMAGE_ARCHS:+$APPIMAGE_ARCHS, }aarch64"
-          cat > "$REPO_DIR/badges/appimage.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "AppImage",
-            "message": "v${VERSION}-${PKGREL} (${APPIMAGE_ARCHS:-none})",
-            "color": "blue"
-          }
-          BADGE_EOF
-
-          # Nix flake badge — always built if we got here
-          cat > "$REPO_DIR/badges/nix.json" <<BADGE_EOF
-          {
-            "schemaVersion": 1,
-            "label": "Nix flake",
-            "message": "v${VERSION}-${PKGREL}",
-            "color": "blue"
-          }
-          BADGE_EOF
-
-          # The transitional claude-desktop-bin dummy goes through the same
-          # assembly so it enters the Packages index (deb/all/) and existing
-          # installs migrate on `apt upgrade`. Retire with the transition window.
-          DEB_FILE_TRANSITIONAL="$(pwd)/release-files/claude-desktop-bin_${VERSION}-${PKGREL}_all.deb"
-          for DEB_FILE in "$DEB_FILE_AMD64" "$DEB_FILE_ARM64" "$DEB_FILE_TRANSITIONAL"; do
-            if [ -f "$DEB_FILE" ]; then
-              bash packaging/apt/update-apt-repo.sh "$DEB_FILE" "$REPO_DIR" "$GPG_KEY_ID"
-            else
-              echo "::warning::$(basename "$DEB_FILE") not found — skipping"
-            fi
-          done
-
-          # Package the gh-pages content as an artifact for the RPM job to finalize.
-          # Do NOT push here — the deploy-rpm-repo job will add RPMs and do the
-          # single push, avoiding two Pages deployments and CDN race conditions.
-          tar -czf /tmp/gh-pages-content.tar.gz -C "$REPO_DIR" .
-
-      - name: Upload gh-pages content
-        uses: actions/upload-artifact@v7
-        with:
-          name: gh-pages-content
-          path: /tmp/gh-pages-content.tar.gz
-          retention-days: 1
-
-      - name: Verify release tarball download
-        env:
-          TAG: ${{ needs.check-version.outputs.tag }}
-          VERSION: ${{ needs.check-version.outputs.version }}
-          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
-          EXPECTED_SHA: ${{ needs.build-tarball.outputs.tarball_sha256 }}
-          REPO: ${{ github.repository }}
-        run: |
-          URL="https://github.com/${REPO}/releases/download/${TAG}/claude-desktop-${VERSION}-${PKGREL}-linux.tar.gz"
-
-          echo "Verifying release tarball at: ${URL}"
-          for i in 1 2 3 4 5; do
-            if wget -q -O /tmp/verify-tarball.tar.gz "${URL}" 2>/dev/null; then
-              break
-            fi
-            echo "Attempt $i failed, waiting 10s..."
-            sleep 10
-          done
-
-          if [ ! -f /tmp/verify-tarball.tar.gz ]; then
-            echo "::error::Failed to download release tarball after 5 attempts"
-            exit 1
-          fi
-
-          ACTUAL_SHA=$(sha256sum /tmp/verify-tarball.tar.gz | cut -d' ' -f1)
-          rm -f /tmp/verify-tarball.tar.gz
-
-          if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
-            echo "::error::SHA256 MISMATCH! Expected: ${EXPECTED_SHA}, Got: ${ACTUAL_SHA}"
-            echo "The published tarball does not match what we built - aborting before the master-branch commits."
-            exit 1
-          fi
-
-          echo "Verified: SHA256 matches (${ACTUAL_SHA})"
-
-      - name: Compute Nix hash from released tarball
-        id: nix-hash
-        env:
-          VERSION: ${{ needs.check-version.outputs.version }}
-          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
-          TAG: ${{ needs.check-version.outputs.tag }}
-          REPO: ${{ github.repository }}
-        run: |
-          # package.nix fetches from this release's own tag (v${VERSION} for
-          # pkgrel 1, v${VERSION}-N for re-releases). Published assets are
-          # immutable - never re-uploaded or clobbered - so a pinned flake.lock
-          # keeps working after later pkgrel releases (issue #214). Compute the
-          # hash from the exact URL users will fetch.
-          NIX_URL="https://github.com/${REPO}/releases/download/${TAG}/claude-desktop-${VERSION}-${PKGREL}-linux.tar.gz"
-
-          echo "Fetching tarball from Nix fetchurl URL: ${NIX_URL}"
-          for i in 1 2 3 4 5; do
-            if wget -q -O /tmp/nix-tarball.tar.gz "${NIX_URL}" 2>/dev/null; then
-              break
-            fi
-            echo "Attempt $i failed, waiting 10s..."
-            sleep 10
-          done
-
-          if [ ! -f /tmp/nix-tarball.tar.gz ]; then
-            echo "::error::Failed to download tarball from Nix URL after 5 attempts"
-            exit 1
-          fi
-
-          RELEASED_NIX_HASH=$(python3 -c "
-          import hashlib, base64
-          h = hashlib.sha256(open('/tmp/nix-tarball.tar.gz','rb').read()).digest()
-          print('sha256-' + base64.b64encode(h).decode())
-          ")
-          echo "released_nix_hash=${RELEASED_NIX_HASH}" >> $GITHUB_OUTPUT
-
-          rm -f /tmp/nix-tarball.tar.gz
-          echo "Nix SRI hash (from ${TAG} release): ${RELEASED_NIX_HASH}"
-
-      - name: Update README with new version
-        env:
-          VERSION: ${{ needs.check-version.outputs.version }}
-          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
-        run: |
-          sed -i -E "s/claude-desktop-extra_[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?_amd64\.deb/claude-desktop-extra_${VERSION}-${PKGREL}_amd64.deb/g" README.md
-          sed -i -E "s/claude-desktop-extra_[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?_arm64\.deb/claude-desktop-extra_${VERSION}-${PKGREL}_arm64.deb/g" README.md
-          sed -i -E "s/claude-desktop-extra-[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?\.x86_64\.rpm/claude-desktop-extra-${VERSION}-${PKGREL}.x86_64.rpm/g" README.md
-          sed -i -E "s/claude-desktop-extra-[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?\.aarch64\.rpm/claude-desktop-extra-${VERSION}-${PKGREL}.aarch64.rpm/g" README.md
-          sed -i -E "s/Claude_Desktop-[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?-x86_64\.AppImage/Claude_Desktop-${VERSION}-${PKGREL}-x86_64.AppImage/g" README.md
-          sed -i -E "s/Claude_Desktop-[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?-aarch64\.AppImage/Claude_Desktop-${VERSION}-${PKGREL}-aarch64.AppImage/g" README.md
-
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add README.md
-          git diff --staged --quiet || {
-            git commit -m "Update README install commands to v${VERSION}"
-            git reset --hard HEAD
-            git clean -fdx
-            git pull --rebase origin master
-            git push origin master
-          }
-
-      - name: Update Nix package hash + .upstream-version
-        env:
-          VERSION: ${{ needs.check-version.outputs.version }}
-          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
-          NIX_HASH: ${{ steps.nix-hash.outputs.released_nix_hash }}
-        run: |
-          sed -i -E "s|version = \"[^\"]+\"|version = \"$VERSION\"|" packaging/nix/package.nix
-          sed -i -E "s|pkgrel = \"[0-9]+\"|pkgrel = \"$PKGREL\"|" packaging/nix/package.nix
-          sed -i -E "s|hash = \"sha256-[^\"]+\"|hash = \"$NIX_HASH\"|" packaging/nix/package.nix
-
-          # Record the released version as the one our patches/docs are validated
-          # against. Without this, version-check.yml keeps re-detecting a "new"
-          # version (it compares the apt index against .upstream-version) after a
-          # release that skipped the auto-PR path (e.g. an upstream .N rebuild).
-          echo "${VERSION}" > .upstream-version
-
-          git add packaging/nix/package.nix .upstream-version
-          git diff --staged --quiet || {
-            git commit -m "Update Nix package hash + .upstream-version for v${VERSION}"
-            git reset --hard HEAD
-            git clean -fdx
-            git pull --rebase origin master
-            git push origin master
-          }
-
-      # ── AUR publish ─────────────────────────────────────────────────
-      # Pushes the release's PKGBUILD to the claude-desktop-extra AUR
-      # package (fresh AUR repo created by the first push - the old
-      # claude-desktop-bin AUR package was deleted and must never be
-      # re-created). Runs last in the job; the AUR-reachable preflight at
-      # the top of the job already failed fast if the AUR is down, and the
-      # retries below ride out short blips in the window since then. SSH
-      # config was written by "Setup SSH for AUR" at the top of the job.
-      - name: Push to AUR
-        env:
-          AUR_USERNAME: ${{ secrets.AUR_USERNAME }}
-          AUR_EMAIL: ${{ secrets.AUR_EMAIL }}
-          VERSION: ${{ needs.check-version.outputs.version }}
-          PKGREL: ${{ needs.check-version.outputs.pkgrel }}
-          TAG: ${{ needs.check-version.outputs.tag }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          git config --global user.name "$AUR_USERNAME"
-          git config --global user.email "$AUR_EMAIL"
-
-          for i in 1 2 3; do
-            git clone ssh://aur@aur.archlinux.org/claude-desktop-extra.git aur-repo && break
-            rm -rf aur-repo
-            if [ "$i" = 3 ]; then
-              echo "::error::AUR clone failed after 3 attempts"
-              exit 1
-            fi
-            echo "AUR clone failed (attempt $i/3), retrying in 30s..."
-            sleep 30
-          done
-
-          # PKGBUILD's install= points at claude-desktop-extra.install; ship
-          # it so users' makepkg finds it. Download the three files from the
-          # release published earlier in this job: local staging dirs
-          # (release-files/, artifacts/) are wiped by the git clean in the
-          # README/nix commit steps above, and pulling from the release
-          # guarantees the AUR content matches the published assets exactly.
-          # (GitHub stores .SRCINFO as the asset name default.SRCINFO.)
-          mkdir -p aur-src
-          gh release download "$TAG" --dir aur-src --clobber \
-            -p PKGBUILD -p default.SRCINFO -p claude-desktop-extra.install
-          cp aur-src/PKGBUILD aur-repo/PKGBUILD
-          cp aur-src/default.SRCINFO aur-repo/.SRCINFO
-          cp aur-src/claude-desktop-extra.install aur-repo/claude-desktop-extra.install
-
-          cd aur-repo
-          git add PKGBUILD .SRCINFO claude-desktop-extra.install
-          git diff --staged --quiet || {
-            git commit -m "Update to ${VERSION}-${PKGREL}"
-            for i in 1 2 3; do
-              if git push origin master; then
-                echo "Successfully pushed claude-desktop-extra to AUR"
-                break
-              fi
-              if [ "$i" = 3 ]; then
-                echo "::error::AUR push failed after 3 attempts"
-                exit 1
-              fi
-              echo "AUR push failed (attempt $i/3), retrying in 30s..."
-              sleep 30
-            done
-          }
-
-      - name: Cleanup
-        if: always()
-        run: |
-          rm -rf release-files artifacts pacman-repo pacman-in /tmp/pacman-gpg aur-repo aur-src ~/.ssh/aur
-
-  # ================================================================
-  # RPM Repository — runs on Fedora for native rpm-sign support
-  # ================================================================
-  deploy-rpm-repo:
-    needs: [check-version, release]
-    if: needs.check-version.outputs.should_build == 'true' && github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    container: fedora:40
-    permissions:
-      contents: read
-      pages: write
-      id-token: write
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
+      PKGREL: ${{ needs.check-version.outputs.pkgrel }}
+      TAG: ${{ needs.check-version.outputs.tag }}
+      MAKE_LATEST: ${{ needs.check-version.outputs.make_latest }}
+      NIX_HASH: ${{ needs.test-nix.outputs.nix_hash }}
     steps:
       - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with: { path: artifacts }
 
-      - name: Install RPM tooling
-        run: dnf install -y rpm-sign createrepo_c gnupg2
-
-      - name: Download RPM artifacts
-        uses: actions/download-artifact@v8
-        with:
-          pattern: rpm-*
-          path: rpm-files/
-          merge-multiple: true
-
-      - name: Download gh-pages content from release job
-        uses: actions/download-artifact@v8
-        with:
-          name: gh-pages-content
-          path: /tmp/
-
-      - name: Sign RPMs and build repository
-        env:
-          GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
-          VERSION: ${{ needs.check-version.outputs.version }}
+      - name: Stage only the validated Next packages
         run: |
-          if [ -z "$GPG_PRIVATE_KEY" ]; then
-            echo "::warning::APT_GPG_PRIVATE_KEY secret not set — skipping RPM repo deploy"
-            exit 0
-          fi
-
-          # Import GPG key
-          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
-          GPG_KEY_ID=$(echo "$GPG_PRIVATE_KEY" | gpg --show-keys --with-colons 2>/dev/null \
-            | grep '^sec:' | head -1 | cut -d: -f5)
-          gpg --armor --export "$GPG_KEY_ID" > /tmp/gpg-key.asc
-
-          # Restore gh-pages content from release job (APT repo + static files)
-          REPO_DIR="/tmp/gh-pages-repo"
-          rm -rf "$REPO_DIR"
-          mkdir -p "$REPO_DIR"
-          tar -xzf /tmp/gh-pages-content.tar.gz -C "$REPO_DIR"
-          rm -rf "$REPO_DIR/.git"
-
-          # Copy GPG public key
-          cp /tmp/gpg-key.asc "$REPO_DIR/gpg-key.asc"
-
-          # Sign and add each RPM to the repository
-          echo "RPM files found:"
-          find rpm-files/ -name '*.rpm' -type f
-          find rpm-files/ -name '*.rpm' -type f | while read -r RPM_FILE; do
-            bash packaging/rpm/update-rpm-repo.sh "$RPM_FILE" "$REPO_DIR" "$GPG_KEY_ID"
+          set -euo pipefail
+          dir=release-files
+          mkdir "$dir"
+          base="$VERSION-$PKGREL"
+          cp "artifacts/tarball/claude-desktop-$base-linux.tar.gz" "$dir/"
+          cp "artifacts/tarball-aarch64/claude-desktop-$base-linux-aarch64.tar.gz" "$dir/"
+          for arch in amd64 arm64; do
+            cp "artifacts/deb-$arch/claude-desktop-next_${base}_$arch.deb" "$dir/"
           done
+          for arch in x86_64 aarch64; do
+            cp "artifacts/rpm-$arch/claude-desktop-next-$base.$arch.rpm" "$dir/"
+            cp "artifacts/arch-package-$arch/claude-desktop-next-$base-$arch.pkg.tar.zst" "$dir/"
+            cp "artifacts/appimage-$arch/Claude_Desktop_Next-$base-$arch.AppImage"{,.zsync} "$dir/"
+          done
+          cp artifacts/pkgbuild/PKGBUILD artifacts/pkgbuild/claude-desktop-next.install "$dir/"
+          cp artifacts/pkgbuild/.SRCINFO "$dir/default.SRCINFO"
+          cp .github/bridges.json "$dir/"
+          cd "$dir"
+          for asset in *; do test -s "$asset"; done
+          sha256sum -- * > SHA256SUMS
+          sha256sum --check SHA256SUMS
+          test "sha256-$(openssl dgst -sha256 -binary "claude-desktop-$base-linux.tar.gz" | base64 -w0)" = "$NIX_HASH"
 
-      - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v5
-        with:
-          path: /tmp/gh-pages-repo
+      - name: Attest public release assets
+        if: github.event.repository.private == false
+        uses: actions/attest-build-provenance@v4
+        with: { subject-path: 'release-files/*' }
 
-  # ================================================================
-  # Job 6: Deploy to GitHub Pages (artifact-based, no 100MB git limit)
-  # ================================================================
-  deploy-pages:
-    needs: [deploy-rpm-repo]
-    if: github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    # Two attempts of up to 30 min each plus the pause between them.
-    timeout-minutes: 75
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      # Whichever attempt ran last and succeeded; the retry step only has
-      # outputs when it actually ran.
-      url: ${{ steps.deployment_retry.outputs.page_url || steps.deployment.outputs.page_url }}
-    steps:
-      # The Pages backend sometimes sits in "syncing_files" until the action's
-      # timeout, or cancels a deployment within seconds; a rerun later goes
-      # through. The first attempt may fail without failing the job, one
-      # automatic second attempt follows, and the job ends red if that fails too.
-      - name: Deploy to GitHub Pages
-        id: deployment
-        continue-on-error: true
-        uses: actions/deploy-pages@v5
-        with:
-          timeout: 1800000
-      - name: Wait before retrying the Pages deployment
-        if: steps.deployment.outcome == 'failure'
-        run: |
-          echo "::warning::First Pages deployment attempt failed; retrying once in 90 s"
-          sleep 90
-      - name: Deploy to GitHub Pages (retry)
-        id: deployment_retry
-        if: steps.deployment.outcome == 'failure'
-        uses: actions/deploy-pages@v5
-        with:
-          timeout: 1800000
-
-  # ================================================================
-  # Job 6b: LEGACY MIRROR (retire with the rename transition window)
-  # Tells the stub repo claude-desktop-bin to re-deploy its Pages copy
-  # (the apt/dnf repos under the pre-rename
-  # patrickjaja.github.io/claude-desktop-bin/ URLs) from this run's
-  # github-pages artifact. The stub's mirror-pages.yml workflow does the
-  # actual deploy. Runs only after deploy-pages succeeded, so the stub
-  # never serves something the main site does not.
-  # ================================================================
-  trigger-legacy-pages-mirror:
-    needs: [deploy-pages]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Dispatch mirror-pages in claude-desktop-bin
+      - name: Publish a fresh release in this repository
         env:
-          GH_TOKEN: ${{ secrets.LEGACY_MIRROR_TOKEN }}
-          RUN_ID: ${{ github.run_id }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "LEGACY_MIRROR_TOKEN not set - legacy Pages mirror disabled, skipping"
-            exit 0
-          fi
-          gh api "repos/patrickjaja/claude-desktop-bin/dispatches" \
-            -f event_type=mirror-pages \
-            -F "client_payload[run_id]=${RUN_ID}"
-          echo "Dispatched mirror-pages for run ${RUN_ID}"
-
-  # ================================================================
-  # Job 7: Verify the published install channels as a user hits them
-  #
-  # The package jobs install the files they just built; this job installs
-  # from what was PUBLISHED (Pages apt/dnf repos, pacman repo on the release
-  # assets, AUR, the flake on master), running the README's own install
-  # commands in fresh containers. Defined once in verify-install-channels.yml;
-  # weekly-install-test.yml runs the same test between releases.
-  # ================================================================
-  verify-install-channels:
-    needs: [check-version, release, deploy-pages]
-    if: needs.check-version.outputs.should_build == 'true' && github.event_name == 'workflow_dispatch'
-    uses: ./.github/workflows/verify-install-channels.yml
-    with:
-      version: ${{ needs.check-version.outputs.version }}
-      pkgrel: ${{ needs.check-version.outputs.pkgrel }}
-
-  # ================================================================
-  # Job 8: Auto-PR — open a PR bumping .upstream-version + Nix hash
-  #
-  # Runs ONLY in auto_pr mode (dispatched by version-check.yml on a newly
-  # detected upstream version). The full build + all package/validate jobs have
-  # already proven the new .deb patches cleanly and packages everywhere; this
-  # job records that by bumping the tracked version + Nix hash and opening a PR.
-  # A human reviews/merges, then triggers a normal release run. We never publish
-  # a release directly from the auto path.
-  # ================================================================
-  open-version-pr:
-    needs: [check-version, build-tarball, build-aarch64-tarball, lint-scripts, package-appimage, package-deb, package-rpm, test-nix, generate-pkgbuild, test-pkgbuild]
-    if: needs.check-version.outputs.should_build == 'true' && github.event_name == 'workflow_dispatch' && github.event.inputs.auto_pr == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-
-      - name: Bump .upstream-version + Nix hash and open PR
-        env:
+          PUBLISH: 'true'
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.check-version.outputs.version }}
-          NIX_HASH: ${{ needs.test-nix.outputs.nix_hash }}
-          TARBALL_SHA: ${{ needs.build-tarball.outputs.tarball_sha256 }}
-          REPO: ${{ github.repository }}
         run: |
-          BRANCH="auto/upstream-v${VERSION}"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-
-          # If a PR branch for this version already exists, don't duplicate it.
-          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
-            echo "::notice::Branch ${BRANCH} already exists — skipping (PR already open)"
-            exit 0
-          fi
-
-          git checkout -b "$BRANCH"
-
-          # 1. Bump the tracked upstream version (silences version-check.yml).
-          echo "${VERSION}" > .upstream-version
-
-          # 2. Pre-update the Nix version + hash to the locally-built tarball hash.
-          #    (The release job recomputes from the published asset; this keeps the
-          #    PR self-consistent so reviewers see the intended values.)
-          if [ -n "${NIX_HASH}" ]; then
-            sed -i -E "s|version = \"[^\"]+\"|version = \"${VERSION}\"|" packaging/nix/package.nix
-            sed -i -E "s|hash = \"sha256-[^\"]+\"|hash = \"${NIX_HASH}\"|" packaging/nix/package.nix
-          fi
-
-          git add .upstream-version packaging/nix/package.nix
-          if git diff --staged --quiet; then
-            echo "::notice::Nothing to bump — .upstream-version already at ${VERSION}"
-            exit 0
-          fi
-
-          COMMIT_MSG=$(mktemp)
+          set -euo pipefail
+          # Another release or tag may have appeared during the build. Never
+          # attach packages to a moved tag or mark a historical release Latest.
+          python3 -I .github/scripts/release-plan.py "$VERSION" > plan.txt
+          grep -Fxq "tag=$TAG" plan.txt
+          grep -Fxq "make_latest=$MAKE_LATEST" plan.txt
+          source_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$TAG"
           {
-            echo "Upstream bump to v${VERSION} (auto-PR)"
-            echo ""
-            echo "Built + validated from the official Linux .deb:"
-            echo "- .deb ingested, all patches applied (build-tarball + build-aarch64-tarball green)"
-            echo "- .deb/.rpm/.AppImage/Nix/Arch-pacman packaging jobs green"
-            echo "- tarball SHA256: ${TARBALL_SHA}"
-            echo ""
-            echo "Review the patch validation, then merge + run Build & Release"
-            echo "(workflow_dispatch, auto_pr unset) to publish."
-          } > "$COMMIT_MSG"
-          git commit -F "$COMMIT_MSG"
-          rm -f "$COMMIT_MSG"
-
-          git push origin "$BRANCH"
-
-          gh pr create \
-            --repo "${REPO}" \
-            --base master \
-            --head "$BRANCH" \
-            --title "Upstream bump to v${VERSION}" \
-            --body "Automated by version-check.yml after a clean build from the official Linux .deb (v${VERSION}). All build + packaging + validation jobs passed. Merge, then run **Build & Release** (workflow_dispatch, leave \`auto_pr\` unchecked) to publish the release." \
-            || echo "::warning::gh pr create failed (branch pushed; open the PR manually)"
-
-          echo "::notice::Opened auto-PR for v${VERSION} on branch ${BRANCH}"
-
-  # ================================================================
-  # Version-issue bookkeeping for the AUTO-RELEASE flow.
-  # version-check.yml opens a "new-version" tracking issue, then
-  # dispatches this workflow in release mode. Green run -> close the
-  # issue (fully unattended update). Red run before publishing ->
-  # dispatch the automated /update run (auto-update.yml, once per
-  # version) and comment on the issue; a draft PR follows. The manual
-  # /update skill stays the fallback (loop guard hit, dispatch failed).
-  # Both jobs only touch an open new-version issue matching the built
-  # version, so manual dispatches behave sensibly too.
-  # ================================================================
-  close-version-issue:
-    needs: [check-version, release, deploy-pages, verify-install-channels]
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.auto_pr != 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-    steps:
-      - name: Close matching new-version issue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.check-version.outputs.version }}
-          REPO: ${{ github.repository }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          NUMBERS=$(gh issue list --repo "$REPO" --label "new-version" --state open \
-            --search "New Claude Desktop v${VERSION}" --json number --jq '.[].number')
-          if [ -z "$NUMBERS" ]; then
-            echo "No open new-version issue for v${VERSION} - nothing to close."
-            exit 0
-          fi
-          for N in $NUMBERS; do
-            gh issue close "$N" --repo "$REPO" --comment \
-              "v${VERSION} was released automatically: all patches applied cleanly against the new upstream .deb, validation + smoke test passed, packages published, and \`.upstream-version\` was bumped by the release job. No manual action was needed. ([run](${RUN_URL}))"
-            echo "Closed issue #${N}"
-          done
-
-  notify-version-issue-failure:
-    needs: [check-version, build-tarball, build-aarch64-tarball, lint-scripts, package-appimage, package-deb, package-rpm, test-nix, generate-pkgbuild, test-pkgbuild, release, deploy-rpm-repo, deploy-pages, verify-install-channels]
-    # Not for a run refused by the overwrite guard: that version is already
-    # released, so there is nothing to report or to fix with /update.
-    if: failure() && github.event_name == 'workflow_dispatch' && github.event.inputs.auto_pr != 'true' && needs.check-version.outputs.overwrite_refused != 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-      actions: write    # dispatch auto-update.yml
-      contents: read    # sparse checkout of .github/scripts
-    steps:
-      # Only the loop-guard script; never the code that was being built.
-      - name: Checkout auto-update scripts
-        uses: actions/checkout@v7
-        with:
-          sparse-checkout: .github/scripts
-          persist-credentials: false
-
-      - name: Comment on matching new-version issue (and start the automated /update run)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ needs.check-version.outputs.version || github.event.inputs.deb_version }}
-          REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          RELEASE_RESULT: ${{ needs.release.result }}
-        run: |
-          if [ -z "$VERSION" ]; then
-            echo "No version resolved - skipping issue comment."
-            exit 0
-          fi
-          NUMBERS=$(gh issue list --repo "$REPO" --label "new-version" --state open \
-            --search "New Claude Desktop v${VERSION}" --json number --jq '.[].number')
-          if [ -z "$NUMBERS" ]; then
-            echo "No open new-version issue for v${VERSION} - nothing to comment on."
-            exit 0
-          fi
-          if [ "$RELEASE_RESULT" = success ]; then
-            {
-              echo "**v${VERSION} was published, but installing it from a published channel FAILED** ([failed run](${RUN_URL}))."
-              echo ""
-              echo "The packages are live; the failing \`verify-install-channels\` job shows which README install command (apt / dnf / pacman / AUR / nix) does not deliver this release. Users on that channel are affected until it is fixed."
-            } > /tmp/failure-comment.md
-            for N in $NUMBERS; do
-              gh issue comment "$N" --repo "$REPO" --body-file /tmp/failure-comment.md
-              echo "Commented on issue #${N}"
-            done
-            exit 0
-          fi
-
-          # Release did not publish: start the automated /update run, at
-          # most once per version (loop guard: branch auto-update/v<version>).
-          # Nothing here may fail the job before the comment is posted.
-          FIRST=$(printf '%s\n' "$NUMBERS" | head -n1)
-          OUTCOME=failed
-          DECISION=$(bash .github/scripts/auto-update-publish.sh should-dispatch "$VERSION" 2>/tmp/should-dispatch.err | tail -n1) || DECISION=""
-          case "$DECISION" in
-            dispatch)
-              if gh workflow run auto-update.yml --repo "$REPO" --ref master \
-                  -f version="$VERSION" -f issue="$FIRST" -f failed_run_id="$RUN_ID" 2>/tmp/dispatch.err; then
-                OUTCOME=dispatched
-                echo "::notice::Dispatched the automated /update run for v${VERSION} (issue #${FIRST})"
-              else
-                echo "::warning::Could not dispatch auto-update.yml"
-                cat /tmp/dispatch.err >&2 || true
-              fi
-              ;;
-            skip:*)
-              OUTCOME=skipped
-              echo "::notice::Loop guard: ${DECISION}"
-              ;;
-            *)
-              echo "::warning::Loop guard gave no decision; not starting the automated run"
-              cat /tmp/should-dispatch.err >&2 || true
-              ;;
-          esac
-
-          {
-            case "$OUTCOME" in
-              dispatched)
-                echo "**Automatic release of v${VERSION} FAILED** ([failed run](${RUN_URL}))."
-                echo ""
-                echo "An automated \`/update ${VERSION}\` run has been started and will link a draft pull request here. Nothing else to do until then. To fix it by hand instead: run \`/update ${VERSION}\` in a Claude Code session in this repo."
-                ;;
-              skipped)
-                echo "**Automatic release of v${VERSION} FAILED again** after an automated update for this version ([failed run](${RUN_URL}))."
-                echo ""
-                echo "Branch \`auto-update/v${VERSION}\` already exists, so no second automatic run starts. Fix it by hand with \`/update ${VERSION}\` in a Claude Code session in this repo, or re-dispatch the automated run: \`gh workflow run auto-update.yml -f version=${VERSION}\`."
-                ;;
-              *)
-                echo "**Automatic release of v${VERSION} FAILED** - manual attention needed. ([failed run](${RUN_URL}))"
-                echo ""
-                echo "The automated \`/update\` run could not be started (see the run log)."
-                echo ""
-                echo "Most likely cause: the upstream re-minify moved a patch anchor (fix the regex), or upstream natively implemented something we patch (then remove the patch - see AGENTS.md, Patch Strictness Rules). Run \`/update ${VERSION}\` in a Claude Code session in this repo."
-                ;;
-            esac
-            echo ""
-            echo "The 2-hourly version check will NOT retry while this issue stays open; a successful release run closes it automatically."
-          } > /tmp/failure-comment.md
-          for N in $NUMBERS; do
-            gh issue comment "$N" --repo "$REPO" --body-file /tmp/failure-comment.md
-            echo "Commented on issue #${N}"
-          done
+            printf '基于 Claude Desktop Linux %s，打包版本 %s。\n\n' "$VERSION" "$PKGREL"
+            printf '沿用 Extra 的配置目录。Arch / CachyOS 请下载对应架构的 \x60.pkg.tar.zst\x60，Debian / Ubuntu 使用 \x60.deb\x60，Fedora / RHEL 使用 \x60.rpm\x60。另提供 AppImage 和 Nix 构建所需的归档。\n\n'
+            printf '[安装说明](%s/docs/zh-CN/README.md) · [English](%s/docs/en/README.md) · [更新记录](%s/CHANGELOG.md)\n\n' "$source_url" "$source_url" "$source_url"
+            printf 'SHA256SUMS 包含各安装包的校验值。Nix x86_64 SRI \x60%s\x60\n\n' "$NIX_HASH"
+            printf 'Thanks to [Claude Desktop Extra](https://github.com/patrickjaja/claude-desktop-extra) for the original Linux packaging and patches.\n'
+          } > notes.md
+          gh release create "$TAG" release-files/* --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Claude Desktop Next $VERSION-$PKGREL" \
+            --notes-file notes.md --latest="$MAKE_LATEST"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir downloads \
+            --pattern 'claude-desktop-*-linux*.tar.gz'
+          for file in release-files/*.tar.gz; do cmp "$file" "downloads/${file##*/}"; done
+          printf 'Published [Claude Desktop Next %s](%s/%s/releases/tag/%s).\n\n' \
+            "$TAG" "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$TAG" >> "$GITHUB_STEP_SUMMARY"
+          printf 'For a matching Nix version and pkgrel, set CLAUDE_DESKTOP_NEXT_SHA256=%s.\n' \
+            "$NIX_HASH" >> "$GITHUB_STEP_SUMMARY"
