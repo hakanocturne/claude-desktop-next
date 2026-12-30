@@ -11,7 +11,7 @@
   var KEY_RE = /^[A-Z][A-Z0-9_]+-\d+$/;
   var PROJECT_RE = /^[A-Z][A-Z0-9_]{1,63}$/;
   var CATEGORY = { new: "todo", indeterminate: "inprogress", done: "done" };
-  var USER_AGENT = "claude-desktop-extra";
+  var USER_AGENT = "claude-desktop-next";
 
   function str(v) { return typeof v === "string" ? v : ""; }
   function origin(site) { return String(site).replace(/\/$/, ""); }

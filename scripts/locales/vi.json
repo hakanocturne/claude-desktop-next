@@ -1,0 +1,18 @@
+{
+  "supplements": {
+    "76T7PB8DKm": "Các tệp mà Claude sử dụng từ thư mục này sẽ được gửi ra khỏi thiết bị của bạn.",
+    "Al4nN9Y3A6": "Bản tin tóm tắt của bạn có gì?",
+    "C88I+vTsi+": "0 9 * * *",
+    "Km8fR3F5IJ": "Claude chỉ tiếp tục nếu phiên này vẫn đang mở ở đây và thiết bị này không ở chế độ ngủ.",
+    "L83wVdCFLR": "Tệp này sẽ rời khỏi thiết bị của bạn.",
+    "MRIIQ/MNG3": "Dựa trên bộ nhớ của bạn",
+    "NhykhESNvX": "Các lần kích hoạt gần đây",
+    "RmAUiPJlEo": "Thêm vào bản tin tóm tắt của bạn",
+    "W4BzwdOm9F": "Các tiện ích mở rộng mà thành viên tổ chức đã cài đặt sẽ ngừng hoạt động và thư mục tiện ích mở rộng sẽ bị ẩn. Sau khi các thành viên cập nhật ứng dụng, trong các phiên Code, hook kiểm tra hành động qua tiện ích mở rộng của plugin sẽ không thể kiểm tra các hành động đó. Theo mặc định, các hành động đó vẫn được thực hiện.",
+    "XLUhHgFBaU": "Cho phép thành viên tổ chức thêm máy chủ MCP chạy trên máy tính của họ, trong phần cài đặt dành cho nhà phát triển của ứng dụng hoặc thông qua các plugin họ cài đặt. Khi tắt, các máy chủ này không khởi động và ứng dụng không kết nối trực tiếp với Claude in Chrome trên máy tính đó. Trong các phiên Code, máy chủ từ cài đặt riêng của Claude Code vẫn có thể khởi động. Máy chủ từ các plugin mà tổ chức của bạn yêu cầu hoặc cài đặt cho thành viên trên trang “Plugin” cũng vậy, trừ khi tiện ích mở rộng cũng bị chặn hoặc bắt buộc phải có chữ ký. Cho đến khi các thành viên cập nhật ứng dụng, máy chủ từ bất kỳ plugin nào vẫn có thể khởi động trong các phiên Code. Khi tùy chọn này tắt, hook kiểm tra hành động qua máy chủ cục bộ của plugin sẽ không thể kiểm tra các hành động đó. Theo mặc định, các hành động đó vẫn được thực hiện. Máy chủ từ xa, hoặc plugin mà tổ chức của bạn yêu cầu hoặc cài đặt cho thành viên, thường giúp các bước kiểm tra như vậy tiếp tục hoạt động.",
+    "hLjLRa6oMJ": "Claude dùng thông tin này để xác định nội dung quan trọng trong bản tin tóm tắt của bạn.",
+    "oN9pz8nYKU": "Các tệp mà Claude sử dụng từ {count, plural, other {thư mục được liệt kê}} sẽ rời khỏi thiết bị của bạn.",
+    "uTc9kIThYo": "Không thể tạo bản tin tóm tắt. Hãy thử lại.",
+    "vhUlwxSdDs": "Các tiện ích mở rộng đã cài đặt sẽ ngừng hoạt động, kể cả khi nằm trong danh sách. Tùy chọn này cũng ẩn danh mục tiện ích mở rộng trong Claude Desktop. Sau khi các thành viên cập nhật ứng dụng, các tiện ích mở rộng đi kèm plugin cũng sẽ không khởi động trong các phiên Code, kể cả tiện ích của chính tổ chức bạn. Khi một tiện ích mở rộng bị chặn, hook kiểm tra hành động thông qua tiện ích đó sẽ không thể kiểm tra các hành động này, và theo mặc định, các hành động đó vẫn được thực hiện."
+  }
+}

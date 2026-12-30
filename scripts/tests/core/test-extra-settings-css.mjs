@@ -308,30 +308,15 @@ section("[6] every webContents keeps its own sheet");
   ok(a.removed.length === 0, "and the first webContents is still untouched");
 }
 
+section("[7] the injected sheet follows Settings appearance");
 {
   const css = readFileSync(join(ROOT, "js/extra_settings_page.css"), "utf8");
-  ok(/\.cdbx-navgroup \{[^}]*animation: cdbx-rainbow[^}]*\}/.test(css) && /@keyframes cdbx-rainbow/.test(css),
-     "the Extra headline gradient is animated");
-  ok(/prefers-reduced-motion: reduce\) \{\s*\.cdbx-navgroup \{ animation: none/.test(css),
-     "reduced motion turns the rainbow animation off");
-  ok(/\.cdbx-sec-h \{[^}]*hsl\(var\(--accent-brand[^}]*background-size: 250%[^}]*animation: cdbx-sheen[^}]*\}/.test(css),
-     "every .cdbx-sec-h headline (all Extra pages): accent text on a wide gradient with the sheen animation");
-  ok(/\.cdbx-sec-h:not\(:empty\)::before \{[^}]*width: 3px[^}]*\}/.test(css),
-     "with a static 3px accent bar before the text");
-  ok(/@keyframes cdbx-sheen \{\s*0%, 55% \{[^}]*\}\s*100% \{[^}]*\}/.test(css),
-     "the sheen holds most of the cycle and sweeps once");
-  ok(/prefers-reduced-motion: reduce\) \{\s*\.cdbx-sec-h,/.test(css),
-     "reduced motion stops the sheen, accent and bar stay");
-  ok(/\.cdbx-sec-h\.cdbx-grouphdr-sub::before \{[^}]*opacity: 0\.55/.test(css),
-     "the Pull requests subheadline is quieter");
-  ok(/\.cdbx-sec-h:hover,\s*\.cdbx-sec-h\.cdbx-sheen-play \{[^}]*animation: cdbx-sheen-now 1\.2s/.test(css) && /@keyframes cdbx-sheen-now/.test(css),
-     "hover and the click class play the quick sweep at once");
-  ok(/prefers-reduced-motion: reduce\) \{\s*\.cdbx-sec-h,\s*\.cdbx-sec-h:hover,\s*\.cdbx-sec-h\.cdbx-sheen-play \{ animation: none/.test(css),
-     "reduced motion turns hover and click sweeps off too");
-  ok(!/\.cdbx-sec-h\.cdbx-grouphdr \{/.test(css) && !/\.cdbx-navgroup(?:,|\s)[^{]*\.cdbx-sec-h\b[^{]*\{/.test(css.replace(/\/\*[\s\S]*?\*\//g, "")),
-     "the effect is not tied to the Community-only class and leaves the nav headline alone");
-  ok(/\.cdbx-sec-n \{[^}]*-webkit-text-fill-color: var\(--cdbx-hdr[^}]*\}/.test(css) && !/\.cdbx-sec-n \{[^}]*transparent;/.test(css.replace(/color-mix[^;]*;/g, "")),
-     "the count badge restores a solid fill instead of inheriting the transparent one");
+  for (const name of ["pad-lg", "pad-md", "gap-lg", "text-secondary", "font-size-body",
+                      "switch-track", "switch-knob", "fill-accent", "focus-shadow"]) {
+    ok(css.includes("var(--cds-" + name + ","), "uses the native " + name + " token with a fallback");
+  }
+  ok(!/cdbx-(?:rainbow|sheen)/.test(css), "settings headings do not animate");
+  ok(css.includes("@container cdbx-pane"), "layout responds to the settings pane width");
 }
 
 console.log("\n" + (fail ? `${pass} passed, ${fail} FAILED` : `ALL ${pass} CHECKS PASSED`));

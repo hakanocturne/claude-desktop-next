@@ -289,9 +289,7 @@ function labelSpans(control) {
 // The Themes panel: the 91 real palettes are grouped, so a built-in like mario
 // cannot get lost in the middle of the community ones.
 
-// Headline contract shared by every Extra page: the label sits in .cdbx-sec-t on a
-// .cdbx-sec-h (the one selector the accent/sheen style hangs on), and a count
-// badge is a separate .cdbx-sec-n span, never the label itself.
+// Keep headings, counts and any actions separate so search reads just the label.
 function headlineContract(root, what) {
   const heads = Array.from(root.querySelectorAll(".cdbx-sec-h")).filter(function (h) { return h.querySelector(".cdbx-sec-t"); });
   ok(heads.length > 0 && heads.every(function (h) {
@@ -344,6 +342,23 @@ async function featuresPanel(featuresItem) {
   ok(panel.querySelector(".cdbx-h1").textContent === "Community Features",
      "the heading spells the full name out even though the nav row says Community: " +
      panel.querySelector(".cdbx-h1").textContent);
+  const firstRow = panel.querySelector(".cdbx-row");
+  const main = firstRow.querySelector(".cdbx-row-main");
+  const toggle = firstRow.querySelector(".cdbx-switch");
+  const switchBox = toggle.getBoundingClientRect();
+  const textBox = main.getBoundingClientRect();
+  ok(getComputedStyle(panel).paddingLeft === "16px" && getComputedStyle(panel).scrollbarGutter === "stable",
+     "matches the Settings pane inset and reserves its scrollbar");
+  ok(getComputedStyle(firstRow).paddingBlockStart === "12px" && getComputedStyle(firstRow).columnGap === "28px",
+     "uses the native vertical padding and column gap");
+  ok(getComputedStyle(main.querySelector(".cdbx-id")).fontFamily === getComputedStyle(panel).fontFamily &&
+     getComputedStyle(main.querySelector(".cdbx-note")).fontSize === "14px", "settings copy follows the dialog font");
+  ok(switchBox.width === 36 && switchBox.height === 20 && getComputedStyle(toggle, "::after").width === "16px",
+     "switch dimensions match the desktop settings");
+  ok(Math.abs(switchBox.top + switchBox.height / 2 - textBox.top - textBox.height / 2) < 1,
+     "switch stays centered next to a wrapped label");
+  ok(getComputedStyle(firstRow.parentElement.nextElementSibling).borderTopWidth === "1px",
+     "individually filtered settings still have a divider");
   // No standing notice: a restart is offered per row, next to the switch that
   // owes it (renderToggleRow's restartOwed slot), never as a bar above the rows
   // that scrolls out of view.
@@ -1840,9 +1855,10 @@ async function cuWlrRow(cuItem) {
      !!sw.closest('[data-cdbx-section="options"]'), "wlroots switch: a row under Computer Use -> Options");
   if (!row) return;
   ok(sw.getAttribute("aria-checked") === "false" && /^off - /.test(state(row)) && !sw.disabled, "  off by default");
-  ok(row.querySelector(".cdbx-note").textContent === "For Wayland compositors other than sway, Hyprland, niri and Umbriel that offer the wlroots protocols (for example labwc). When the app starts, it asks wlroots-bridge whether it can serve this session and uses it if so. Otherwise Computer Use keeps its fallback (XWayland or ydotool). Not used on GNOME or KDE. Takes effect after a restart.",
+  ok(row.querySelector("details .cdbx-note").textContent === "For Wayland compositors other than sway, Hyprland, niri and Umbriel that offer the wlroots protocols (for example labwc). When the app starts, it asks wlroots-bridge whether it can serve this session and uses it if so. Otherwise Computer Use keeps its fallback (XWayland or ydotool). Not used on GNOME or KDE. Takes effect after a restart.",
      "  says whom it is for and that it needs a restart");
   const lim = row.querySelector("[data-cdbx-wlr-limits]");
+  ok(lim && !lim.closest("details"), "  screenshot and click restrictions stay visible");
   ok(!!lim && /screenshots are not filtered by app/.test(lim.textContent) && /clicks are not checked against the window under them/.test(lim.textContent) &&
      /no Escape stop key/.test(lim.textContent) && /Cloud Cowork and Dispatch are offered the computer tools on this session too/.test(lim.textContent),
      "  the row states what such a session does not get");
@@ -2261,6 +2277,13 @@ async function codeSessionsRow(cuItem, flagsItem) {
     if (!row) return;
     const first = cu.querySelector('[data-cdbx-section="options"] .cdbx-row');
     ok(first === row && row.querySelector(".cdbx-id").textContent === "Computer Use in Code sessions", "  the first Options row, titled: " + row.querySelector(".cdbx-id").textContent);
+    const details = row.querySelector("details");
+    ok(details && !details.open && /Turning off app approval allows access to all apps/.test(row.innerText) &&
+       !row.innerText.includes("two Anthropic rollout flags"), "  permissions stay visible with technical details closed");
+    details.querySelector("summary").click();
+    ok(details.open && row.innerText.includes("two Anthropic rollout flags") && writes() === "",
+       "  expanding the explanation leaves the switches alone");
+    details.querySelector("summary").click();
     const notes = Array.from(row.querySelectorAll(".cdbx-note")).map(function (n) { return n.textContent; }).join(" ");
     ok(/where Anthropic has it switched on for chats only/.test(notes) && /"Computer use is not available here right now\. The user's organization may have turned it off/.test(notes), "  the note says what it does and quotes the refusal");
     ok(/two Anthropic rollout flags: 2461748452 .* and 3676943315 /.test(notes) && /Off follows Anthropic/.test(notes), "  names both flags");
@@ -2394,7 +2417,7 @@ async function cuGlowRow(cuItem) {
     ok(!!row.closest('[data-cdbx-section="options"]') && before(cu.querySelector(AX_SW), sw) && before(sw, drawn) && !!nextRow && nextRow.contains(drawn),
        "  inside Options, directly above the drawn-cursor row");
     ok(row.querySelector(".cdbx-id").textContent === "Show the glow while Claude uses the computer", "  titled: " + row.querySelector(".cdbx-id").textContent);
-    const note = row.querySelector(".cdbx-note").textContent;
+    const note = row.querySelector("details .cdbx-note").textContent;
     ok(/Off: no glow, rim or drawn cursor; Computer Use itself works the same/.test(note) && /Applies from the next Computer Use task/.test(note) &&
        /sway, Hyprland, niri, Umbriel, other compositors served by wlroots-bridge, KDE Plasma and GNOME \(Wayland\) show it when the bundled bridge can draw it/.test(note) &&
        /A KDE bridge without the glow overlay keeps drawing its own glow/.test(note), "  says what off does, when it applies, and the older-KDE-bridge exception");
@@ -2510,7 +2533,7 @@ async function cusPanel(coworkItem, cuItem) {
     ok(links.join(" ; ") === [
       "Admin settings - Cowork=https://claude.ai/admin-settings/cowork|_blank|noopener noreferrer",
       "Admin settings - Capabilities=https://claude.ai/admin-settings/capabilities|_blank|noopener noreferrer",
-      "docs/cowork.md=https://github.com/patrickjaja/claude-desktop-extra/blob/master/docs/cowork.md#how-cowork-chooses-cloud-or-local|_blank|noopener noreferrer"].join(" ; "),
+      "docs/en/cowork.md=https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/cowork.md#how-cowork-chooses-cloud-or-local|_blank|noopener noreferrer"].join(" ; "),
        "three fixed links, each opening a new window: " + links.join(" ; "));
     help.open = true;
     window.__cusCalls.read--;
@@ -2792,7 +2815,7 @@ async function cusPanel(coworkItem, cuItem) {
   const sec = row("tpm").querySelector(".cdbx-cus-sec");
   const enable = btn(row("tpm"), "Enable TPM access");
   ok(!!enable && !!sec && /active local seat/.test(sec.textContent) && /clearing it/.test(sec.textContent) &&
-     /tpm2_changeauth -c lockout/.test(sec.textContent) && /docs\/computer-use\.md/.test(sec.textContent),
+     /tpm2_changeauth -c lockout/.test(sec.textContent) && /docs\/en\/computer-use\.md/.test(sec.textContent),
      "Enable TPM access is offered with the full security text and the docs reference");
   // The exact command, always visible; the rest in a closed "What this does".
   const pk = row("tpm").querySelector('.cdbx-cus-pk[data-verb="enable"]');
@@ -3047,7 +3070,7 @@ async function cusPanel(coworkItem, cuItem) {
   const kdis = btn(row("kvm"), "Disable KVM access");
   ok(!!ken && !ken.disabled && !!kdis && kdis.disabled, "Enable KVM access live, Disable greyed with its reason");
   ok(/only to \/dev\/kvm and \/dev\/vhost-vsock/.test(row("kvm").querySelector(".cdbx-cus-sec").textContent) &&
-     /docs\/cowork\.md/.test(row("kvm").querySelector(".cdbx-cus-sec").textContent), "with the KVM security text");
+     /docs\/en\/cowork\.md/.test(row("kvm").querySelector(".cdbx-cus-sec").textContent), "with the KVM security text");
   const kpk = row("kvm").querySelector('.cdbx-cus-pk[data-verb="enable"][data-access="kvm"]');
   const kwhat = kpk && kpk.querySelector("details.cdbx-cus-what");
   const kwp = kwhat ? pres(kwhat) : [];
@@ -3107,7 +3130,7 @@ async function cusPanel(coworkItem, cuItem) {
     const hl = help ? Array.prototype.map.call(help.querySelectorAll(":scope > div.cdbx-note:not(.cdbx-cus-help-links)"), function (n) { return n.textContent; }) : [];
     const links = help ? Array.prototype.map.call(help.querySelectorAll("a"), function (a) { return a.getAttribute("href"); }) : [];
     ok(hl.length === 2 && /^Local: the VM on this computer/.test(hl[0]) && hl[1] === "Cloud Cowork is not available in 3P mode." &&
-       links.length === 1 && /docs\/cowork\.md#how-cowork-chooses-cloud-or-local$/.test(links[0]) && !/admin-settings/.test(help.textContent + links.join()),
+       links.length === 1 && /docs\/en\/cowork\.md#how-cowork-chooses-cloud-or-local$/.test(links[0]) && !/admin-settings/.test(help.textContent + links.join()),
        "3P help: the local line, cloud not available, no admin links: " + hl.join(" | ") + " / " + links.join());
   }
   window.__cusState = { ok: true, rows: window.__cusRows(), actions: { tpmEnable: PK_EN } };
@@ -3189,6 +3212,9 @@ async function settingsSearchPanel(items) {
      "search: 'jira' matches Jira issue tracker (" + (opts1[0] ? opts1[0].textContent : "none") + ")");
   ok(opts1[0] && opts1[0].hasAttribute("data-highlighted"),
      "search: first solo Extra result is highlighted for Enter");
+  const resultIcon = opts1[0]?.querySelector(".cdbx-sr-icon svg");
+  ok(resultIcon && resultIcon.isEqualNode(items[1].querySelector("svg")),
+     "search: the Jira result uses the Community sidebar icon");
 
   // Press Enter -> opens Community Features, flashes Jira row, clears search input.
   sIn.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
@@ -3451,17 +3477,17 @@ async function modelsPanel(modelsItem) {
     smallFastModel: "", smallFastModelLocked: false,
     searchConflict: "gw-model is marked without the web search tool. Pick a web-search model to search from any session.",
     subagentModel: "", subagentModelLocked: false, announce: true, announceLocked: false,
-    announceText: "Custom models available in this app (claude-desktop-extra), served by the user's own providers: claude-deepseek-flash[1m] (DeepSeek Flash, deepseek; sub-agent type deepseek-flash).",
+    announceText: "Custom models available in this app (claude-desktop-next), served by the user's own providers: claude-deepseek-flash[1m] (DeepSeek Flash, deepseek; sub-agent type deepseek-flash).",
     anthropicModels: [{ id: "claude-opus-5", name: "Opus 5" }, { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5" }],
     presets: [
       { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/anthropic", keyHint: "sk-...",
         modelsUrl: "https://api.deepseek.com/v1/models", effort: ["low", "high", "max"], context: "1m" },
       { id: "opencode", label: "OpenCode Console (Zen)", baseUrl: "https://opencode.ai/inference/anthropic", keyHint: "oc_sk_...",
         modelsUrl: "https://opencode.ai/inference/v1/models", sessionHeader: "x-opencode-session",
-        userAgent: "claude-desktop-extra/1.0", stripBillingHeader: true },
+        userAgent: "claude-desktop-next/1.0", stripBillingHeader: true },
       { id: "opencode-go", label: "OpenCode Go", baseUrl: "https://opencode.ai/inference/go/anthropic", keyHint: "oc_sk_...",
         modelsUrl: "https://opencode.ai/inference/go/v1/models", sessionHeader: "x-opencode-session",
-        userAgent: "claude-desktop-extra/1.0", stripBillingHeader: true }
+        userAgent: "claude-desktop-next/1.0", stripBillingHeader: true }
     ],
     paths: { json: "/home/u/.config/Claude/claude-desktop-extra.json", jsonc: "/home/u/.config/Claude/claude-desktop-extra.jsonc",
       secrets: "/home/u/.config/Claude/custom-models/secrets.json" },
@@ -3492,8 +3518,10 @@ async function modelsPanel(modelsItem) {
     ok(!panel.querySelector(".cdbx-models-off"), "on: no off warning");
     // Providers come first, the app-wide choices after them.
     const order = Array.from(panel.querySelectorAll(".cdbx-sec-t")).map((t) => t.textContent);
-    ok(order.join(",") === "Providers,Web search,Small / fast model,Sub-agents",
+    ok(order.join(",") === "Providers,Model defaults,Session options",
        "the providers come before the app-wide choices: " + order.join(","));
+    ok(panel.querySelector(".cdbx-models-add-provider").closest(".cdbx-sec-h") ===
+       panel.querySelector(".cdbx-models .cdbx-sec-h"), "the add action belongs to the providers heading");
   }
   const reloadBtn = panel.querySelector(".cdbx-models-reload");
   ok(!!reloadBtn && reloadBtn.textContent === "Reload the Code tab" && /picker/.test(reloadBtn.title),
@@ -3705,7 +3733,7 @@ async function modelsPanel(modelsItem) {
     const f = addForm.querySelectorAll("input.cdbx-input");
     ok(f.length === 6 && f[0].value === "opencode-go" && f[1].value === "https://opencode.ai/inference/go/anthropic" &&
        f[3].value === "https://opencode.ai/inference/go/v1/models" &&
-       fieldControl(addForm, "User-Agent") === f[4] && f[4].value === "claude-desktop-extra/1.0" &&
+       fieldControl(addForm, "User-Agent") === f[4] && f[4].value === "claude-desktop-next/1.0" &&
        fieldControl(addForm, "Session header") === f[5] && f[5].value === "x-opencode-session" &&
        fieldControl(addForm, "Drop the billing line").checked === true,
        "opencode-go preset prefills id, URLs, User-Agent, Session header and billing-line switch");
@@ -3871,12 +3899,12 @@ async function modelsPanel(modelsItem) {
     window.__cmConfig = JSON.parse(JSON.stringify(cfg));
     window.__cmConfig.providers[0] = Object.assign({}, cfg.providers[0], {
       id: "ocgo", preset: "opencode-go", baseUrl: "https://opencode.ai/inference/go/anthropic",
-      userAgent: "claude-desktop-extra/1.0", sessionHeader: "x-opencode-session", stripBillingHeader: true
+      userAgent: "claude-desktop-next/1.0", sessionHeader: "x-opencode-session", stripBillingHeader: true
     });
     await saveVia(panel.querySelectorAll(".cdbx-models-card")[0]);
     const editOc = await editedForm();
     ok(!editOc.querySelector("select") && fieldControl(editOc, "Provider id").disabled === true &&
-       fieldControl(editOc, "User-Agent").value === "claude-desktop-extra/1.0" &&
+       fieldControl(editOc, "User-Agent").value === "claude-desktop-next/1.0" &&
        fieldControl(editOc, "Session header").value === "x-opencode-session" &&
        fieldControl(editOc, "Drop the billing line").checked === true,
        "editing an existing opencode-go provider locks id, hides Preset, and pre-fills its defaults");
@@ -4839,13 +4867,10 @@ async function themesPanel(themesItem) {
   headlineContract(document.querySelector(".cdbx-sections"), "Themes gallery");
   {
     const h = document.querySelector(".cdbx-sections .cdbx-sec-h");
-    const before = document.querySelector(".cdbx-panel").innerHTML.replace(/ cdbx-sheen-play/g, "");
+    const before = document.querySelector(".cdbx-panel").innerHTML;
     h.querySelector(".cdbx-sec-t").dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
-    ok(h.classList.contains("cdbx-sheen-play"), "a click on a headline label adds cdbx-sheen-play");
-    ok(document.querySelector(".cdbx-panel").innerHTML.replace(/ cdbx-sheen-play/g, "") === before &&
-       document.querySelectorAll(".cdbx-sheen-play").length === 1, "and changes nothing else");
-    h.dispatchEvent(new window.Event("animationend"));
-    ok(!h.classList.contains("cdbx-sheen-play"), "animationend removes it again");
+    ok(document.querySelector(".cdbx-panel").innerHTML === before && getComputedStyle(h).animationName === "none",
+       "section headings are static when clicked");
   }
   const secs = sections();
   ok(labels() === "Your themes:1 | Linux:1 | Gaming:3 | Common:5 | More:1",
@@ -5030,8 +5055,10 @@ function assertClonedRow(item, label, sibling) {
       ok(svg.children.length >= 2, "the glyph has our own shapes (" + svg.children.length + ")");
       ok(Array.from(svg.children).every(function (s) { return s.namespaceURI === SVGNS; }),
          "our shapes are in the SVG namespace");
-      ok(!!svg.querySelector('[fill="currentColor"], [stroke="currentColor"]'),
-         "our shapes paint themselves with currentColor");
+      ok(Array.from(svg.children).every(function (shape) {
+        return shape.getAttribute("fill") === "none" && shape.getAttribute("stroke") === "currentColor" &&
+          shape.getAttribute("stroke-width") === "1.5";
+      }), "all strokes match the regular 1.25px navigation icons at 20px");
       const rect = svg.getBoundingClientRect();
       ok(Math.abs(rect.width - 20) <= 1 && Math.abs(rect.height - 20) <= 1,
          "the glyph renders at the icon font's 20px (" + rect.width + "x" + rect.height + ")");
@@ -5102,6 +5129,58 @@ async function extraLanguage(items, gateway) {
   ok(heading() === "扩展" && nav() === simplified, "Simplified Chinese group and all eight rows: " + nav());
   ok(controlOf(items[1]).title === "社区功能" && controlOf(items[4]).title === "自定义模型", "localized nav tooltips");
 
+  // The Code switch only appears when both rollout flags are in the catalog.
+  window.__flagCatalog.push({ id: "2461748452" }, { id: "3676943315" });
+  items[3].click();
+  await sleep(100);
+  const cu = document.querySelector(".cdbx-panel");
+  ok(cu.textContent.includes("Claude 的 Code 会话通过此桥接程序查看并操控屏幕。"), "translated bridge description");
+  ok(cu.querySelector('[data-cdbx-cu-code] summary')?.textContent === "技术细节", "translated disclosure label");
+  const rollout = cu.querySelector('[data-cdbx-cu-code] .cdbx-state')?.textContent || "";
+  ok(rollout.includes("2461748452 你的账号已关闭") && rollout.includes("3676943315 你的账号已关闭"),
+     "translated Code rollout status includes both flag IDs: " + rollout);
+  const setup = Array.from(cu.querySelectorAll(".cdbx-btn")).find(button => button.textContent === "设置");
+  ok(!!setup, "background display setup in Simplified Chinese");
+  if (setup) {
+    setup.click();
+    await sleep(70);
+    ok(cu.querySelector(".cdbx-sub").textContent.includes("显示器 1"), "asynchronous intro stays translated");
+    const candidate = cu.querySelector('[data-display=":99"]');
+    ok(candidate && candidate.textContent.includes("1 个输出") && candidate.textContent.includes("Xfwm4"),
+       "translated display facts preserve window manager names");
+    candidate.querySelector(".cdbx-cubg-select").click();
+    await sleep(65);
+    const toast = document.querySelector(".cdbx-toast");
+    ok(toast.textContent.includes("已选中并开启 :99") && /^rgb\(/.test(getComputedStyle(toast).backgroundColor),
+       "translated display selection has an opaque toast");
+    cu.querySelector(".cdbx-cubg-test").click();
+    await sleep(40);
+    const output = cu.querySelector(".cdbx-cubg-testout");
+    ok(output.textContent.includes("测试通过") && output.textContent.includes("移动指针") &&
+       output.textContent.includes("<img src=z") && !window.__xss, "localized steps preserve the bridge's literal detail");
+    if (!gateway) {
+      document.documentElement.lang = "zh-Hant";
+      await sleep(40);
+      ok(output.textContent.includes("測試通過") && output.textContent.includes("移動指標") &&
+         toast.textContent.includes("已選取並開啟 :99") && window.__cubgCalls.test === 1,
+         "changing the account language updates existing test results without a second probe");
+      document.documentElement.lang = "zh-Hans";
+      await sleep(40);
+    }
+    window.__cubgState = Object.assign({}, window.__cubgBase, { enabled: true, config: { kind: "x11", display: ":97" } });
+    cu.querySelector(".cdbx-cubg-refresh").click();
+    await sleep(65);
+    const stopped = cu.querySelector(".cdbx-cubg-status").textContent;
+    ok(stopped.includes("未运行") && stopped.includes("连接被拒绝") && stopped.includes("电脑操控将暂停"),
+       "the disconnect and refusal are translated: " + stopped);
+    window.__cubgState = Object.assign({}, window.__cubgBase);
+  }
+  items[2].click();
+  await sleep(100);
+  const guide = document.querySelector(".cdbx-cus-help-links a:last-of-type");
+  ok(guide && guide.href.includes("/hakanocturne/claude-desktop-next/blob/master/docs/zh-CN/cowork.md"),
+     "the localized Cowork link points to Next");
+
   window.__themes.push(theme("deployment", "custom", ""));
   items[0].click();
   await sleep(60);
@@ -5155,6 +5234,27 @@ async function extraLanguage(items, gateway) {
     await changeLanguage("zh-TW");
   }
 
+  // A split Settings view can be narrow on a wide desktop. Resize the pane
+  // alone to check that complex controls wrap inside it.
+  if (gateway) {
+    const panel = document.querySelector(".cdbx-panel");
+    panel.style.width = "300px";
+    for (const item of items) {
+      item.click();
+      await sleep(80);
+      const title = panel.querySelector(".cdbx-h1").textContent;
+      ok(panel.clientWidth <= 300 && panel.scrollWidth <= panel.clientWidth + 1,
+         title + " fits a 300px pane: " + panel.scrollWidth + "/" + panel.clientWidth);
+      const keys = panel.querySelector(".cdbx-sc-controls");
+      if (keys) {
+        const label = keys.closest(".cdbx-row").querySelector(".cdbx-row-main");
+        ok(keys.getBoundingClientRect().top >= label.getBoundingClientRect().bottom,
+           "narrow pane places shortcut controls below the action description");
+      }
+    }
+    panel.style.width = "";
+  }
+
   document.getElementById("row-account").click();
   const dialog = document.querySelector('[role="dialog"]');
   dialog.replaceWith(dialog.cloneNode(true));
@@ -5188,7 +5288,7 @@ async function run() {
         { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/anthropic", keyHint: "sk-..." },
         { id: "opencode-go", label: "OpenCode Go", baseUrl: "https://opencode.ai/inference/go/anthropic",
           modelsUrl: "https://opencode.ai/inference/go/v1/models", sessionHeader: "x-opencode-session",
-          userAgent: "claude-desktop-extra/1.0", stripBillingHeader: true }
+          userAgent: "claude-desktop-next/1.0", stripBillingHeader: true }
       ],
       paths: { json: "C:\\Users\\u\\AppData\\Roaming\\Claude\\claude-desktop-extra.json" },
       providers: [{ id: "ocgo", baseUrl: "https://opencode.ai/inference/go/anthropic", locked: false, keyOk: true,
@@ -5215,7 +5315,7 @@ async function run() {
           selWin.dispatchEvent(new Event("change", { bubbles: true }));
         }
         const fWinInputs = fWin ? fWin.querySelectorAll("input.cdbx-input") : [];
-        ok(fWinInputs.length === 6 && fWinInputs[4].value === "claude-desktop-extra/1.0" && fWinInputs[5].value === "x-opencode-session",
+        ok(fWinInputs.length === 6 && fWinInputs[4].value === "claude-desktop-next/1.0" && fWinInputs[5].value === "x-opencode-session",
            "Windows: opencode-go preset prefills User-Agent and Session header in Add a provider");
       }
       // Windows search: Linux-only items stay absent; Models still matches.

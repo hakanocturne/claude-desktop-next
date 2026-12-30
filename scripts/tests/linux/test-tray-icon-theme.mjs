@@ -688,7 +688,8 @@ section("[E] Extra settings: trayIconAlwaysWhite read / write / lock");
   check("page: renderCuAxRow exists", !!axRow, true);
   if (axRow) {
     check("page: cu-ax row reads/writes the bridge methods", /read: "cuAxRead",\s*write: "cuAxSet"/.test(axRow[0]), true);
-    check("page: cu-ax row title and Experimental badge", /title: "Computer Use: read app controls \(accessibility\)",\s*(\/\/[^\n]*\n\s*)?sharedSection: true,\s*badge: "Experimental"/.test(axRow[0]), true);
+    check("page: cu-ax row title and summary", /title: "Computer Use: read app controls \(accessibility\)",\s*summary: "[^"\n]+"/.test(axRow[0]), true);
+    check("page: cu-ax row carries the Experimental badge", /sharedSection: true,\s*badge: "Experimental"/.test(axRow[0]), true);
     check("page: cu-ax row hidden on Linux-only refusal", /hideIf:[^\n]*Linux only/.test(axRow[0]), true);
     check("page: cu-ax row joins the Options section (no second header)", /sharedSection: true/.test(axRow[0]) && /if \(!spec\.sharedSection\) panel\.appendChild\(head\)/.test(page), true);
     check("page: no em-dash in the cu-ax row", axRow[0].includes("\u2014"), false);

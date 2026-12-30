@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Check every Computer Use bridge in a directory against the bridge CLI
-# contract (docs/computer-use-bridge-contract.md).
+# contract (docs/en/computer-use-bridge-contract.md).
 #
 #   scripts/check-bridge-contract.sh <dir>
 #   scripts/check-bridge-contract.sh --x11-caps <x11-bridge binary>

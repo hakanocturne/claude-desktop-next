@@ -1,5 +1,7 @@
 # Quick write settings mark - upstream anchor inventory
 
+**Desktop 20.10192.1** (2026-12-30). In `index.chunk-btx3f8jm.js` the controller emits through `t.BRn(this.listeners[e]??[],[n],...)`. The main chunk exports the listener loop as `BRn=_s`. The adapter harness loads that function to exercise microphone delivery. On niri 26.12 the helper reports `niri-include` until the optional configuration file is included, then `keys: "modifier"` and `hud: "managed"`.
+
 **Measured live against Claude Desktop 19.39161.7** (2026-12-22, X11, 1P Free account, en-US), cross-read with
 the ion-dist SPA of the same release (component `gP` in `assets/v1/c71860c77-*.js`, feature `sableOtter`). The live
 page is newer than ion-dist: only the live page gives the key rows a DOM id.

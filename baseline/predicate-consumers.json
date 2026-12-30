@@ -333,12 +333,10 @@
     },
     {
       "predicate": "isOzoneWayland",
-      "anchorRegex": "^getArtifactThumbnail:[\\w$]+=>[\\w$]+\\([\\w$]+\\)$",
-      "scope": "statement",
-      "via": "derived",
+      "anchorRegex": "^\\{if\\([\\w$]+\\(\\)\\)return null;try\\{await using [\\w$]+=await [\\w$]+\\(\\);return [\\w$]+\\?\\(await [\\w$]+\\.readFile\\(\\x60\\$\\{[\\w$]+\\}/\\$\\{[\\w$]+\\}\\x60,\\{maxBytes:[\\w$]+\\}\\)\\)\\.toString\\(\"base64\"\\):null\\}catch\\{return null\\}\\}",
       "consumers": 1,
       "verdict": "upstream-ok",
-      "reason": "Read side of the same Design/Slides cover rule (v6.28899.2): the thumbnail reader returns null for a typed artifact under native Wayland instead of reading the stored cover, so the card list matches the refused capture. Same user-visible effect: no cover pictures on native Wayland."
+      "reason": "In v20.10192.1 the typed-artifact thumbnail reader checks Ozone before opening thumbnail.png through the account directory. Returning null on native Wayland matches the capture restriction. getArtifactThumbnail calls this reader for typed artifacts."
     },
     {
       "predicate": "isOzoneWayland",
@@ -682,7 +680,7 @@
     },
     {
       "predicate": "isWaylandSession",
-      "shape": "\\(globalThis\\.__cdbQuickWrite\\.provides\\(\\)\\?await globalThis\\.__cdbQuickWrite\\.available\\(\\):\\(!@@\\(\\)\\|\\|await [\\w$]+\\(\\)\\)&&await\\([\\w$]+\\(\\)\\?\\.sableOtterAvailable\\?\\.\\(\\)\\)\\)",
+      "shape": "\\(globalThis\\.__cdbQuickWrite\\.provides\\(\\)\\?await globalThis\\.__cdbQuickWrite\\.available\\(\\):\\(!@@\\(\\)\\|\\|await [\\w$]+\\(\\)\\)&&await [\\w$]+\\(\\)\\?\\.sableOtterAvailable\\?\\.\\(\\)\\)",
       "consumers": 1,
       "reason": "Issue #394 (fix_quick_write_wayland B): the Settings status asks our helper where it serves the session; on X11 and on every other Wayland desktop upstream's own check runs unchanged."
     },

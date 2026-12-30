@@ -1,7 +1,7 @@
 # @patch-target: app.asar.contents/.vite/build/index.js
 # @patch-type: nim
 #
-# About dialog identity for Claude Desktop Extra (issue #366).
+# About dialog identity for Claude Desktop Next (issue #366).
 #
 # Linux-only (always-on core infrastructure, skipped on win32/darwin):
 #   A. Injects js/about_extra_main.js at the top of the main bundle, which:
@@ -11,7 +11,7 @@
 #      - hooks web-contents-created -> dom-ready for about_window/about.html,
 #        installs strict URL-allowlist navigation guards, inserts
 #        js/about_extra_page.css, runs js/about_extra_page.js to mount the
-#        rainbow "Claude Desktop Extra" card below "Get support", and grows the
+#        rainbow "Claude Desktop Next" card below "Get support", and grows the
 #        About window content height to fit.
 
 import std/[os, strutils, json]
@@ -47,7 +47,7 @@ proc apply*(input: string): string =
 
   # ── Sub-patch A: main-process IIFE ─────────────────────────────────────
   let present = markersPresent(result)
-  if present == MARKERS.len:
+  if present == MARKERS.len and result.contains(ABOUT_JS):
     echo "  [OK] About Extra main-process IIFE already injected (" & $present & "/" &
       $MARKERS.len & " markers present)"
     patchesApplied.inc

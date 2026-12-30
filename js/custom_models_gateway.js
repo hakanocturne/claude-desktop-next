@@ -368,7 +368,7 @@
     return out;
   }
 
-  // App effort (low..max) -> provider effort (docs/custom-models.md). An explicit provider list maps to the nearest
+  // App effort (low..max) -> provider effort (docs/en/custom-models.md). An explicit provider list maps to the nearest
   // listed level above; without one, DeepSeek's convention; effortMap overlays.
   var EFFORT_ORDER = ["low", "medium", "high", "xhigh", "max"];
   var EFFORT_DEFAULT = { low: "low", medium: "high", high: "high", xhigh: "max", max: "max" };
@@ -1149,11 +1149,11 @@
   var LOGIN_FAILURE_PROSE = /401|unauthorized|authentication|revoked|unable to verify organization/i;
   var COUNT_BLOCK_MS = 60000;
   function keyRefusedText(pid) {
-    return "claude-desktop-extra custom models: the key stored for provider \"" + pid + "\" was rejected by that provider " +
+    return "claude-desktop-next custom models: the key stored for provider \"" + pid + "\" was rejected by that provider " +
       "(an access-denied answer) - replace it in Settings > Extra > Models. The provider's answer is in logs/custom-models.log.";
   }
   function keylessRefusedText(pid) {
-    return "claude-desktop-extra custom models: provider \"" + pid + "\" refused the request (an access-denied answer) - it is " +
+    return "claude-desktop-next custom models: provider \"" + pid + "\" refused the request (an access-denied answer) - it is " +
       "set to need no key; check in Settings > Extra > Models whether it needs one. The provider's answer is in logs/custom-models.log.";
   }
   function readsAsLoginFailure(text) {
@@ -1801,7 +1801,7 @@
       log("gateway error: " + (e && e.message ? e.message : String(e)));
       if (ctx.res.headersSent) { ctx.kill(); return; }
       try {
-        sendError(ctx.res, 500, "api_error", "claude-desktop-extra custom models gateway: internal error (" +
+        sendError(ctx.res, 500, "api_error", "claude-desktop-next custom models gateway: internal error (" +
           (e && e.message ? String(e.message).slice(0, 200) : "unknown") + ")", { "x-should-retry": "false" });
       } catch (e2) { ctx.kill(); }
     }
@@ -1864,7 +1864,7 @@
           log("forward error: " + (e && e.code ? e.code : "") + " " + (e && e.message ? e.message : String(e)));
           // The CLI retries both connection errors and 5xx itself; a 502 that
           // names the cause reads better in the session than a bare reset.
-          sendError(res, 502, "api_error", "claude-desktop-extra custom models gateway: " + (net ? "cannot reach " : "error forwarding to ") +
+          sendError(res, 502, "api_error", "claude-desktop-next custom models gateway: " + (net ? "cannot reach " : "error forwarding to ") +
             upstreamOrigin + " (" + (e && e.code ? e.code : (e && e.message) || "error") + ")", { "x-should-retry": net ? "true" : "false" });
         });
         if (body) up.end(body);
@@ -1889,12 +1889,12 @@
         st.refused++;
         log("thread request (" + String(body.thread.type) + ") for " + p.id + "/" + m.id + " -> refused, the CLI resends it whole");
         return sendJson(res, 400, { type: "error", error: { type: "invalid_request_error",
-          message: "claude-desktop-extra custom models: " + p.id + " does not keep threads",
+          message: "claude-desktop-next custom models: " + p.id + " does not keep threads",
           details: { error_code: "thread_unsupported_request" } } });
       }
       if (isMessages && m.webSearch === false && isWebSearchSubRequest(body)) {
         return refuse(ctx, 400, "invalid_request_error",
-          "claude-desktop-extra custom models: web search went to " + m.id + ", which is marked without the web " +
+          "claude-desktop-next custom models: web search went to " + m.id + ", which is marked without the web " +
           "search tool - pick a Web search model in Settings > Extra > Models",
           "refused: web search sub-request for " + m.id + ", which has no web search tool");
       }
@@ -1906,7 +1906,7 @@
         if (blk) countBlocked.delete(p.id);
       }
       if (!providerBase(p)) {
-        return refuse(ctx, 400, "invalid_request_error", "claude-desktop-extra custom models: provider \"" + p.id + "\" has no baseUrl",
+        return refuse(ctx, 400, "invalid_request_error", "claude-desktop-next custom models: provider \"" + p.id + "\" has no baseUrl",
           "refused: provider " + p.id + " has no baseUrl (model " + m.id + ")");
       }
       // Keyless only on an explicit boolean true (a string "true" is not).
@@ -1914,14 +1914,14 @@
       if (!keyless && !providerKeyOk(p)) {
         // 400, not 401: on 401 the CLI refreshes its OAuth token and retries forever.
         return refuse(ctx, 400, "invalid_request_error",
-          "claude-desktop-extra custom models: no API key configured for provider \"" + p.id +
+          "claude-desktop-next custom models: no API key configured for provider \"" + p.id +
           "\" (customModels.providers[].apiKey in claude-desktop-extra.jsonc)",
           "refused: no API key for provider " + p.id + " (model " + m.id + ")");
       }
       var base;
       try { base = new URL(providerBase(p)); } catch (e) { base = null; }
       if (!base || (base.protocol !== "https:" && base.protocol !== "http:")) {
-        return refuse(ctx, 400, "invalid_request_error", "claude-desktop-extra custom models: provider \"" + p.id + "\" has an invalid baseUrl",
+        return refuse(ctx, 400, "invalid_request_error", "claude-desktop-next custom models: provider \"" + p.id + "\" has an invalid baseUrl",
           "refused: provider " + p.id + " has an invalid baseUrl (model " + m.id + ")");
       }
       // Anthropic's own API keeps the CLI's path and query (?beta=true).
@@ -1955,7 +1955,7 @@
             if (next.origin !== u.origin) {
               up.resume();
               log("refused: " + p.id + " redirected to " + next.origin + " - the key is only sent to " + u.origin);
-              return resolve({ refusal: "claude-desktop-extra custom models: provider \"" + p.id + "\" redirected to another host (" + next.origin +
+              return resolve({ refusal: "claude-desktop-next custom models: provider \"" + p.id + "\" redirected to another host (" + next.origin +
                 ") - the key is not sent there; check its base URL in Settings > Extra > Models" });
             }
             if (hops >= 3) return resolve({ up: up });
@@ -2032,7 +2032,7 @@
       }
       function tooLarge() {
         log("<- " + p.id + "/" + m.id + " error body over " + ERROR_BODY_MAX + " bytes - not read");
-        return sendError(res, 502, "api_error", "claude-desktop-extra custom models: provider \"" + p.id +
+        return sendError(res, 502, "api_error", "claude-desktop-next custom models: provider \"" + p.id +
           "\" answered with an error body over " + ERROR_BODY_MAX + " bytes", { "x-should-retry": "false" });
       }
       // What can be changed after a refusal, in this order. Each: a name, when it
@@ -2201,7 +2201,7 @@
             // user's login failing.
             var part = !native && status === 403 ? refusedParameter(errorMessage(t2)) : null;
             if (part !== null) {
-              return sendError(res, 400, "invalid_request_error", "claude-desktop-extra custom models: provider \"" + p.id + "\" refused the request: " +
+              return sendError(res, 400, "invalid_request_error", "claude-desktop-next custom models: provider \"" + p.id + "\" refused the request: " +
                 (!part || LOGIN_FAILURE_PROSE.test(part) || readsAsLoginFailure(part) ? "a parameter is not allowed (see logs/custom-models.log)" : "parameter '" + part + "' is not allowed"), { "x-should-retry": "false" });
             }
             return sendError(res, 400, "invalid_request_error", keyless ? keylessRefusedText(p.id) : keyRefusedText(p.id), { "x-should-retry": "false" });
@@ -2209,7 +2209,7 @@
           // Any other provider error whose text would read as a login failure
           // is said in our words too.
           if (readsAsLoginFailure(t2)) {
-            return sendError(res, 400, "invalid_request_error", "claude-desktop-extra custom models: provider \"" + p.id +
+            return sendError(res, 400, "invalid_request_error", "claude-desktop-next custom models: provider \"" + p.id +
               "\" answered with an error (HTTP " + status + ") whose text is in logs/custom-models.log - check the provider in Settings > Extra > Models",
               { "x-should-retry": "false" });
           }
@@ -2252,14 +2252,14 @@
         if (res.headersSent) { ctx.kill(); return; }
         if (isNetworkError(e)) {
           log("<- " + p.id + "/" + m.id + " cannot reach the provider: " + e.code + " " + e.message);
-          return sendError(res, 502, "api_error", "claude-desktop-extra custom models: cannot reach provider \"" + p.id + "\" (" +
+          return sendError(res, 502, "api_error", "claude-desktop-next custom models: cannot reach provider \"" + p.id + "\" (" +
             e.code + ")", { "x-should-retry": "true" });
         }
         // A configuration error (a key or header with a line break, ...): a
         // retry cannot fix it. The message names the header, never its value.
         st.refused++;
         log("<- " + p.id + "/" + m.id + " request not sent: " + (e && e.code ? e.code + " " : "") + (e && e.message ? e.message : String(e)));
-        sendError(res, 400, "invalid_request_error", "claude-desktop-extra custom models: the request to provider \"" + p.id +
+        sendError(res, 400, "invalid_request_error", "claude-desktop-next custom models: the request to provider \"" + p.id +
           "\" could not be sent (" + (e && e.code ? e.code : "error") + ": " + String(e && e.message || "").slice(0, 200) +
           ") - check its settings in Settings > Extra > Models", { "x-should-retry": "false" });
       });
@@ -2351,7 +2351,7 @@
         // cannot see: refused. An empty body (a GET) and other paths are
         // forwarded.
         if (info.msgLike && info.text.length > 0) {
-          return refuse(ctx, 400, "invalid_request_error", "claude-desktop-extra custom models: a request on the Messages API could not be read",
+          return refuse(ctx, 400, "invalid_request_error", "claude-desktop-next custom models: a request on the Messages API could not be read",
             "refused: an unreadable body on " + pathClass(info) + (mentionsKnown(info.text, rs) ? " names a custom model" : ""));
         }
         return forward(ctx, info.pq, info.raw, false);
@@ -2359,7 +2359,7 @@
       if (!body || typeof body !== "object" || Array.isArray(body)) return forward(ctx, info.pq, info.raw, false);
       var mo = modelsOf(info.text, body);
       if (!mo.ok || mo.dup) {
-        return refuse(ctx, 400, "invalid_request_error", "claude-desktop-extra custom models: the request names its model " +
+        return refuse(ctx, 400, "invalid_request_error", "claude-desktop-next custom models: the request names its model " +
           (mo.ok ? "more than once" : "in a way the gateway cannot read") + " - not forwarded",
           "refused: a body on " + pathClass(info) + (mo.ok ? " names model twice" : " could not be scanned"));
       }
@@ -2367,7 +2367,7 @@
       if (!routePath) {
         var bad = mo.ids.filter(function (id) { return customId(normModel(id), rs, strict); });
         if (bad.length) {
-          return refuse(ctx, 400, "invalid_request_error", "claude-desktop-extra custom models: " + normModel(bad[0]) +
+          return refuse(ctx, 400, "invalid_request_error", "claude-desktop-next custom models: " + normModel(bad[0]) +
             " is a custom model; only POST /v1/messages and count_tokens are routed",
             "refused: custom model " + normModel(bad[0]) + " on " + pathClass(info));
         }
@@ -2391,17 +2391,17 @@
         if (customId(requested, rs, strict)) {
           if (info.isCount) return sendJson(ctx.res, 200, { input_tokens: Math.ceil(info.text.length / 4) });
           if (cfgOk && !known.has(requested)) {
-            return refuse(ctx, 400, "invalid_request_error", "claude-desktop-extra custom models: " + requested +
+            return refuse(ctx, 400, "invalid_request_error", "claude-desktop-next custom models: " + requested +
               " is neither a configured custom model nor a Claude model (the app lost its list of removed models) - pick another model",
               "refused: " + requested + " while the alias history is lost");
           }
           if (!cfgOk && !known.has(requested)) {
-            return refuse(ctx, 400, "invalid_request_error", "claude-desktop-extra custom models: " + requested +
+            return refuse(ctx, 400, "invalid_request_error", "claude-desktop-next custom models: " + requested +
               " is not a Claude model and custom model routing is unavailable right now (its settings could not be read) - pick another model",
               "refused: " + requested + " while the routes cannot be read");
           }
           return refuse(ctx, 400, "invalid_request_error",
-            "claude-desktop-extra custom models: " + requested + " is no longer configured (removed, or custom models " +
+            "claude-desktop-next custom models: " + requested + " is no longer configured (removed, or custom models " +
             "turned off in Settings > Extra) - pick another model",
             "refused: " + requested + " is no longer configured; routes: " + describeRoutes(rs));
         }
@@ -2409,7 +2409,7 @@
         return toAnthropic(ctx, info, body);
       }
       if (ctx.req.method !== "POST") {
-        return refuse(ctx, 400, "invalid_request_error", "claude-desktop-extra custom models: " + requested + " is a custom model; only POST is routed",
+        return refuse(ctx, 400, "invalid_request_error", "claude-desktop-next custom models: " + requested + " is a custom model; only POST is routed",
           "refused: custom model " + requested + " with method " + ctx.req.method);
       }
       return routeCustom(ctx, { cfg: cfg, body: body, route: r, isCount: info.isCount, isMessages: info.isMessages, viaWebSearch: viaWebSearch,
@@ -2461,7 +2461,7 @@
           pq = pq.slice(1 + secret.length);
           if (pq.charAt(0) !== "/") pq = "/" + pq;
         }
-        if (pq.charAt(0) !== "/") return sendError(res, 400, "invalid_request_error", "claude-desktop-extra custom models gateway: origin-form request target expected");
+        if (pq.charAt(0) !== "/") return sendError(res, 400, "invalid_request_error", "claude-desktop-next custom models gateway: origin-form request target expected");
         var qi = pq.indexOf("?");
         var pathname = qi === -1 ? pq : pq.slice(0, qi), search = qi === -1 ? "" : pq.slice(qi);
         var info = { pq: pq, pathname: pathname, search: search,
@@ -2475,7 +2475,7 @@
           if (err) { ctx.kill(); return; }
           try {
             if (raw === null) {
-              return refuse(ctx, 413, "request_too_large", "claude-desktop-extra custom models gateway: request body over " + BODY_MAX + " bytes",
+              return refuse(ctx, 413, "request_too_large", "claude-desktop-next custom models gateway: request body over " + BODY_MAX + " bytes",
                 "refused: a request body over " + BODY_MAX + " bytes on " + pathClass(info));
             }
             info.raw = raw;
@@ -2483,14 +2483,14 @@
               if (ctx.ended) return;
               try {
                 if (decErr && decErr.code === "ETOOLARGE") {
-                  return refuse(ctx, 413, "request_too_large", "claude-desktop-extra custom models gateway: decoded request body over " + BODY_MAX + " bytes",
+                  return refuse(ctx, 413, "request_too_large", "claude-desktop-next custom models gateway: decoded request body over " + BODY_MAX + " bytes",
                     "refused: a request body decoding to over " + BODY_MAX + " bytes on " + pathClass(info));
                 }
                 if (decErr) {
                   // Unreadable: on a Messages API path it is refused (it may
                   // name a custom model); elsewhere it is not ours to judge.
                   if (!info.msgLike) return forward(ctx, pq, raw, false);
-                  return refuse(ctx, 415, "invalid_request_error", "claude-desktop-extra custom models gateway: unsupported content-encoding on the Messages API",
+                  return refuse(ctx, 415, "invalid_request_error", "claude-desktop-next custom models gateway: unsupported content-encoding on the Messages API",
                     "refused: an unreadable content-encoding on " + pathClass(info));
                 }
                 info.text = plain.toString("utf8");

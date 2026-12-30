@@ -1,0 +1,18 @@
+{
+  "supplements": {
+    "76T7PB8DKm": "Filer, som Claude bruger fra denne mappe, forlader din enhed.",
+    "Al4nN9Y3A6": "Hvad indeholder din orientering?",
+    "C88I+vTsi+": "0 9 * * *",
+    "Km8fR3F5IJ": "Claude fortsætter kun, hvis denne session er åben her, og denne enhed ikke er i dvale.",
+    "L83wVdCFLR": "Denne fil forlader din enhed.",
+    "MRIIQ/MNG3": "Baseret på din hukommelse",
+    "NhykhESNvX": "Seneste aktiveringer",
+    "RmAUiPJlEo": "Føj til din orientering",
+    "W4BzwdOm9F": "Udvidelser, som organisationens medlemmer har installeret, holder op med at virke, og udvidelseskataloget bliver skjult. Når medlemmerne har opdateret appen, kan et hook i en Code-session ikke længere kontrollere handlinger via et plugins udvidelse. Som standard udføres handlingerne så alligevel.",
+    "XLUhHgFBaU": "Lad medlemmer af organisationen tilføje MCP-servere, der kører på deres computer, i appens udviklerindstillinger eller via plugins, de installerer. Når indstillingen er slået fra, starter disse servere ikke, og appen opretter ikke direkte forbindelse til Claude in Chrome på den computer. I Code-sessioner kan servere fra Claude Codes egne indstillinger stadig starte. Det samme gælder servere fra plugins, som din organisation kræver eller installerer for medlemmer på siden Plugins, medmindre udvidelser også er blokeret eller skal være signeret. Indtil medlemmerne opdaterer appen, kan servere fra alle plugins stadig starte i Code-sessioner. Når indstillingen er slået fra, kan et hook ikke kontrollere handlinger via et plugins lokale server. Som standard udføres handlingerne så alligevel. En ekstern server eller et plugin, som din organisation kræver eller installerer for medlemmer, sørger normalt for, at sådanne kontroller fortsat virker.",
+    "hLjLRa6oMJ": "Claude bruger dette til at afgøre, hvad der er vigtigt i din orientering.",
+    "oN9pz8nYKU": "Filer, som Claude bruger fra {count, plural, one {denne mappe} other {disse mapper}}, forlader din enhed.",
+    "uTc9kIThYo": "Orienteringen kunne ikke oprettes. Prøv igen.",
+    "vhUlwxSdDs": "Udvidelser, der allerede er installeret, holder op med at virke, også selvom de står på listen. Det skjuler også udvidelseskataloget i Claude Desktop. Når medlemmerne har opdateret appen, starter udvidelser fra plugins heller ikke i Code-sessioner. Det gælder også din organisations egne udvidelser. Når en udvidelse er blokeret, kan et hook, der kontrollerer handlinger via den, ikke kontrollere dem, og som standard bliver handlingerne udført."
+  }
+}

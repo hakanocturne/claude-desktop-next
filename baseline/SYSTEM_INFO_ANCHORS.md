@@ -1,6 +1,6 @@
 # System info in the side panel: anchors
 
-Feature: [docs/system-info.md](../docs/system-info.md). Patch: [`add_feature_system_info.nim`](../patches/community/add_feature_system_info.nim). Page script: [`js/system_info_page.js`](../js/system_info_page.js).
+Feature: [docs/en/system-info.md](../docs/en/system-info.md). Patch: [`add_feature_system_info.nim`](../patches/community/add_feature_system_info.nim). Page script: [`js/system_info_page.js`](../js/system_info_page.js).
 
 The patch's only build-time anchor is the bundle's `"use strict";` prologue (falls back to the head). Everything below is remote claude.ai code, re-checked at run time and logged once per page as `[cdb-system-info] <key>`.
 

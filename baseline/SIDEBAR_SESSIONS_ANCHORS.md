@@ -1,6 +1,6 @@
 # Sessions in the sidebar: anchors
 
-Feature: [docs/sidebar-sessions.md](../docs/sidebar-sessions.md). Patch: [`add_feature_sidebar_sessions.nim`](../patches/community/add_feature_sidebar_sessions.nim). Page script: [`js/sidebar_sessions_page.js`](../js/sidebar_sessions_page.js) (`ANCHORS`).
+Feature: [docs/en/sidebar-sessions.md](../docs/en/sidebar-sessions.md). Patch: [`add_feature_sidebar_sessions.nim`](../patches/community/add_feature_sidebar_sessions.nim). Page script: [`js/sidebar_sessions_page.js`](../js/sidebar_sessions_page.js) (`ANCHORS`).
 
 The patch's only build-time anchor is the bundle's `"use strict";` prologue (falls back to the head). Everything below is remote claude.ai code, re-checked at run time and logged as `[cdb-sidebar-sessions] <key>`.
 
@@ -60,4 +60,4 @@ English labels only; a localized UI finds Search and More by their attributes, a
 
 ## Warning keys
 
-`anchor:search`, `anchor:row-text`, `anchor:rows`, `anchor:router`, `nav:router`, `nav:history`, `row:error` (see the table in [docs/sidebar-sessions.md](../docs/sidebar-sessions.md#how-it-works)).
+`anchor:search`, `anchor:row-text`, `anchor:rows`, `anchor:router`, `nav:router`, `nav:history`, `row:error` (see the table in [docs/en/sidebar-sessions.md](../docs/en/sidebar-sessions.md#how-it-works)).

@@ -181,6 +181,21 @@ section("[2] the key catalog");
   const keys = r.keys.map((k) => k.key);
   ok(keys.length >= 90, "the catalog covers the managed-settings schema", keys.length + " keys");
   ok(new Set(keys).size === keys.length, "no key is listed twice");
+  const bundle = process.env.CDB_BUNDLE_DIR || join(ROOT, "tmp", "app.asar.contents");
+  const schema = join(bundle, ".vite", "build", "managedConfigSchemas.js");
+  if (existsSync(schema)) {
+    const fields = readFileSync(schema, "utf8").matchAll(/flatKey:["`]([A-Za-z0-9_]+)["`]/g);
+    const upstream = new Set(Array.from(fields, match => match[1]));
+    const missing = [...upstream].filter(key => !keys.includes(key));
+    const obsolete = keys.filter(key => !upstream.has(key));
+    ok(!missing.length && !obsolete.length, "deployment keys match the extracted schema",
+       JSON.stringify({ missing, obsolete }));
+  }
+  const translations = JSON.parse(readFileSync(join(ROOT, "js", "extra_settings_zh.json"), "utf8"));
+  const untranslated = r.keys.filter(entry => [entry.label, entry.note, entry.lock].some(text =>
+    text && (!translations[text]?.[0] || !translations[text]?.[1])));
+  ok(!untranslated.length, "every deployment field has both Chinese translations",
+     untranslated.map(entry => entry.key).join(", "));
   ok(keys.indexOf("betaFeaturesEnabled") < 0,
      "the key upstream removed is not offered (it would invalidate a managed file)");
   ["inferenceProvider", "inferenceModels", "chatTabEnabled", "coworkTabEnabled",

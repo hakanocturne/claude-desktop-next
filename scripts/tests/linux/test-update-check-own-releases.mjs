@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// "Update available" must follow claude-desktop-extra's releases, and its
-// click must open the README section for the installed package format.
+// "Update available" must follow Next releases, and its
+// click must open the latest Next release.
 //
 // WHY THIS EXISTS
 // ---------------
@@ -17,7 +17,7 @@
 // js/update_check_own_releases.js: A the apt Packages fetcher returns our
 // latest GitHub release tag, B the compare runs on (X.Y.Z, N) against the
 // build-time stamp resources/cdb-release.json, C the updater init wraps
-// shell.openExternal so the docs URL becomes our README #install-<format>.
+// shell.openExternal so the docs URL becomes the latest Next release.
 //
 // This harness runs the compiled patch against the v3.1623.3 shapes it targets
 // (Dti, Sti, the fetcher pair and the cap helper, verbatim) and drives the
@@ -29,10 +29,11 @@
 //   [3] remote v3.1623.1-2, installed v3.1623.1 -> available "3.1623.1-2"
 //   [4] remote v3.1623.3, installed v3.1623.1-2 -> available; cap on X.Y.Z
 //   [5] older / malformed / HTTP 403 / fetch throw / timeout -> no change
-//   [6] no stamp -> installed from app.getVersion(), link #quick-install
-//   [7] the docs URL opens README #install-<format>; other URLs unchanged;
+//   [6] no stamp -> installed from app.getVersion(), link to Next releases
+//   [7] the docs URL opens the latest Next release; other URLs unchanged;
 //       composes with fix_profile_url_routing's wrapper
 //   [8] a fetcher that already targets our repo is refused (absorbed)
+//   [9] the same on the v20.10192.0 spellings (bare arrows, real newlines)
 //
 // Exit codes follow the repo convention: 0 = PASS, 3 = SKIP, other = FAIL.
 
@@ -93,8 +94,8 @@ const STUBS = [
 ].join("\n");
 const FIXTURE = ['"use strict";', STUBS, A5T, STI, FETCHER, DTI, UY, ""].join("\n");
 
-const API = "https://api.github.com/repos/patrickjaja/claude-desktop-extra/releases/latest";
-const README = "https://github.com/patrickjaja/claude-desktop-extra";
+const API = "https://api.github.com/repos/hakanocturne/claude-desktop-next/releases/latest";
+const RELEASES = "https://github.com/hakanocturne/claude-desktop-next/releases/latest";
 const DOCS_DE = "https://code.claude.com/docs/de/desktop-linux#update";
 
 // Minimal semver for the pieces' Ll.default.{valid,gt,lte} (prerelease-aware,
@@ -259,7 +260,7 @@ try {
   check("upstream compare gone", patched.includes("Ll.default.gt(r,a.app.getVersion())"), false);
   check("hook call in Dti", patched.includes("globalThis.__cdbUpdateOwn.hookLinks(a),Sti()}"), true);
   check("helper defined once", patched.split("globalThis.__cdbUpdateOwn||=(").length - 1, 1);
-  check("marker injected once", patched.split("__cdb_update_own_releases_v1__").length - 1, 1);
+  check("marker injected once", patched.split("__cdb_update_own_releases_v2__").length - 1, 1);
   let syntaxOk = true;
   try {
     execFileSync("node", ["--check", file], { stdio: "pipe" });
@@ -373,7 +374,7 @@ try {
     check("...one failure line for two failing polls", c.updateLines().filter((l) => l.includes("check failed: HTTP 403")).length, 1);
   }
 
-  console.log("\n[6] no stamp -> installed from app.getVersion(), link #quick-install");
+  console.log("\n[6] no stamp -> installed from app.getVersion(), link to Next releases");
   {
     const c = load(patched, { appVersion: "3.1623.1", remote: "v3.1623.1" });
     await c.start();
@@ -384,7 +385,7 @@ try {
     await c.poll();
     check("patch release: available", c.state().version, "3.1623.1-2");
     await c.click(DOCS_DE);
-    check("click opens #quick-install", c.opened[0], README + "#quick-install");
+    check("click opens Next releases", c.opened[0], RELEASES);
   }
   for (const [label, stamp] of [
     ["malformed JSON stamp", "{not json"],
@@ -395,29 +396,26 @@ try {
     await c.poll();
     check(`${label}: falls back to app.getVersion() -> available`, c.state().version, "3.1623.1-2");
     await c.click(DOCS_DE);
-    check(`${label}: link #quick-install`, c.opened[0], README + "#quick-install");
+    check(`${label}: link to Next releases`, c.opened[0], RELEASES);
   }
   {
     const c = load(patched, { stamp: { tag: "v3.1623.1", format: "flatpak" }, remote: "v3.1623.1-2" });
     await c.start();
     await c.poll();
     await c.click(DOCS_DE);
-    check("unknown format keeps the tag but links #quick-install", c.opened[0], README + "#quick-install");
+    check("unknown format keeps the tag but links to Next releases", c.opened[0], RELEASES);
     check("...and still compares against the stamp tag", c.state().version, "3.1623.1-2");
   }
 
-  console.log("\n[7] the docs URL opens README #install-<format>; other URLs pass through");
-  // The list the module itself accepts; each one needs its README section.
+  console.log("\n[7] the docs URL opens the latest Next release; other URLs pass through");
   const formats = JSON.parse(/var FORMATS = (\[[^\]]*\]);/.exec(readFileSync(join(repo, "js", "update_check_own_releases.js"), "utf8"))[1]);
   check("formats", formats.join(","), "pacman,deb,rpm,appimage,nix,gentoo");
-  const readme = readFileSync(join(repo, "README.md"), "utf8");
   for (const format of formats) {
-    check(`README.md has the anchor install-${format}`, readme.includes(`id="install-${format}"`), true);
     const c = load(patched, { stamp: { tag: "v3.1623.1", format }, remote: "v3.1623.1-2" });
     await c.start();
     // Before any poll: the hook is installed by the updater init (sub-patch C).
     await c.click(DOCS_DE);
-    check(`${format}: opens exactly #install-${format}`, c.opened[0], `${README}#install-${format}`);
+    check(`${format}: opens Next releases`, c.opened[0], RELEASES);
   }
   {
     const c = load(patched, { stamp: { tag: "v3.1623.1", format: "pacman" }, remote: "v3.1623.1-2" });
@@ -429,7 +427,7 @@ try {
     ]) {
       c.opened.length = 0;
       await c.click(u);
-      check(`rewritten: ${u}`, c.opened[0], `${README}#install-pacman`);
+      check(`rewritten: ${u}`, c.opened[0], RELEASES);
     }
     for (const u of [
       "https://code.claude.com/docs/de/desktop-linux",
@@ -456,7 +454,7 @@ try {
     c.opened.length = 0;
     await c.click(DOCS_DE);
     check("outer wrapper sees the docs URL", seen[0], DOCS_DE);
-    check("...and ours still rewrites it", c.opened[0], `${README}#install-pacman`);
+    check("...and ours still rewrites it", c.opened[0], RELEASES);
     await c.poll();
     c.opened.length = 0;
     await c.click(DOCS_DE);
@@ -479,7 +477,7 @@ try {
     check("profile wrapper installed at load", c.diag.some((l) => l.includes("[claude-profile-route] shell.openExternal hooked")), true);
     await c.start();
     await c.click(DOCS_DE);
-    check("combined: docs URL -> #install-appimage", c.opened[0], `${README}#install-appimage`);
+    check("combined: docs URL -> Next releases", c.opened[0], RELEASES);
     const r3 = runPatch(PATCH_BIN, both);
     check("ours still idempotent on the combined output", r3.status, 0);
     check("combined output byte-identical after our re-run", readFileSync(both, "utf8") === src, true);
@@ -490,7 +488,7 @@ try {
     const absorbed = join(scratch, "index-absorbed.js");
     const abs = FIXTURE.replace(
       "var Cti=`https://${jo}/claude-desktop/apt/stable`;",
-      "var Cti=`https://api.github.com/repos/patrickjaja/claude-desktop-extra/releases/latest`;"
+      "var Cti=`https://api.github.com/repos/hakanocturne/claude-desktop-next/releases/latest`;"
     ).replace("`${Cti}/dists/stable/main/binary-${e}/Packages`", "Cti");
     check("absorbed fixture differs", abs !== FIXTURE, true);
     writeFileSync(absorbed, abs);
@@ -506,6 +504,45 @@ try {
     const r = runPatch(PATCH_BIN, gone);
     check("changed compare shape: exit 1", r.status, 1);
     check("...with a [FAIL] line", /\[FAIL\] B:/.test(r.out), true);
+  }
+
+  console.log("\n[9] the v20.10192.0 spellings: bare single arrows, the fetcher's record separator as two real newlines");
+  {
+    // v20.10192.0 (verbatim shapes, names of this fixture): `.catch(()=>null)`
+    // without the extra parentheses, `.split(`<LF><LF>`)` instead of
+    // `.split(`\n\n`)`, and the init's telemetry as `PROBE().then(e=>Q(...))`
+    // followed by `TICK(),await WAIT(),POLL()` (the v4.16336.0 tail).
+    const FETCHER_V20 = FETCHER.replace(".catch((()=>null))", ".catch(()=>null)").replace(".split(`\\n\\n`)", ".split(`\n\n`)");
+    const DTI_V20 = DTI.replace(
+      'Q("desktop_update_disabled",{reason:"managed_by_package_manager"}),Sti()}',
+      'aps().then(e=>Q("desktop_update_disabled",{reason:"managed_by_package_manager",apt_source:e})),tick(),await wait(),Sti()}'
+    );
+    const V20 = ['"use strict";', STUBS, "async function aps(){return\"none\"}function tick(){}async function wait(){}", A5T, STI, FETCHER_V20, DTI_V20, UY, ""].join("\n");
+    check("v20 fixture: fetcher rewritten to the new spellings", FETCHER_V20 !== FETCHER && FETCHER_V20.includes(".split(`\n\n`)") && FETCHER_V20.includes(".catch(()=>null),5e3"), true);
+    check("v20 fixture: init rewritten", DTI_V20 !== DTI, true);
+    const f20 = join(scratch, "index-v20.js");
+    writeFileSync(f20, V20);
+    const a = runPatch(PATCH_BIN, f20);
+    check("v20: first run exits 0", a.status, 0);
+    check("v20: A, B and C applied", ["[OK] A: Tti now returns", "[OK] B: poll compare now asks", "[OK] C: updater init now hooks the update link before starting the poll Sti"].every((x) => a.out.includes(x)), true);
+    const p20 = readFileSync(f20, "utf8");
+    check("v20: apt Packages fetch gone", p20.includes("/dists/stable/main/binary-"), false);
+    check("v20: 5 s timeout wrapper kept", p20.includes("function wti(){return bh(Tti().catch(()=>null),5e3,null)}"), true);
+    check("v20: hook call right before the poll", p20.includes("tick(),await wait(),globalThis.__cdbUpdateOwn.hookLinks(a),Sti()}"), true);
+    let ok20 = true;
+    try {
+      execFileSync("node", ["--check", f20], { stdio: "pipe" });
+    } catch {
+      ok20 = false;
+    }
+    check("v20: patched fixture passes node --check", ok20, true);
+    const b = runPatch(PATCH_BIN, f20);
+    check("v20: second run exits 0, byte-identical", [b.status, readFileSync(f20, "utf8") === p20, /already/.test(b.out)].join(), "0,true,true");
+    const c = load(p20, { stamp: { tag: "v3.1623.1", format: "deb" }, remote: "v3.1623.1-2" });
+    await c.start();
+    await c.poll();
+    check("v20: asks our releases/latest", (c.fetches[0] || {}).url, API);
+    check("v20: remote -2 over installed -1 -> available 3.1623.1-2", `${c.state().state} ${c.state().version}`, "available 3.1623.1-2");
   }
 
   console.log("");

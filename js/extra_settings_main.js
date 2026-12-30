@@ -650,7 +650,7 @@
   // desktop's choice; anything else, there or in the .json, counts as not set.
   // The adapter reads it once per run, so a change needs a restart.
   var __cdbEx_QW_ROUTE_KEY = "quickWriteRoute";
-  var __cdbEx_QW_ROUTES = { extra: "Claude Desktop Extra", anthropic: "Anthropic" };
+  var __cdbEx_QW_ROUTES = { extra: "Claude Desktop Next", anthropic: "Anthropic" };
   function __cdbEx_qwRoutePref(key) {
     var p = __cdbEx_paths();
     function own(file) {
@@ -844,7 +844,7 @@
     };
   }
 
-  // The managed-config key catalog of Claude Desktop v20.3155.1 (300 keys), read out of the
+  // The managed-config key catalog of Claude Desktop v20.10192.1 (307 keys), read out of the
   // bundle's own schema (flat key, zod leaf type, scopes, title). Upstream drives
   // its 3P Setup wizard from that schema; we cannot reach it from here (it is
   // module-scoped in managedConfigSchemas.js since v18.19841.1), so this is a PINNED COPY and is therefore
@@ -872,6 +872,9 @@
       note: "One model id per line, first is the default. Append [1m] for the 1M-token context window. A line can be a JSON object instead: {\"name\": \"...\", \"labelOverride\": \"...\", \"behavesAs\": \"claude-3-7-sonnet\"}. labelOverride is the name in the picker. behavesAs names the Claude model whose request profile the app uses for a gateway model that is not Claude; with claude-3-7-sonnet or older the app sends no reasoning setting, which OpenAI's GPT-4o and GPT-5.4 models need." },
     { key: "modelDiscoveryEnabled", kind: "bool", group: "connection", scope: "3p",
       label: "Model discovery", note: "Pull the model list from the provider instead of the list above." },
+    { key: "deniedModels", kind: "lines", group: "connection", scope: "3p",
+      label: "Disabled models",
+      note: "One per line, up to 200: a family (opus, sonnet, haiku or fable) or a model id such as claude-opus-5-5. Turns those models off in Claude Desktop even when the model list has them; any other name turns off only a model with exactly that name. It does not cover the Microsoft 365 add-in or Claude Code in a terminal (added in v20.10192.0, availableInVersion @next)." },
     { key: "modelPrefer1mContext", kind: "bool", group: "connection", scope: "3p",
       label: "Default to 1M context", note: "Prefer the 1M-token context window variant when a model offers one (available since v1.28929.0)." },
     { key: "inferenceModelPricingEnabled", kind: "bool", group: "connection", scope: "3p",
@@ -1052,6 +1055,9 @@
       note: "A PAC file that decides the proxy per request; wins over the proxy server URL when both are set." },
     { key: "dictationEnabled", kind: "bool", group: "connection", scope: "3p",
       label: "Dictation", note: "Normally supplied by the bootstrap server when the gateway offers dictation." },
+    { key: "speechVocabulary", kind: "lines", group: "connection", scope: "3p",
+      label: "Words for dictation and voice mode",
+      lock: "public-undocumented (availableInVersion @next, added in v20.10192.0) for self-hosted sessions: only the session host reads it, so this page never writes it" },
     { key: "disableMultiAccount", kind: "bool", group: "connection", scope: "1p",
       label: "Single account only",
       note: "Keeps Claude Desktop signed in to one account at a time (available since v1.46388.1)." },
@@ -1132,6 +1138,9 @@
       label: "Allow Quick Entry sharing of files open in other apps",
       note: "macOS-only upstream (finds the file through the Accessibility permission); no effect on Linux (available since v3.6556.1)." },
     { key: "autoModeEnabled", kind: "bool", group: "sandbox", scope: "3p", label: "Cowork Auto mode" },
+    { key: "autoModeByDefault", kind: "bool", group: "sandbox", scope: "3p", dflt: true,
+      label: "Start tasks from artifact comments in Auto mode",
+      lock: "public-undocumented (availableInVersion @next, added in v20.10192.0) for self-hosted sessions: only the session host reads it, so this page never writes it" },
     { key: "autoModeClassifierModel", kind: "text", group: "sandbox", scope: "3p",
       label: "Auto mode classifier model",
       note: "Provider's ID for the Anthropic model that Claude Code's built-in safety check uses to review actions; unset lets Claude Code choose (added in v5.11492.0, availableInVersion @next)." },
@@ -1151,8 +1160,8 @@
     { key: "skillCreationEnabled", kind: "bool", group: "sandbox", scope: "3p",
       label: "Allow user-created skills" },
     { key: "skillScanningEnabled", kind: "bool", group: "sandbox", scope: "3p",
-      label: "Scan user-created skills",
-      note: "Off unless set to true; an unreadable value counts as on. Only offered while user-created skills are allowed; applies to a running app (available since v3.1623.0)." },
+      label: "Skill and plugin security scanning",
+      note: "Off unless set to true; an unreadable value counts as on. Covers skills that users save and, since v20.10192.0, plugins that they upload; applies to a running app (available since v3.1623.0)." },
     { key: "userPluginMarketplacesEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: true,
       label: "Allow user-added plugin marketplaces",
       note: "Off hides the add-marketplace surfaces and refuses adds that still reach the app; marketplaces already registered on the machine and org-provisioned ones are unaffected (available since v1.37937.0)." },
@@ -1287,12 +1296,15 @@
     { key: "builtinBrowserBlockedDomains", kind: "lines", group: "sandbox", scope: "3p",
       label: "Blocked sites in the built-in browser",
       note: "One site per line; the exceptions when the default site policy is allow." },
+    { key: "builtinBrowserSignInCodesEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "One-time sign-in codes in the built-in browser",
+      note: "When true, Claude can look for a one-time sign-in code in connected apps, such as email, and offer it in the built-in browser; the user approves each one. Only offered while the built-in browser is on (added in v20.10192.0, availableInVersion @next)." },
     { key: "builtinBrowserClientCertificateHosts", kind: "lines", group: "sandbox", scope: "both",
       label: "Sites allowed a client certificate in the built-in browser and preview panes",
       note: "One site pattern per line (host, host:port, *.example.com or *) that may receive a client certificate from the device's store in the built-in browser or preview panes; machine-wide managed configuration only (added in v5.11492.0, availableInVersion @next)." },
     { key: "disableBrowserCertificateExceptions", kind: "bool", group: "sandbox", scope: "3p",
-      label: "Disable certificate exceptions in the built-in browser",
-      note: "Users cannot proceed past a certificate error in the built-in browser (added in v6.28899.2, available since 6.6395.0)." },
+      label: "Disable certificate exceptions in the built-in browser and preview panes",
+      note: "Users cannot proceed past a certificate error in the built-in browser or a preview pane (added in v6.28899.2, available since 6.6395.0; preview panes named since v20.10192.0)." },
     { key: "officeDisabledHosts", kind: "lines", group: "sandbox", scope: "3p",
       label: "Disabled Office applications",
       note: "One of sheet, slide, doc, mail per line - Office hosts where the Claude add-in for Microsoft 365 is turned off (upstream gates this @next)." },
@@ -1375,6 +1387,12 @@
     { key: "projectCoordinatorEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
       label: "Project coordinator",
       note: "Gives Cowork projects a main coordinator chat that starts worker threads (added in v18.57950.2, availableInVersion @next)." },
+    { key: "incognitoChatsEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: false,
+      label: "Allow incognito chats",
+      note: "When true, users can start chats that stay out of their history, memory, search and your telemetry; the app deletes them when it quits or, after a crash, at its next start. The model provider still receives what they send (added in v20.10192.0, availableInVersion @next)." },
+    { key: "locationMetadataEnabled", kind: "bool", group: "sandbox", scope: "3p", dflt: true,
+      label: "Location metadata",
+      note: "When false, Claude is not told the user's time zone; otherwise each user can turn it off in Settings > Privacy. Sessions on the user's computer can still read its clock (added in v20.10192.0, availableInVersion @next)." },
     { key: "usageTags", kind: "json", group: "telemetry", scope: "3p",
       label: "Usage tags",
       note: "Project tags (up to 16) attached to session telemetry when an OTLP endpoint is set (added in v18.57950.2, availableInVersion @next)." },
@@ -1392,7 +1410,7 @@
       lock: "upstream titles it \"Reserved setting 23\" (public-undocumented, availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
     { key: "managedProjects", kind: "json", group: "sandbox", scope: "3p",
       label: "Managed projects",
-      lock: "public-undocumented (availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
+      note: "JSON array of up to 50 ready-made projects, each { \"id\": \"lower-case-id\", \"name\": \"...\", \"description\": \"...\", \"instructions\": \"...\" } (id: 1 to 63 lower-case letters, digits and hyphens; name up to 200 characters, description 2000, instructions 20000). Each user gets a copy, and later changes reach only the copies a user has not changed (in the schema since v18.57950.2; documented and read by the app since v20.10192.0, availableInVersion @next)." },
     { key: "mcpFileDownloadsEnabled", kind: "bool", group: "connectors", scope: "3p", dflt: false,
       label: "Allow file downloads from managed MCP servers",
       lock: "public-undocumented (availableInVersion @next, added in v18.57950.2) for self-hosted sessions, so this page never writes it" },
@@ -1523,8 +1541,8 @@
       label: "MCP tool call timeout (s)",
       note: "Per-call deadline for every MCP tool call, 60 to 3600; Cowork and Chat default to 180, and setting it introduces a timeout in Code sessions too (available since v1.37937.0)." },
     { key: "mcpAppWidgetsEnabled", kind: "bool", group: "connectors", scope: "3p",
-      label: "Show ready-made cards and widgets from session host connectors",
-      note: "For self-hosted sessions only: lets the session host offer ready-made cards and pass connector widgets to the app; no session host reads it yet (in the schema since v4.4212.0, which marks it for an upcoming release)." },
+      label: "Interactive content",
+      note: "Off unless true: Claude can answer with a chart, quiz or other card, and with pictures when web search uses Brave (allow imgs.search.brave.com). Connectors' widgets show either way; OpenTelemetry leaves the cards out (in the schema since v4.4212.0; titled \"Interactive content\" and documented since v20.10192.0, availableInVersion @next for installs without a session host)." },
     { key: "mcpAppWidgetWriteToolsEnabled", kind: "bool", group: "connectors", scope: "3p",
       label: "Let widgets call write tools with no approval prompt",
       note: "Self-hosted sessions only: lets a widget call write tools without asking (added in v18.19841.1, availableInVersion 7.37095.0)." },
@@ -1590,6 +1608,9 @@
       label: "OTLP resource attributes" },
     { key: "otlpDesktopLogLevel", kind: "enum", group: "telemetry", scope: "3p",
       label: "Desktop telemetry export level", options: ["off", "error", "warn", "info", "debug"] },
+    { key: "rateChatsEnabled", kind: "bool", group: "telemetry", scope: "3p", dflt: true,
+      label: "Rate chats",
+      note: "When false, the Good response and Bad response buttons under Claude's replies are removed; the telemetry collector still gets the app's other events. Only offered while an OTLP endpoint is set (added in v20.10192.0, availableInVersion @next)." },
     { key: "otlpContentCapture", kind: "json", group: "telemetry", scope: "both",
       label: "Content capture categories", note: "JSON array, e.g. [\"prompt\", \"completion\"]." },
     { key: "otlpTracesEnabled", kind: "bool", group: "telemetry", scope: "3p", label: "Export traces (beta)" },
@@ -1687,7 +1708,7 @@
       note: "Absolute path to an executable that prints a JSON object of bootstrap headers; merged over the static headers, the helper wins (available since v1.32885.1)." },
     { key: "trustBootstrapDelivery", kind: "bool", group: "source", scope: "3p",
       label: "Trust bootstrap-delivered settings",
-      note: "Skips the per-user consent prompt for bootstrap-delivered sign-in targets." },
+      note: "true (Trust) skips the per-user consent prompt for bootstrap-delivered sign-in targets, false (Ask each user) asks each user; upstream's Setup shows it as a menu with Not set, Trust and Ask each user since v20.10192.0." },
     { key: "claudeAiImport", kind: "bool", group: "source", scope: "3p", label: "Allow claude.ai data import" }
   ];
 
@@ -3055,7 +3076,7 @@
   // and Anthropic's version takes it for the active window. A new login alone does not
   // help. Ours asks KWin for the window.
   var __cdbEx_QW_KEYBOARD = "With Plasma's on-screen keyboard on, Anthropic's version cancels many dictations or only copies the text. If you see that, choose None in System Settings > Keyboard > Virtual Keyboard, then log out and in.";
-  var __cdbEx_QW_OURS_FINE = " Claude Desktop Extra's version is not affected.";
+  var __cdbEx_QW_OURS_FINE = " Claude Desktop Next's version is not affected.";
   // The control, or null where there is nothing to choose. It never depends on
   // Anthropic's rollout: a way to one version is always a way back as well.
   //   chosen   what counts from the next start    now    what this run uses
@@ -3074,7 +3095,7 @@
     if (pending) r.line += (r.line ? " " : "") + "Not applied yet: " + (now === "none" ? "nothing runs until Claude restarts." : names[now] + "'s version is used until Claude restarts.");
     if (pending && chosen === "anthropic") r.after.push({ text: key === "kde" ? __cdbEx_QW_KEYBOARD + __cdbEx_QW_OURS_FINE
       : "Anthropic's GNOME Shell extension is installed after the restart, while Dictate anywhere is on. GNOME loads it at the next login: log out and in once." });
-    if (key === "gnome" && chosen === "extra" && __cdbEx_qwExtensionThere()) r.after.push({ text: "Anthropic's GNOME Shell extension stays installed and does nothing while Claude Desktop Extra's version runs. To remove it:", command: "gnome-extensions uninstall " + __cdbEx_QW_EXTENSION });
+    if (key === "gnome" && chosen === "extra" && __cdbEx_qwExtensionThere()) r.after.push({ text: "Anthropic's GNOME Shell extension stays installed and does nothing while Claude Desktop Next's version runs. To remove it:", command: "gnome-extensions uninstall " + __cdbEx_QW_EXTENSION });
     return r;
   }
   // The page names one of the two; the desktop is the one this session has.
@@ -3159,7 +3180,7 @@
   function __cdbEx_qwUpstreamLines(kde, rollout, choice) {
     var already = !!rollout && rollout.running !== true && __cdbEx_qwDictating(), test = choice ? "" : " " + __cdbEx_QW_KEYBOARD;
     var lines = [
-      "It is Anthropic's code. Claude Desktop Extra adds nothing to it, and Quick write itself must be available for your account.",
+      "It is Anthropic's code. Claude Desktop Next adds nothing to it, and Quick write itself must be available for your account.",
       kde ? "It uses the desktop's portals. " + (already ? "Dictate anywhere is already on in this profile, so KDE asks for permission as soon as this switch applies." : "While Dictate anywhere is on, KDE asks for permission.") + test
         : "It needs GNOME Shell 46 to 50. " + (already ? "Dictate anywhere is already on in this profile, so Claude installs Anthropic's GNOME Shell extension, Claude Dictation, as soon as this switch applies."
           : "While Dictate anywhere is on, Claude installs Anthropic's GNOME Shell extension, Claude Dictation." + (rollout ? " If it is already on, that happens as soon as this switch applies." : "")) + " Log out and in once after that."
@@ -3176,7 +3197,7 @@
     if (rollout) v.rollout = rollout;
     var why = kde ? __cdbEx_qwText(st.extraWhy) : "";
     v.intro = route ? __cdbEx_QW_TWO : "Quick write on this desktop is Anthropic's own. Anthropic has not released it for everybody yet and switches it on per account. This switch turns it on for you before that. " +
-      "Claude Desktop Extra's version does not run here" + (why ? " (" + why + ")" : "") + ", so there is nothing to choose.";
+      "Claude Desktop Next's version does not run here" + (why ? " (" + why + ")" : "") + ", so there is nothing to choose.";
     if (!route || route.chosen === "anthropic") v.lines = __cdbEx_qwUpstreamLines(kde, rollout, !!route);
     if (route && kde && !route.pending) v.lines.splice(2, 0, __cdbEx_QW_KEYBOARD + __cdbEx_QW_OURS_FINE);
     if (rollout && !rollout.on && rollout.off && route && route.explicit && !route.pending) v.attention = "Quick write is off here.";
@@ -3192,7 +3213,7 @@
   // Where only this package's version can run: that, and why.
   function __cdbEx_qwOnlyOurs(st) {
     var gnome = st.desktopKey === "gnome" ? __cdbEx_qwText(st.gnomeVersion) : "";
-    return "Quick write on this desktop is provided by Claude Desktop Extra, not by Anthropic. " +
+    return "Quick write on this desktop is provided by Claude Desktop Next, not by Anthropic. " +
       (gnome ? "Anthropic's version supports GNOME Shell 46 to 50 and this is " + gnome : "Anthropic's version does not support this desktop") + ", so there is nothing to choose.";
   }
 
@@ -3308,7 +3329,7 @@
       else if (!backend || (caps && caps.keys === "none")) {
         // Only what the adapter says it can serve; without that list, no claim.
         var on = __cdbEx_qwTexts(st.supported, 12);
-        if (on.length) v.help.push("Claude Desktop Extra serves it on " + (on.length > 1 ? on.slice(0, -1).join(", ") + " and " + on[on.length - 1] : on[0]) + ", and in X11 sessions.");
+        if (on.length) v.help.push("Claude Desktop Next serves it on " + (on.length > 1 ? on.slice(0, -1).join(", ") + " and " + on[on.length - 1] : on[0]) + ", and in X11 sessions.");
       } else if (st.failed === true) v.help.push("Turn Dictate anywhere off and on again, or restart Claude.");
       if (!v.setup.length || st.offered === false) v.help.push("For a report, run in a terminal: claude-desktop --diagnose");
     }
@@ -3333,6 +3354,8 @@
           (hk.code === "unchecked" ? __cdbEx_qwDot(__cdbEx_qwText(hk.text) || "This key could not be checked") + " " : "") + where;
       } else if (hk.source === "own") {
         v.marks[role] = "Your own key " + __cdbEx_qwHoldName(hk.key) + " is used instead of this one. Off still turns the mode off.";
+      } else if (hk.source === "desktop" && hold.confirm !== true) {
+        v.marks[role] = __cdbEx_qwHoldName(hk.key) + " is used instead of this one here. Off still turns the mode off. " + where;
       }
     });
     // Also for a moment while GNOME only gives back the keys it has stored: no window then.
@@ -3425,9 +3448,25 @@
       return Object.assign(__cdbEx_qwStatus(), { done: false, cancelled: true, resting: true, message: "" });
     }
     __cdbEx_qwRunning = true; // from the dialog on: a page cannot stack dialogs
-    return __cdbEx_confirm(sender, "Quick write setup", step.text, step.command
-      ? "This changes a setting of your desktop, as this command does:\n\n" + step.command + "\n\nCancel changes nothing."
-      : "Your desktop will open a window of its own for this.", "Run", "quick-write").then(function (yes) {
+    return __cdbEx_confirm(sender, "quick-write", function (language) {
+      var title = ["快速写作设置", "快速寫作設定", "Quick write setup"][language];
+      var button = ["运行", "執行", "Run"][language];
+      var detail = step.command ? [
+        "此操作将更改桌面设置，等同于执行以下命令。若要保留当前设置，请取消。\n\n",
+        "此操作將變更桌面設定，等同於執行以下指令。若要保留目前設定，請取消。\n\n",
+        "This changes a setting of your desktop, as this command does:\n\n"
+      ][language] + step.command + (language === 2 ? "\n\nCancel changes nothing." : "") : [
+        "桌面环境将打开一个窗口，供你完成设置。", "桌面環境將開啟一個視窗，供你完成設定。",
+        "Your desktop will open a window of its own for this."
+      ][language];
+      var labels = {
+        "Let Plasma pass modifier keys to X11 apps": ["允许 Plasma 将修饰键传递给 X11 应用吗？", "允許 Plasma 將修飾鍵傳送給 X11 應用程式嗎？"],
+        "Change the Quick write keys": ["要更改快速写作的按键吗？", "要變更快速寫作的按鍵嗎？"],
+        "Let Quick write ask GNOME for the keyboard again, the last try did not work": ["上次请求失败。允许快速写作重新向 GNOME 请求键盘控制权限吗？", "上次請求失敗。允許快速寫作重新向 GNOME 要求鍵盤控制權限嗎？"]
+      };
+      var label = labels[step.text.replace(/\.$/, "")];
+      return { title: title, button: button, message: Array.isArray(label) && label[language] || step.text, detail: detail };
+    }).then(function (yes) {
       // The dialog may have been open for a while: still the same step?
       var now = yes ? openStep() : null;
       if (!now || now.command !== step.command) {
@@ -3710,7 +3749,7 @@
         if (!(st.mode & 73)) return { path: real, safe: false, why: real + " is not executable" };
         var dir = _path.dirname(real);
         if (!__cdbEx_cusKnownRule(dir + "/" + __cdbEx_TPM_RULE)) {
-          return { path: real, safe: false, why: dir + " is not an installed claude-desktop-extra location" };
+          return { path: real, safe: false, why: dir + " is not an installed claude-desktop-next location" };
         }
         function up() {
           return _fs.promises.lstat(dir).then(function (ds) {
@@ -4399,7 +4438,7 @@
     var miss = __cdbEx_cusVmMissing(at.value);
     if (!miss.length) return __cdbEx_cusRow("ok", "QEMU, OVMF and virtiofsd found", "vmTools");
     return __cdbEx_cusRow("action", miss.join(", ") + " not found - install " + (miss.length > 1 ? "them" : "it") +
-      ", then restart Claude (docs/cowork.md lists the packages)", "vmTools");
+      ", then restart Claude (docs/en/cowork.md lists the packages)", "vmTools");
   }
   function __cdbEx_cusVmRow(running) {
     if (running === true) return __cdbEx_cusRow("ok", "running", "vm");
@@ -4661,37 +4700,70 @@
   // "Enable <TPM|KVM> access" button; Cancel, Escape, closing it or any error is false.
   function __cdbEx_cusConfirmEnable(sender, acc) {
     acc = acc || __cdbEx_ACCESS.tpm;
-    return __cdbEx_confirm(sender, "Enable " + acc.what + " access", acc.question, acc.confirm, "Enable " + acc.what + " access", "cu-status");
+    return __cdbEx_confirm(sender, "cu-status", function (language) {
+      var title = ["启用 " + acc.what + " 访问权限", "啟用 " + acc.what + " 存取權限", "Enable " + acc.what + " access"][language];
+      var kvm = acc.id === "kvm";
+      var message = kvm ? ["允许 Claude Desktop 使用本机的虚拟化设备运行本地 Cowork 虚拟机吗？",
+        "允許 Claude Desktop 使用這台電腦的虛擬化裝置執行本機 Cowork 虛擬機器嗎？", acc.question][language]
+        : ["允许 Claude Desktop 使用本机的 TPM 保存设备身份密钥吗？",
+          "允許 Claude Desktop 使用這台電腦的 TPM 儲存裝置身分金鑰嗎？", acc.question][language];
+      var detail = kvm ? ["将添加一条 udev 规则，允许访问 /dev/kvm 和 /dev/vhost-vsock，并在开机时加载 vhost_vsock 模块。",
+        "將新增一條 udev 規則，允許存取 /dev/kvm 和 /dev/vhost-vsock，並在開機時載入 vhost_vsock 模組。"]
+        : ["将添加一条 udev 规则，允许访问 TPM。", "將新增一條 udev 規則，允許存取 TPM。"];
+      var scope = ["此操作需要管理员密码，对所有在这台电脑上本地登录的账号生效。详情和命令见「设置 → 扩展 → Cowork（Linux）」。",
+        "此操作需要管理員密碼，對所有在這台電腦上本機登入的帳號生效。詳情和指令請見「設定 → 擴充 → Cowork（Linux）」。"];
+      return { title: title, button: title, message: message, detail: language === 2 ? acc.confirm : detail[language] + scope[language] };
+    });
+  }
+
+  // The sender can pick a language, never a dialog string or button action.
+  function __cdbEx_dialogLanguage(sender) {
+    function index(locale) {
+      if (!/^zh(?:-|_|$)/i.test(locale)) return 2;
+      return /^zh[-_](?:Hant|TW|HK|MO)(?:-|_|$)/i.test(locale) ? 1 : 0;
+    }
+    function fallback() {
+      try { return index(_app.getLocale()); } catch (e) { return 2; }
+    }
+    if (!sender || typeof sender.executeJavaScript !== "function") return Promise.resolve(fallback());
+    return __cdbEx_qwWithin(function () {
+      return sender.executeJavaScript(
+        "(() => {let lang; if(location.protocol==='app:' && location.host==='localhost') " +
+        "try {lang=localStorage.getItem('cdbx-extra-locale')} catch {} " +
+        "return ['zh-Hans','zh-Hant','en'].includes(lang) ? lang : document.documentElement.lang || navigator.language})()"
+      );
+    }, 400).then(function (locale) {
+      return typeof locale === "string" && locale ? index(locale) : fallback();
+    }, fallback);
   }
 
   // A native question in front of the sender's window; Cancel is the default.
   // True only for `button`: Cancel, Escape, closing it or any error is false.
   // A hidden or minimized window cannot show it: that is a "no" at once, not a
   // question that hangs there. A window that refuses it gets it without a parent.
-  function __cdbEx_confirm(sender, title, message, detail, button, tag) {
+  function __cdbEx_confirm(sender, tag, copy) {
     var dlg = _electron.dialog;
     if (!dlg || typeof dlg.showMessageBox !== "function") return Promise.resolve(false);
     if (sender && __cdbEx_senderHidden(sender)) {
       __cdbEx_log(tag + ": not asked, the window is hidden");
       return Promise.resolve(false);
     }
-    var win = sender ? __cdbEx_senderWindow(sender) : null;
-    var opts = {
-      type: "warning",
-      title: title,
-      message: message,
-      detail: detail,
-      buttons: ["Cancel", button],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true
-    };
-    return Promise.resolve().then(function () {
-      return win ? dlg.showMessageBox(win, opts) : dlg.showMessageBox(opts);
-    }).catch(function (e) {
-      if (!win) throw e;
-      __cdbEx_log(tag + ": confirmation dialog failed on its window, asking without one: " + __cdbEx_cusErr(e));
-      return dlg.showMessageBox(opts);
+    return __cdbEx_dialogLanguage(sender).then(function (language) {
+      if (sender && (__cdbEx_senderHidden(sender) || (sender.isDestroyed && sender.isDestroyed()))) return null;
+      var win = sender ? __cdbEx_senderWindow(sender) : null;
+      var text = copy(language);
+      var opts = {
+        type: "warning", title: text.title, message: text.message, detail: text.detail,
+        buttons: [language === 2 ? "Cancel" : "取消", text.button],
+        defaultId: 0, cancelId: 0, noLink: true
+      };
+      return Promise.resolve().then(function () {
+        return win ? dlg.showMessageBox(win, opts) : dlg.showMessageBox(opts);
+      }).catch(function (e) {
+        if (!win) throw e;
+        __cdbEx_log(tag + ": confirmation dialog failed on its window, asking without one: " + __cdbEx_cusErr(e));
+        return dlg.showMessageBox(opts);
+      });
     }).then(function (r) { return !!(r && r.response === 1); }, function (e) {
       __cdbEx_log(tag + ": confirmation dialog failed: " + __cdbEx_cusErr(e));
       return false;

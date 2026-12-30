@@ -1,13 +1,7 @@
-/* "Update available" follows claude-desktop-extra's releases, not Anthropic's apt.
- *
- * Upstream's Linux updater polls Anthropic's apt repo (30 s after start, then
- * hourly) and shows "Update available" whenever that repo has a newer
- * claude-desktop than app.getVersion(). Our users update from OUR packages
- * (pacman repo / AUR, our apt + dnf repos, AppImage, Nix) or a Gentoo overlay, which trail
- * Anthropic's apt, and our patch releases (v3.1623.1-2) never show up because
- * app.getVersion() only knows 3.1623.1. The SPA's click on the button opens
- * https://code.claude.com/docs/<locale>/desktop-linux#update, which is
- * Anthropic's apt instructions.
+/* Linux notifies about Next builds published on GitHub. The Electron version
+ * string omits pkgrel, so compare it against the stamp packaged by each distro.
+ * The updater opens the release page, using a fixed URL even if the network
+ * returned malformed metadata.
  *
  * fix_update_check_own_releases.nim inlines this expression once as
  *   globalThis.__cdbUpdateOwn ||= (<this>);
@@ -21,15 +15,12 @@
  *   C. upstream's Linux updater init calls hookLinks(<electron>) right before
  *      it starts the poll; that wraps electron.shell.openExternal once (and
  *      latestTag() repeats the idempotent call as a fallback). The SPA's
- *      desktop-linux#update docs URL becomes our README section for the
- *      installed package format; every other URL passes through untouched.
- *      The URL is a constant plus an allowlisted format: nothing from the
- *      network enters it.
+ *      desktop-linux#update link opens Next releases. Other URLs pass through.
  *
  * Installed tag + format come from the build-time stamp
  * <process.resourcesPath>/cdb-release.json = {"tag":"v3.1623.1-2","format":"pacman"},
  * read once. Missing or malformed: tag "v" + app.getVersion(), N = 1, format
- * unknown (link to #quick-install). Nothing here throws into upstream code.
+ * unknown. Nothing here throws into upstream code.
  *
  * Tags compare as (X.Y.Z, N): X.Y.Z numerically, then N, where N defaults to 1
  * ("v3.1623.1" == "v3.1623.1-1" < "v3.1623.1-2" < "v3.1623.3").
@@ -40,14 +31,13 @@
  * line, where a // comment would swallow the code after it.
  */
 (function () {
-  /*__cdb_update_own_releases_v1__*/
-  var API = "https://api.github.com/repos/patrickjaja/claude-desktop-extra/releases/latest";
-  var README = "https://github.com/patrickjaja/claude-desktop-extra";
+  /*__cdb_update_own_releases_v2__*/
+  var API = "https://api.github.com/repos/hakanocturne/claude-desktop-next/releases/latest";
+  var RELEASES = "https://github.com/hakanocturne/claude-desktop-next/releases/latest";
   var FORMATS = ["pacman", "deb", "rpm", "appimage", "nix", "gentoo"];
   var TAG_RE = /^v(\d+)\.(\d+)\.(\d+)(?:-(\d+))?$/;
   var DOCS_RE = /^https:\/\/code\.claude\.com\/docs\/(?:[A-Za-z-]+\/)?desktop-linux#update$/;
   var installedCache = null;
-  var electronRef = null;
   var lastDecision = null;
   var lastFetchNote = null;
 
@@ -93,15 +83,6 @@
     return installedCache;
   }
 
-  function readmeUrl() {
-    var v = "";
-    try {
-      v = electronRef.app.getVersion();
-    } catch (_) {}
-    var f = installed(v).format;
-    return README + (f ? "#install-" + f : "#quick-install");
-  }
-
   function noteFetch(note) {
     if (note === lastFetchNote) return;
     lastFetchNote = note;
@@ -109,7 +90,6 @@
   }
 
   function hookLinks(electron) {
-    if (electron && !electronRef) electronRef = electron;
     if (globalThis.__cdbUpdateLinkHooked) return;
     var shell = electron && electron.shell;
     if (!shell || typeof shell.openExternal !== "function") return;
@@ -118,7 +98,7 @@
       var args = Array.prototype.slice.call(arguments);
       try {
         if (typeof url === "string" && DOCS_RE.test(url)) {
-          args[0] = readmeUrl();
+          args[0] = RELEASES;
           log("update link " + url + " -> " + args[0]);
         }
       } catch (_) {}

@@ -1746,7 +1746,7 @@ const REPLAY = {
 
   const cfg = clone(CONFIG);
   cfg.providers[0].sessionHeader = "x-opencode-session";
-  cfg.providers[0].userAgent = "claude-desktop-extra/1.0";
+  cfg.providers[0].userAgent = "claude-desktop-next/1.0";
   gw = await mk(cfg);
   prov.reset();
   prov.queue.push(reply(400, { error: { message: "bad effort" } }));
@@ -1754,7 +1754,7 @@ const REPLAY = {
     H("22222222-2222-4222-8222-222222222222"));
   ok(prov.calls.length === 2 && prov.calls[0].headers["x-opencode-session"] === "22222222-2222-4222-8222-222222222222" &&
      prov.calls[1].headers["x-opencode-session"] === "22222222-2222-4222-8222-222222222222" &&
-     prov.calls[0].headers["user-agent"] === "claude-desktop-extra/1.0",
+     prov.calls[0].headers["user-agent"] === "claude-desktop-next/1.0",
      "X-Claude-Code-Session-Id is sent as x-opencode-session across 400 retry alongside userAgent");
   await msg(gw, { model: "claude-deepseek-flash", max_tokens: 100, messages: [{ role: "user", content: "cleared" }] }, H("33333333-3333-4333-8333-333333333333"));
   ok(prov.calls[2].headers["x-opencode-session"] === "33333333-3333-4333-8333-333333333333", "a changed X-Claude-Code-Session-Id updates the header immediately");
@@ -1780,12 +1780,12 @@ const REPLAY = {
 
   const pinned = clone(CONFIG);
   pinned.providers[0].sessionHeader = "x-opencode-session";
-  pinned.providers[0].userAgent = "claude-desktop-extra/1.0";
+  pinned.providers[0].userAgent = "claude-desktop-next/1.0";
   pinned.providers[0].headers = { "X-Opencode-Session": "static-pin", "user-agent": "ignored" };
   gw = await mk(pinned);
   prov.reset();
   await msg(gw, { model: "claude-deepseek-flash", max_tokens: 100, messages: [{ role: "user", content: "hi" }] }, H("55555555-5555-4555-8555-555555555555"));
-  ok(prov.calls[0].headers["x-opencode-session"] === "static-pin" && prov.calls[0].headers["user-agent"] === "claude-desktop-extra/1.0",
+  ok(prov.calls[0].headers["x-opencode-session"] === "static-pin" && prov.calls[0].headers["user-agent"] === "claude-desktop-next/1.0",
      "explicit static p.headers overrides sessionHeader while userAgent still owns user-agent");
   await gw.stop();
 

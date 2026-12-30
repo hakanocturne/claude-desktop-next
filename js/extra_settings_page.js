@@ -143,25 +143,31 @@
   }
 
   var variant = chineseVariant();
-  function tr(english, count) {
+  function tr(english, values) {
     var pair = ZH[english];
     var text = variant >= 0 && Array.isArray(pair) ? pair[variant] : english;
-    return count === undefined ? text : text.replace("{count}", count);
+    if (values === undefined) return text;
+    if (typeof values !== "object") values = { count: values };
+    // Interpolate once. Provider names and paths can contain '$&' or braces.
+    return text.replace(/\{([a-zA-Z]+)\}/g, function (match, key) {
+      return Object.prototype.hasOwnProperty.call(values, key) ? values[key] : match;
+    });
   }
 
   // Bind only our own copy. Updating the actual Text/Attr nodes lets an open
   // form keep its input, listeners, selection and pending IPC across a switch.
   var messages = new WeakMap();
-  function bindCopy(node, english, count) {
-    if (!node || !Array.isArray(ZH[english])) return;
-    function update() { node.nodeValue = tr(english, count); }
+  function bindCopy(node, english, values) {
+    if (!node || (values === undefined && !Array.isArray(ZH[english]))) return;
+    function update() { node.nodeValue = tr(english, values); }
     messages.set(node, update);
     update();
   }
 
-  function copyText(node, text, count) {
+  function copyText(node, text, values) {
+    if (typeof text === "function") return composedText(node, text);
     node.textContent = text;
-    bindCopy(node.firstChild, text, count);
+    bindCopy(node.firstChild, text, values);
   }
 
   // Rebuild a sentence when its arguments are themselves translated labels.
@@ -174,11 +180,11 @@
     return update;
   }
 
-  function copyAttr(node, attr, text, count) {
+  function copyAttr(node, attr, text, values) {
     node.setAttribute(attr, text);
     var attrNode = node.getAttributeNode(attr);
     messages.delete(attrNode);
-    bindCopy(attrNode, text, count);
+    bindCopy(attrNode, text, values);
   }
 
   function refreshCopy(root) {
@@ -200,6 +206,7 @@
     var next = chineseVariant();
     if (next === variant) return;
     variant = next;
+    refreshCopy(toastNode);
     if (!mounted) return;
     refreshCopy(mounted.header);
     mounted.items.forEach(function (item) { refreshCopy(item.control); });
@@ -218,9 +225,9 @@
     return n;
   }
 
-  function el(tag, cls, text) {
+  function el(tag, cls, text, values) {
     var n = literal(tag, cls);
-    if (text !== undefined && text !== null) copyText(n, String(text));
+    if (text !== undefined && text !== null) copyText(n, text, values);
     return n;
   }
 
@@ -626,77 +633,44 @@
   // --- icons ---------------------------------------------------------------
 
   var SVG_NS = "http://www.w3.org/2000/svg";
+  // The host's regular 20px icons use a 1.25px stroke (1.5 in a 24-unit viewBox).
   var STROKE = {
-    fill: "none", stroke: "currentColor", "stroke-width": "1.7",
+    fill: "none", stroke: "currentColor", "stroke-width": "1.5",
     "stroke-linecap": "round", "stroke-linejoin": "round"
   };
-  var SOLID = { fill: "currentColor", stroke: "none" };
 
-  // Our own glyphs in a 24x24 box, built from primitives rather than one hand
-  // written path: every shape carries its own paint attributes, so they render
-  // whether the cloned <svg> was fill-based or stroke-based (attributes on a
-  // child win over presentation attributes inherited from the svg element).
   var ICON_THEMES = [
-    ["rect", { x: "3.2", y: "3.2", width: "7.6", height: "7.6", rx: "2" }, STROKE],
-    ["rect", { x: "13.2", y: "3.2", width: "7.6", height: "7.6", rx: "2" }, SOLID],
-    ["rect", { x: "3.2", y: "13.2", width: "7.6", height: "7.6", rx: "2" }, SOLID],
-    ["rect", { x: "13.2", y: "13.2", width: "7.6", height: "7.6", rx: "2" }, STROKE]
+    ["circle", { cx: 12, cy: 12, r: 8.5 }],
+    ["path", { d: "M12 3.5v17" }]
   ];
   var ICON_FEATURES = [
-    ["line", { x1: "3.2", y1: "8", x2: "20.8", y2: "8" }, STROKE],
-    ["line", { x1: "3.2", y1: "16", x2: "20.8", y2: "16" }, STROKE],
-    ["circle", { cx: "15.5", cy: "8", r: "2.6" }, SOLID],
-    ["circle", { cx: "8.5", cy: "16", r: "2.6" }, SOLID]
+    ["path", { d: "M4 8h9m5 0h2M4 16h2m5 0h9" }],
+    ["circle", { cx: 15.5, cy: 8, r: 2.5 }],
+    ["circle", { cx: 8.5, cy: 16, r: 2.5 }]
   ];
-  // A flag on its pole: Anthropic's own rollout flags, as opposed to the
-  // features this package adds next to them.
-  var ICON_FLAGS = [
-    ["line", { x1: "5.6", y1: "2.8", x2: "5.6", y2: "21.2" }, STROKE],
-    ["path", { d: "M5.6 4.4h12.6l-2.9 4.1 2.9 4.1H5.6z" }, SOLID],
-    ["line", { x1: "3.2", y1: "21.2", x2: "9.4", y2: "21.2" }, STROKE]
-  ];
-  // Two stacked backends with a live indicator each: the deployment the app talks
-  // to, personal or your own.
-  var ICON_DEPLOY = [
-    ["rect", { x: "3.2", y: "3.6", width: "17.6", height: "7", rx: "2" }, STROKE],
-    ["rect", { x: "3.2", y: "13.4", width: "17.6", height: "7", rx: "2" }, STROKE],
-    ["circle", { cx: "7.2", cy: "7.1", r: "1.5" }, SOLID],
-    ["circle", { cx: "7.2", cy: "16.9", r: "1.5" }, SOLID]
-  ];
-
-  // A model picker with one extra row appended: three rows in a list, the
-  // last one marked - the custom model next to Anthropic's own.
-  var ICON_MODELS = [
-    ["rect", { x: "3.2", y: "3.4", width: "17.6", height: "4.6", rx: "1.6" }, STROKE],
-    ["rect", { x: "3.2", y: "9.7", width: "17.6", height: "4.6", rx: "1.6" }, STROKE],
-    ["rect", { x: "3.2", y: "16", width: "17.6", height: "4.6", rx: "1.6" }, STROKE],
-    ["circle", { cx: "17.4", cy: "18.3", r: "1.5" }, SOLID]
-  ];
-
-  // A closed box, its lid filled: Cowork's VM.
   var ICON_COWORK = [
-    ["path", { d: "M12 2.8l8 4.5v9.4l-8 4.5-8-4.5V7.3z" }, STROKE],
-    ["path", { d: "M12 2.8l8 4.5-8 4.5-8-4.5z" }, SOLID],
-    ["line", { x1: "12", y1: "11.8", x2: "12", y2: "21.2" }, STROKE]
+    ["path", { d: "M12 3.5l7.5 4.25v8.5L12 20.5l-7.5-4.25v-8.5Z" }],
+    ["path", { d: "M4.5 7.75L12 12l7.5-4.25M12 12v8.5" }]
   ];
-
-  // A screen with the pointer on it: Claude driving this desktop.
   var ICON_CU = [
-    ["rect", { x: "2.8", y: "3.4", width: "18.4", height: "12.8", rx: "2" }, STROKE],
-    ["line", { x1: "12", y1: "16.2", x2: "12", y2: "20.4" }, STROKE],
-    ["line", { x1: "8.4", y1: "20.4", x2: "15.6", y2: "20.4" }, STROKE],
-    ["path", { d: "M9.4 6.4l6.4 2.5-2.7 1.1-1.1 2.7z" }, SOLID]
+    ["path", { d: "M4 4l16 6.4-6.8 2.8L10.4 20Z" }],
+    ["path", { d: "M13.2 13.2l6.3 6.3" }]
   ];
-
-  // A keyboard with keys highlighted: custom keyboard shortcuts.
+  var ICON_MODELS = [
+    ["path", { d: "M12 4l9 5-9 5-9-5Z" }],
+    ["path", { d: "M3 14.5l9 5 9-5" }]
+  ];
   var ICON_SHORTCUTS = [
-    ["rect", { x: "2.4", y: "5.2", width: "19.2", height: "13.6", rx: "2.4" }, STROKE],
-    ["line", { x1: "6", y1: "9.4", x2: "8", y2: "9.4" }, STROKE],
-    ["line", { x1: "11", y1: "9.4", x2: "13", y2: "9.4" }, STROKE],
-    ["line", { x1: "16", y1: "9.4", x2: "18", y2: "9.4" }, STROKE],
-    ["line", { x1: "6", y1: "12.8", x2: "8.5", y2: "12.8" }, STROKE],
-    ["line", { x1: "11.5", y1: "12.8", x2: "18", y2: "12.8" }, STROKE],
-    ["line", { x1: "7.5", y1: "15.8", x2: "16.5", y2: "15.8" }, STROKE]
+    ["rect", { x: 3, y: 6, width: 18, height: 12, rx: 2.5 }],
+    ["path", { d: "M6.5 10h1m4 0h1m4 0h1M8.5 14h7" }]
+  ];
+  var ICON_FLAGS = [
+    ["path", { d: "M5.5 20.5V4" }],
+    ["path", { d: "M5.5 5c5-4 8 3 14-1v9c-6 4-9-3-14 1" }]
+  ];
+  var ICON_DEPLOY = [
+    ["path", { d: "M7 17.5a4.5 4.5 0 0 1-.9-8.9A6 6 0 0 1 17.7 10a3.8 3.8 0 0 1-.7 7.5" }],
+    ["path", { d: "M12 20v-8m-3 3 3-3 3 3" }]
   ];
 
   // The rows of our nav group, in render order. Everything that builds, binds or
@@ -735,7 +709,8 @@
   function shapeNode(spec) {
     var node = document.createElementNS(SVG_NS, spec[0]);
     applyAttrs(node, spec[1]);
-    applyAttrs(node, spec[2]);
+    // The cloned SVG may have its own fill, so paint each child explicitly.
+    applyAttrs(node, STROKE);
     return node;
   }
 
@@ -747,7 +722,7 @@
     var svg = document.createElementNS(SVG_NS, "svg");
     applyAttrs(svg, {
       width: "1em", height: "1em", viewBox: "0 0 24 24",
-      fill: "currentColor", "aria-hidden": "true", focusable: "false"
+      fill: "none", "aria-hidden": "true", focusable: "false"
     });
     for (var i = 0; i < shapes.length; i++) svg.appendChild(shapeNode(shapes[i]));
     return svg;
@@ -972,11 +947,7 @@
     return node;
   }
 
-  // Our group is TWO SIBLINGS, mirroring upstream: a clone of a real group header
-  // (only its text becomes "Extra", on an inner span so our rainbow gradient does
-  // not disturb upstream's own size and spacing) and a clone of a real group list
-  // holding our two cloned rows. The list is cloned SHALLOW: it keeps every class
-  // and no upstream row comes along.
+  // Copy the host's group header and empty list so navigation inherits its metrics.
   function buildGroup(anchor, list, template) {
     var header = anchor.header.cloneNode(true);
     stripState(header);
@@ -1101,12 +1072,14 @@
 
   var toastNode = null;
   var toastTimer = null;
-  function toast(message, bad) {
+  function toast(message, bad, values) {
     if (!toastNode) {
       toastNode = el("div", "cdbx-toast");
+      toastNode.setAttribute("role", "status");
       document.body.appendChild(toastNode);
     }
-    copyText(toastNode, message);
+    if (mounted && mounted.panel) toastNode.style.colorScheme = mounted.panel.style.colorScheme;
+    copyText(toastNode, message, values);
     toastNode.className = "cdbx-toast cdbx-toast-on" + (bad ? " cdbx-toast-bad" : "");
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(function () {
@@ -1187,10 +1160,10 @@
     if (label) row.appendChild(el("span", "cdbx-pathlbl", label));
     var link = literal("button", "cdbx-pathlink", path);
     link.type = "button";
-    link.title = "Open " + path;
+    copyAttr(link, "title", "Open {path}", { path: path });
     var folder = el("button", "cdbx-pathbtn", "folder");
     folder.type = "button";
-    folder.title = "Show " + path + " in the file manager";
+    copyAttr(folder, "title", "Show {path} in the file manager", { path: path });
 
     function go(how, button) {
       if (!api || typeof api.reveal !== "function") {
@@ -1200,13 +1173,13 @@
       button.disabled = true;
       api.reveal(name, how).then(function (res) {
         button.disabled = false;
-        if (failed(res)) { toast("Could not open " + path + ": " + reason(res), true); return; }
+        if (failed(res)) { toast(errorCopy("Could not open {name}: ", reason(res), { name: path }), true); return; }
         if (res.mode === "folder" && how !== "folder") {
-          toast("That file does not exist yet - opened " + res.opened + " instead");
+          toast("That file does not exist yet - opened {path} instead", false, { path: res.opened });
         }
       }, function (err) {
         button.disabled = false;
-        toast("Could not open " + path + ": " + (err && err.message ? err.message : String(err)), true);
+        toast(errorCopy("Could not open {name}: ", err, { name: path }), true);
       });
     }
 
@@ -1220,6 +1193,10 @@
   function reason(result) {
     if (!result) return "no response from the main process";
     return result.error || "unknown error";
+  }
+
+  function errorCopy(prefix, detail, values) {
+    return function () { return tr(prefix, values) + tr(detail && detail.message || String(detail)); };
   }
 
   // --- themes panel --------------------------------------------------------
@@ -1306,6 +1283,14 @@
     return b;
   }
 
+  function settingDetails(main, summary) {
+    main.appendChild(el("div", "cdbx-note", summary));
+    var details = el("details", "cdbx-cus-what cdbx-setting-details");
+    details.appendChild(el("summary", "", "Technical details"));
+    main.appendChild(details);
+    return details;
+  }
+
   // --- ONE TOGGLE ROW, EVERY COMMUNITY FEATURE -----------------------------
   // Every one of our own switches (Source control, Layout, Motion, Shortcuts)
   // is the same widget: a section heading, a titled row with a note and a state
@@ -1349,7 +1334,8 @@
     main.appendChild(title);
     var noteNode = el("div", "cdbx-note");
     setLinkedText(noteNode, spec.note, spec.links);
-    main.appendChild(noteNode);
+    var noteHost = spec.summary ? settingDetails(main, spec.summary) : main;
+    noteHost.appendChild(noteNode);
     var stateLine = el("div", "cdbx-state", "Loading...");
     main.appendChild(stateLine);
     node.appendChild(main);
@@ -1392,10 +1378,14 @@
         return;
       }
       if (failed(res)) {
-        stateLine.textContent = "Unavailable: " + reason(res);
+        copyText(stateLine, errorCopy("Unavailable: ", reason(res)));
         return;
       }
       function describe() { return spec.describe(isOn(), res); }
+      function showDescription() {
+        if (spec.links) setLinkedText(stateLine, describe(), spec.links);
+        else composedText(stateLine, function () { return tr(describe()); });
+      }
       toggle.setAttribute("aria-checked", spec.isOn(res) ? "true" : "false");
       syncRestart(res);
 
@@ -1404,15 +1394,18 @@
       // Truthy, not === true: some handlers answer null rather than false when
       // the .jsonc leaves the key alone.
       if (res.lockedByJsonc) {
-        toggle.title = "Edit " + spec.lockFile + " to change this";
+        copyAttr(toggle, "title", "Edit {file} to change this", { file: spec.lockFile });
         // spec.lockedText(res): a row's own words for why it is locked.
         var own = typeof spec.lockedText === "function" ? spec.lockedText(res) : null;
-        setLinkedText(stateLine, own || describe() + " - set in " + spec.lockFile, spec.links);
+        if (spec.links) setLinkedText(stateLine, own || describe() + " - set in " + spec.lockFile, spec.links);
+        else composedText(stateLine, function () {
+          return own ? tr(own) : tr(describe()) + tr(" - set in {file}", { file: spec.lockFile });
+        });
         return;
       }
 
       toggle.disabled = false;
-      setLinkedText(stateLine, describe(), spec.links);
+      showDescription();
       toggle.addEventListener("click", function () {
         if (toggle.disabled) return;
         var next = !isOn();
@@ -1422,9 +1415,9 @@
           // spec.settled(): after every write, refused and failed ones too, for
           // a row whose value something else on the page reports.
           if (typeof spec.settled === "function") spec.settled();
-          if (failed(r)) { toast(spec.errorPrefix + reason(r), true); return; }
+          if (failed(r)) { toast(errorCopy(spec.errorPrefix, reason(r)), true); return; }
           toggle.setAttribute("aria-checked", next ? "true" : "false");
-          setLinkedText(stateLine, describe(), spec.links);
+          showDescription();
           syncRestart(res);
           node.classList.add("cdbx-flash");
           setTimeout(function () { node.classList.remove("cdbx-flash"); }, 700);
@@ -1432,11 +1425,11 @@
         }, function (err) {
           toggle.disabled = false;
           if (typeof spec.settled === "function") spec.settled();
-          toast(spec.errorPrefix + (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy(spec.errorPrefix, err), true);
         });
       });
     }, function (err) {
-      stateLine.textContent = "Unavailable: " + (err && err.message ? err.message : String(err));
+      copyText(stateLine, errorCopy("Unavailable: ", err));
     });
 
     return { head: head, host: host, spec: spec };
@@ -1596,7 +1589,7 @@
   }
 
   function cubgName(kind, display) {
-    return (kind === "x11" ? "X11 display " : "Wayland display ") + display;
+    return tr("{kind} display {display}", { kind: kind === "x11" ? "X11" : "Wayland", display: display });
   }
 
   // `host` takes the row (the page's Options section); `panel` is the whole
@@ -1631,9 +1624,9 @@
       describe: function (on, res) {
         var cfg = res && res.config;
         var tail = cubgRestartOwed(on, res) ? " - after a restart (this KDE session chose its Computer Use mode at startup)" : "";
-        if (on && res && res.valid === false) return "on but invalid: " + res.error + " - Computer Use refuses to act" + tail;
+        if (on && res && res.valid === false) return tr("on but invalid: {error} - Computer Use refuses to act", { error: res.error }) + tr(tail);
         if (!cfg) return (on ? "on" : "off - no display chosen yet (Set up)") + tail;
-        return (on ? "on - " : "off - ") + cubgName(cfg.kind, cfg.display) + (on ? "" : " saved") + tail;
+        return tr(on ? "on - {display}" : "off - {display} saved", { display: cubgName(cfg.kind, cfg.display) }) + tr(tail);
       },
       // Only `enabled` travels: the main side keeps the chosen display.
       writeArg: function (next) { return { enabled: next }; },
@@ -1672,6 +1665,7 @@
       // Under the Options heading renderCu draws.
       sharedSection: true,
       title: "Use wlroots-bridge on other Wayland compositors",
+      summary: "Try wlroots-bridge on compatible desktops such as labwc after restarting Claude.",
       note: "For Wayland compositors other than sway, Hyprland, niri and Umbriel that offer the wlroots protocols " +
         "(for example labwc). When the app starts, it asks wlroots-bridge whether it can serve this session and uses " +
         "it if so. Otherwise Computer Use keeps its fallback (XWayland or ydotool). Not used on GNOME or KDE. " +
@@ -1755,10 +1749,10 @@
   // dialog (__cdbEx_CUS_TPM_CONFIRM) is the consent and stays short: it points
   // here for this text and the exact command.
   var CUS_RISK = "This applies to every account that logs in at this computer's screen (the active local seat), and only to /dev/tpmrm0, never /dev/tpm0. Any program such an account runs can then use the TPM, including clearing it (which destroys TPM-sealed keys such as LUKS/systemd-cryptenroll or BitLocker keys), triggering its dictionary-attack lockout, or setting its owner or lockout password. If the TPM's lockout or owner authorization is empty, set one first: tpm2_changeauth -c lockout and tpm2_changeauth -c owner.";
-  var CUS_SECURITY = CUS_RISK + " Details: docs/computer-use.md in the claude-desktop-extra repository.";
+  var CUS_SECURITY = CUS_RISK + " Details: docs/en/computer-use.md in the claude-desktop-next repository.";
   // The same for Enable KVM access (main's dialog: __cdbEx_CUS_KVM_CONFIRM).
   var CUS_KVM_RISK = "This applies to every account that logs in at this computer's screen (the active local seat), and only to /dev/kvm and /dev/vhost-vsock. Any program such an account runs can then start hardware-accelerated virtual machines, which exposes the kernel's KVM code to it; many distributions already grant /dev/kvm to every local user. It does not give root access.";
-  var CUS_KVM_SECURITY = CUS_KVM_RISK + " Details: docs/cowork.md in the claude-desktop-extra repository.";
+  var CUS_KVM_SECURITY = CUS_KVM_RISK + " Details: docs/en/cowork.md in the claude-desktop-next repository.";
 
   function cuStatusApiOk() {
     return !!api && CUS_API.every(function (n) { return typeof api[n] === "function"; });
@@ -1882,10 +1876,10 @@
           String(act.mlink) + " -> " + String(act.mtarget || ""));
       }
     } else if (kvm) {
-      say("It removes these links, and only while they point at claude-desktop-extra files:",
+      say("It removes these links, and only while they point at claude-desktop-next files:",
         String(act.link || "") + (act.mlink ? "\n" + String(act.mlink) : ""));
     } else {
-      say("It removes this link, and only while it points at a claude-desktop-extra rule:", String(act.link || ""));
+      say("It removes this link, and only while it points at a claude-desktop-next rule:", String(act.link || ""));
     }
     if (act.apply) {
       if (kvm) {
@@ -2029,7 +2023,7 @@
         recheck.disabled = false;
         clearAll();
         if (failed(st)) {
-          hosts.status.appendChild(el("div", "cdbx-error", "The status is unavailable: " + reason(st)));
+          hosts.status.appendChild(el("div", "cdbx-error", errorCopy("The status is unavailable: ", reason(st))));
           return;
         }
         draw(st, failure);
@@ -2039,7 +2033,7 @@
         stopSlowTimer();
         recheck.disabled = false;
         clearAll();
-        hosts.status.appendChild(el("div", "cdbx-error", "The status is unavailable: " + (err && err.message ? err.message : String(err))));
+        hosts.status.appendChild(el("div", "cdbx-error", errorCopy("The status is unavailable: ", err)));
       });
     }
 
@@ -2055,7 +2049,9 @@
       call().then(function (r) {
         setBusy(false);
         if (!failed(r)) {
-          toast((r.changed ? "Done: " + r.message : "No change needed: " + r.message) + (r.note ? " " + r.note : ""));
+          toast(function () {
+            return tr(r.changed ? "Done: " : "No change needed: ") + r.message + (r.note ? " " + tr(r.note) : "");
+          });
           load(null);
           return;
         }
@@ -2063,12 +2059,12 @@
         // a quick retry): a toast only, no command block under the row.
         var quiet = r && (r.code === "cancelled" || r.code === "declined" || r.code === "cooldown");
         if (r && r.code === "cancelled") toast("Not changed: authentication was cancelled", true);
-        else if (r && r.code === "declined") toast("Not changed: Enable " + name + " access was not confirmed", true);
-        else toast("Not changed: " + reason(r), true);
+        else if (r && r.code === "declined") toast("Not changed: Enable {name} access was not confirmed", true, { name: name });
+        else toast(errorCopy("Not changed: ", reason(r)), true);
         load(quiet ? null : { on: on, r: r });
       }, function (err) {
         setBusy(false);
-        toast("Not changed: " + (err && err.message ? err.message : String(err)), true);
+        toast(errorCopy("Not changed: ", err), true);
         load(null);
       });
     }
@@ -2132,7 +2128,7 @@
     }
     function failBlock(row, failure, on) {
       if (!failure || failure.on !== on) return;
-      row.main.appendChild(el("div", "cdbx-error cdbx-cus-fail", "Not changed: " + reason(failure.r)));
+      row.main.appendChild(el("div", "cdbx-error cdbx-cus-fail", errorCopy("Not changed: ", reason(failure.r))));
       if (typeof failure.r.command === "string" && failure.r.command) {
         cusCommand(row.main, "Run this in a terminal instead:", failure.r.command);
       }
@@ -2229,12 +2225,12 @@
           setBusy(true);
           api.cuStatusResetScreenSharing().then(function (r) {
             setBusy(false);
-            if (failed(r)) toast("Could not reset screen sharing: " + reason(r), true);
+            if (failed(r)) toast(errorCopy("Could not reset screen sharing: ", reason(r)), true);
             else toast((r.lines || []).join("\n") || "Screen sharing reset");
             load(null);
           }, function (err) {
             setBusy(false);
-            toast("Could not reset screen sharing: " + (err && err.message ? err.message : String(err)), true);
+            toast(errorCopy("Could not reset screen sharing: ", err), true);
             load(null);
           });
         });
@@ -2255,11 +2251,12 @@
   // Links are fixed URLs on plain anchors
   // that open a new window (upstream's window-open handling decides where);
   // nothing here hands a URL to main. In 3P only the local line applies.
-  var CUS_HELP_DOC = "https://github.com/patrickjaja/claude-desktop-extra/blob/master/docs/cowork.md#how-cowork-chooses-cloud-or-local";
+  var CUS_HELP_DOC = "https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/cowork.md#how-cowork-chooses-cloud-or-local";
+  var CUS_HELP_ZH = "https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/zh-CN/cowork.md#cowork-如何选择云端或本地";
   var CUS_HELP_LINKS_1P = [
     ["Admin settings - Cowork", "https://claude.ai/admin-settings/cowork"],
     ["Admin settings - Capabilities", "https://claude.ai/admin-settings/capabilities"],
-    ["docs/cowork.md", CUS_HELP_DOC]
+    ["docs/en/cowork.md", CUS_HELP_DOC]
   ];
   var CUS_HELP_LOCAL = "Local: the VM on this computer. It needs KVM (see Local Cowork VM below), and it is the only option in 3P mode.";
   var CUS_HELP_1P = [
@@ -2281,10 +2278,18 @@
     box.appendChild(el("summary", "cdbx-note", "How Cowork chooses where a task runs"));
     (m === "3p" ? CUS_HELP_3P : CUS_HELP_1P).forEach(function (t) { box.appendChild(el("div", "cdbx-note", t)); });
     var links = el("div", "cdbx-note cdbx-cus-help-links");
-    (m === "3p" ? [["docs/cowork.md", CUS_HELP_DOC]] : CUS_HELP_LINKS_1P).forEach(function (l, i) {
+    (m === "3p" ? [["docs/en/cowork.md", CUS_HELP_DOC]] : CUS_HELP_LINKS_1P).forEach(function (l, i) {
       if (i) links.appendChild(document.createTextNode(" - "));
       var a = el("a", "cdbx-cus-help-link", l[0]);
       a.href = l[1];
+      if (l[1] === CUS_HELP_DOC) {
+        var showDoc = function () {
+          a.textContent = variant < 0 ? l[0] : "docs/zh-CN/cowork.md";
+          a.href = variant < 0 ? CUS_HELP_DOC : CUS_HELP_ZH;
+        };
+        messages.set(a, showDoc);
+        showDoc();
+      }
       a.target = "_blank";
       a.rel = "noopener noreferrer";
       links.appendChild(a);
@@ -2535,36 +2540,59 @@
       "WAYLAND_DISPLAY=wayland-1 wayvnc 127.0.0.1 5901 &", tools.wayvnc ? [] : ["wayvnc"]);
   }
 
+  function cubgError(detail, display) {
+    if (variant < 0 || !detail) return detail;
+    if (display && detail === display + " is not running") return tr("{display} is not running", { display: display });
+    var match = /^(.+) is not running \(no Wayland socket at (.+)\)$/.exec(detail);
+    if (match) return tr("{display} is not running (no Wayland socket at {path})", { display: match[1], path: match[2] });
+    match = /^failed to connect to the X server \(is \$DISPLAY set\?\): (.+)$/.exec(detail);
+    if (match) return tr("Could not connect to the X server. Check $DISPLAY. {reason}", { reason: tr(match[1]) });
+    return tr(detail);
+  }
+
   // The probe answer as one line: size, outputs, supported or why not, WM.
   function cubgProbeLine(p) {
-    if (failed(p)) return "Unavailable: " + reason(p);
+    if (failed(p)) return tr("Unavailable: ") + cubgError(reason(p));
     // A full main-side queue says nothing about the display.
-    if (p.busy) return "Busy - too many checks at once; press Refresh";
-    if (p.running === false) return "Not running - " + String(p.reason || "no answer").replace(/^not running:\s*/, "");
-    if (p.running === null) return "Cannot check - " + (p.reason || "unknown");
+    if (p.busy) return tr("Busy - too many checks at once; press Refresh");
+    if (p.running === false) return tr("Not running - {reason}", {
+      reason: cubgError(String(p.reason || "no answer").replace(/^not running:\s*/, ""), p.display)
+    });
+    if (p.running === null) return tr("Cannot check - {reason}", { reason: cubgError(p.reason || "unknown") });
     var parts = [];
     if (p.size) parts.push(p.size.width + "x" + p.size.height);
     var outs = (p.screens || []).length;
-    parts.push(outs + " output" + (outs === 1 ? "" : "s"));
-    parts.push(p.supported ? "supported" : "not supported: " + (p.reason || "unknown"));
-    if (p.wm && p.wm.present === true) parts.push("window manager: " + (p.wm.name || "yes"));
-    else if (p.wm && p.wm.present === false) parts.push("no window manager");
-    if (typeof p.windows === "number") parts.push(p.windows + " window" + (p.windows === 1 ? "" : "s"));
-    return parts.join(", ");
+    parts.push(tr(outs === 1 ? "{count} output" : "{count} outputs", outs));
+    var why = p.missing && p.missing.length && variant >= 0
+      ? tr("Missing protocols: {names}", { names: p.missing.join(", ") }) : cubgError(p.reason || "unknown");
+    parts.push(p.supported ? tr("supported") : tr("not supported: {reason}", { reason: why }));
+    if (p.wm && p.wm.present === true) parts.push(tr("window manager: {name}", { name: p.wm.name || tr("yes") }));
+    else if (p.wm && p.wm.present === false) parts.push(tr("no window manager"));
+    if (typeof p.windows === "number") parts.push(tr(p.windows === 1 ? "{count} window" : "{count} windows", p.windows));
+    return parts.join(variant >= 0 ? "，" : ", ");
   }
 
   function cubgRestrictions(host, p) {
     var list = (p && p.restrictions) || [];
     if (!list.length) return;
     var ul = el("ul", "cdbx-cubg-restr");
-    list.forEach(function (r) { ul.appendChild(el("li", null, r.text)); });
+    list.forEach(function (r) {
+      ul.appendChild(el("li", null, function () {
+        if (variant < 0) return r.text;
+        if (r.id === "no-wm") return tr("No window manager on {display}. Start xfwm4 or openbox to focus windows reliably.", { display: p.display });
+        if (r.id === "wm-unknown" && p.wm) return tr(p.wm.via === "xprop" ? "xprop did not respond on {display}." : "Install xprop to check the window manager on {display}.", { display: p.display });
+        if (r.id === "no-clipboard" && p.clipboard) return tr("Install {tools} for clipboard access.", { tools: tr(p.clipboard.needs) });
+        if (r.id === "single-instance" && p.singleInstance) return tr("Close {apps} on your desktop first, or use another app. Otherwise the window opens on your desktop.", { apps: p.singleInstance.join("、") });
+        return tr(r.text);
+      }));
+    });
     host.appendChild(ul);
   }
 
-  function cubgImage(host, dataUrl, alt) {
+  function cubgImage(host, dataUrl, alt, display) {
     if (!dataUrl || !/^data:image\/(jpeg|png);base64,/.test(dataUrl)) return;
     var img = el("img", "cdbx-cubg-img");
-    img.alt = alt;
+    copyAttr(img, "alt", alt, { display: display });
     img.src = dataUrl;
     host.appendChild(img);
   }
@@ -2599,14 +2627,14 @@
     api.cuBackgroundRead().then(function (st) {
       status.remove();
       if (failed(st)) {
-        page.appendChild(el("div", "cdbx-error", "The configuration is unavailable: " + reason(st)));
+        page.appendChild(el("div", "cdbx-error", errorCopy("The configuration is unavailable: ", reason(st))));
         return;
       }
-      sub.textContent = intro + cubgApplies(st);
+      copyText(sub, intro + cubgApplies(st));
       drawCuBackground(panel, page, st);
     }, function (err) {
       status.className = "cdbx-error";
-      status.textContent = "The configuration is unavailable: " + (err && err.message ? err.message : String(err));
+      copyText(status, errorCopy("The configuration is unavailable: ", err));
     });
   }
 
@@ -2616,13 +2644,16 @@
     function redraw() { renderCuBackground(panel); }
     function save(arg, okText) {
       return api.cuBackgroundSet(arg).then(function (r) {
-        if (failed(r)) { toast("Could not save: " + reason(r), true); return; }
+        if (failed(r)) { toast(errorCopy("Could not save: ", reason(r)), true); return; }
         // The env map a settings file carried belongs to one display; the main
         // side drops it when the display changes and says so.
-        toast(okText + (r.envDropped ? " - the env map in the settings file was for the previous display and was removed" : ""));
+        toast(function () {
+          var message = tr(okText, { display: arg.display });
+          return message + (r.envDropped ? tr(" - the env map in the settings file was for the previous display and was removed") : "");
+        });
         redraw();
       }, function (err) {
-        toast("Could not save: " + (err && err.message ? err.message : String(err)), true);
+        toast(errorCopy("Could not save: ", err), true);
       });
     }
 
@@ -2656,7 +2687,7 @@
     var stList = el("div", "cdbx-list");
     var stRow = el("div", "cdbx-row");
     var stMain = el("div", "cdbx-row-main");
-    stMain.appendChild(el("div", "cdbx-id", cfg ? cubgName(cfg.kind, cfg.display) : "No display chosen"));
+    stMain.appendChild(el("div", "cdbx-id", cfg ? function () { return cubgName(cfg.kind, cfg.display); } : "No display chosen"));
     var stLine = el("div", "cdbx-state cdbx-cubg-status");
     stMain.appendChild(stLine);
     stMain.appendChild(el("div", "cdbx-note",
@@ -2668,7 +2699,7 @@
     var test = el("button", "cdbx-btn cdbx-cubg-test", "Test");
     test.type = "button";
     test.disabled = !cfg;
-    test.title = cfg ? "Take a screenshot and move the pointer on " + cfg.display : "Choose a display first";
+    copyAttr(test, "title", cfg ? "Take a screenshot and move the pointer on {display}" : "Choose a display first", { display: cfg && cfg.display });
     var refresh = el("button", "cdbx-btn cdbx-cubg-refresh", "Refresh");
     refresh.type = "button";
     refresh.addEventListener("click", redraw);
@@ -2692,46 +2723,54 @@
 
     var sw = st.enabled ? "On" : "Off";
     if (st.enabled && st.valid === false) {
-      stLine.textContent = "On, but the setting is invalid: " + st.error + " - Computer Use refuses to act until it is fixed or switched off.";
+      copyText(stLine, "On, but the setting is invalid: {error} - Computer Use refuses to act until it is fixed or switched off.", { error: st.error });
       stLine.classList.add("cdbx-warn");
     } else if (!cfg) {
-      stLine.textContent = sw + " - choose a display below.";
+      copyText(stLine, sw + " - choose a display below.");
     } else {
-      stLine.textContent = sw + " - checking " + cfg.display + "...";
+      composedText(stLine, function () { return tr("{state} - checking {display}...", { state: tr(sw), display: cfg.display }); });
       api.cuBackgroundProbe(cfg.kind, cfg.display).then(function (p) {
         var running = !failed(p) && p.running === true;
-        stLine.textContent = sw + " - " + (running ? (p.supported ? "running" : "running but not supported") : "not running") +
-          ": " + cubgProbeLine(p) + (st.enabled && !(running && p.supported) ? ". Computer Use refuses to act until it runs." : "");
+        composedText(stLine, function () {
+          var status = running ? (p.supported ? "running" : "running but not supported") : "not running";
+          var message = variant >= 0 && !running ? tr(sw) + " · " + cubgProbeLine(p)
+            : tr("{state} - {status}: {info}", { state: tr(sw), status: tr(status), info: cubgProbeLine(p) });
+          return message + (st.enabled && !(running && p.supported) ? tr(". Computer Use refuses to act until it runs.") : "");
+        });
         stLine.classList.toggle("cdbx-warn", !!st.enabled && !(running && p.supported));
       }, function (err) {
-        stLine.textContent = sw + " - could not check: " + (err && err.message ? err.message : String(err));
+        composedText(stLine, function () { return tr("{state} - could not check: {error}", { state: tr(sw), error: err && err.message || String(err) }); });
       });
     }
 
     test.addEventListener("click", function () {
       test.disabled = true;
       clear(testOut);
-      testOut.appendChild(el("div", "cdbx-note", "Testing " + cfg.display + "..."));
+      testOut.appendChild(el("div", "cdbx-note", "Testing {display}...", { display: cfg.display }));
       api.cuBackgroundTest().then(function (r) {
         test.disabled = false;
         clear(testOut);
         if (!r || !Array.isArray(r.steps)) {
-          testOut.appendChild(el("div", "cdbx-error", "Test failed: " + reason(r)));
+          testOut.appendChild(el("div", "cdbx-error", errorCopy("Test failed: ", reason(r))));
           return;
         }
         var ul = el("ul", "cdbx-cubg-steps");
         r.steps.forEach(function (s) {
-          ul.appendChild(el("li", s.ok ? null : "cdbx-warn",
-            (s.ok ? "ok   " : "FAIL ") + s.name + " (" + s.ms + " ms)" + (s.detail ? " - " + s.detail : "")));
+          ul.appendChild(el("li", s.ok ? null : "cdbx-warn", function () {
+            var detail = s.detail && s.ok ? String(s.detail).replace(" (taken under 2 s ago)", tr(" (taken under 2 s ago)")) : cubgError(s.detail);
+            return tr(s.ok ? "ok   " : "FAIL ") + tr(s.name) + " (" + s.ms + " ms)" + (detail ? " - " + detail : "");
+          }));
         });
-        testOut.appendChild(el("div", r.ok ? "cdbx-note" : "cdbx-note cdbx-warn",
-          r.ok ? "Test passed - Computer Use can work on " + r.display + "." : "Test failed: " + reason(r)));
+        testOut.appendChild(el("div", r.ok ? "cdbx-note" : "cdbx-note cdbx-warn", function () {
+          return r.ok ? tr("Test passed - Computer Use can work on {display}.", { display: r.display })
+            : tr("Test failed: ") + cubgError(reason(r), cfg.display);
+        }));
         testOut.appendChild(ul);
-        cubgImage(testOut, r.dataUrl, "Screenshot of " + r.display);
+        cubgImage(testOut, r.dataUrl, "Screenshot of {display}", r.display);
       }, function (err) {
         test.disabled = false;
         clear(testOut);
-        testOut.appendChild(el("div", "cdbx-error", "Test failed: " + (err && err.message ? err.message : String(err))));
+        testOut.appendChild(el("div", "cdbx-error", errorCopy("Test failed: ", err)));
       });
     });
 
@@ -2750,7 +2789,7 @@
     api.cuBackgroundCandidates().then(function (cr) {
       if (failed(cr)) {
         listNote.className = "cdbx-error";
-        listNote.textContent = "Could not list displays: " + reason(cr);
+        copyText(listNote, errorCopy("Could not list displays: ", reason(cr)));
         return;
       }
       var cands = cr.candidates || [];
@@ -2763,7 +2802,7 @@
       }, function () { cubgRecipes(recipes, {}, cands); });
     }, function (err) {
       listNote.className = "cdbx-error";
-      listNote.textContent = "Could not list displays: " + (err && err.message ? err.message : String(err));
+      copyText(listNote, errorCopy("Could not list displays: ", err));
     });
 
     // Candidate probes, two at a time: each one runs up to five bridge
@@ -2791,8 +2830,10 @@
       var node = el("div", "cdbx-row");
       var main = el("div", "cdbx-row-main");
       var chosen = cfg && cfg.kind === c.kind && cfg.display === c.display;
-      main.appendChild(el("div", "cdbx-id", (c.own ? "Display 1 - your desktop (" + c.display + ")" : cubgName(c.kind, c.display)) +
-        (chosen ? " - chosen" : "")));
+      main.appendChild(el("div", "cdbx-id", function () {
+        var display = c.own ? tr("Display 1 - your desktop ({display})", { display: c.display }) : cubgName(c.kind, c.display);
+        return display + (chosen ? tr(" - chosen") : "");
+      }));
       var line = el("div", "cdbx-state");
       main.appendChild(line);
       node.appendChild(main);
@@ -2818,15 +2859,15 @@
 
       copyText(line, "Checking...");
       probeLimited(c.kind, c.display).then(function (p) {
-        line.textContent = cubgProbeLine(p);
+        composedText(line, function () { return cubgProbeLine(p); });
         if (!failed(p) && p.running === true && p.supported === false) {
           line.classList.add("cdbx-warn");
           pick.disabled = true;
-          pick.title = p.reason || "not supported";
+          copyAttr(pick, "title", p.reason || "not supported");
         }
         if (!failed(p) && p.running === true) cubgRestrictions(extra, p);
       }, function (err) {
-        line.textContent = "Could not check: " + (err && err.message ? err.message : String(err));
+        copyText(line, errorCopy("Could not check: ", err));
       });
 
       // On demand only: a screenshot of every display on open would be a
@@ -2839,12 +2880,12 @@
           prev.disabled = false;
           copyText(prev, "Refresh preview");
           clear(shot);
-          if (failed(t)) { shot.appendChild(el("div", "cdbx-note cdbx-warn", "No preview: " + reason(t))); return; }
-          cubgImage(shot, t.dataUrl, "Preview of " + c.display);
+          if (failed(t)) { shot.appendChild(el("div", "cdbx-note cdbx-warn", errorCopy("No preview: ", reason(t)))); return; }
+          cubgImage(shot, t.dataUrl, "Preview of {display}", c.display);
         }, function (err) {
           prev.disabled = false;
           clear(shot);
-          shot.appendChild(el("div", "cdbx-note cdbx-warn", "No preview: " + (err && err.message ? err.message : String(err))));
+          shot.appendChild(el("div", "cdbx-note cdbx-warn", errorCopy("No preview: ", err)));
         });
       });
 
@@ -2852,7 +2893,7 @@
         if (pick.disabled) return;
         pick.disabled = true;
         save({ enabled: true, kind: c.kind, display: c.display },
-          c.display + " chosen and switched on - " + (cubgKwin(st)
+          "{display} chosen and switched on - " + (cubgKwin(st)
             ? "restart the app for it to take effect on this KDE session" : "applies from the next Computer Use start"));
       });
       return wrap;
@@ -2980,15 +3021,17 @@
     var busy = false, locked = true;
     function show(res) {
       if (failed(res) || !Array.isArray(res.entries)) {
-        state.textContent = "Unavailable: " + reason(res); return;
+        copyText(state, errorCopy("Unavailable: ", reason(res))); return;
       }
       locked = !!res.lockedByJsonc;
       area.value = res.entries.join("\n");
       area.disabled = locked; save.disabled = locked;
-      state.textContent = (res.warning || (res.entries.length + " additional trusted author(s)")) +
-        (locked ? " - set in claude-desktop-extra.jsonc; edit that file to change this" : " - applies live");
+      composedText(state, function () {
+        return (res.warning ? tr(res.warning) : tr("{count} additional trusted author(s)", res.entries.length)) +
+          tr(locked ? " - set in claude-desktop-extra.jsonc; edit that file to change this" : " - applies live");
+      });
     }
-    api.autoFixAuthorRead().then(show, function (e) { state.textContent = "Unavailable: " + String(e); });
+    api.autoFixAuthorRead().then(show, function (e) { copyText(state, errorCopy("Unavailable: ", String(e))); });
     save.addEventListener("click", function () {
       if (busy || locked) return;
       var entries = area.value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
@@ -2997,13 +3040,13 @@
         busy = false;
         if (failed(res)) {
           area.disabled = locked; save.disabled = locked;
-          state.textContent = "Could not save trusted authors: " + reason(res); return;
+          copyText(state, errorCopy("Could not save trusted authors: ", reason(res))); return;
         }
         show(res);
         toast("Trusted Auto-fix authors saved");
       }, function (e) {
         busy = false; area.disabled = locked; save.disabled = locked;
-        state.textContent = "Could not save trusted authors: " + String(e);
+        copyText(state, errorCopy("Could not save trusted authors: ", String(e)));
       });
     });
     return { head: head, host: host, spec: spec };
@@ -3055,7 +3098,7 @@
     var busy = false, locked = true;
     function show(res) {
       if (failed(res) || typeof res.text !== "string") {
-        state.textContent = "Unavailable: " + reason(res); return;
+        copyText(state, errorCopy("Unavailable: ", reason(res))); return;
       }
       locked = !!res.lockedByJsonc;
       if (typeof res.max === "number" && res.max > 0) area.maxLength = res.max;
@@ -3069,7 +3112,7 @@
           (locked ? tr(" - set in claude-desktop-extra.jsonc; edit that file to change this") : "");
       });
     }
-    api.codeInstructionsRead().then(show, function (e) { state.textContent = "Unavailable: " + String(e); });
+    api.codeInstructionsRead().then(show, function (e) { copyText(state, errorCopy("Unavailable: ", String(e))); });
     save.addEventListener("click", function () {
       if (busy || locked) return;
       busy = true; save.disabled = true; area.disabled = true; copyText(state, "Saving...");
@@ -3077,13 +3120,13 @@
         busy = false;
         if (failed(res)) {
           area.disabled = locked; save.disabled = locked;
-          state.textContent = "Could not save the instructions: " + reason(res); return;
+          copyText(state, errorCopy("Could not save the instructions: ", reason(res))); return;
         }
         show(res);
         toast(res.text ? "Code session instructions saved" : "Code session instructions cleared");
       }, function (e) {
         busy = false; area.disabled = locked; save.disabled = locked;
-        state.textContent = "Could not save the instructions: " + String(e);
+        copyText(state, errorCopy("Could not save the instructions: ", String(e)));
       });
     });
     return { head: head, host: host, spec: spec };
@@ -3337,7 +3380,7 @@
           input.value = String(pct(saved));
           show(saved);
           preview(saved);
-          toast("Could not change the transparency: " + reason(r), true);
+          toast(errorCopy("Could not change the transparency: ", reason(r)), true);
           return;
         }
         saved = typeof r.level === "number" ? r.level : l;
@@ -3345,11 +3388,11 @@
         input.value = String(pct(saved));
         show(saved);
         hint.textContent = idleHint();
-        if (!live()) toast("Transparency " + pct(saved) + "% saved - it applies once the transparent window is active");
+        if (!live()) toast("Transparency {value}% saved - it applies once the transparent window is active", false, { value: pct(saved) });
       }, function (err) {
         input.value = String(pct(saved));
         show(saved);
-        toast("Could not change the transparency: " + (err && err.message ? err.message : String(err)), true);
+        toast(errorCopy("Could not change the transparency: ", err), true);
       });
     });
 
@@ -3434,12 +3477,12 @@
         if (failed(res)) {
           restart.disabled = false;
           copyText(restart, "Restart now");
-          toast("Could not restart: " + reason(res), true);
+          toast(errorCopy("Could not restart: ", reason(res)), true);
         }
       }, function (err) {
         restart.disabled = false;
         copyText(restart, "Restart now");
-        toast("Could not restart: " + (err && err.message ? err.message : String(err)), true);
+        toast(errorCopy("Could not restart: ", err), true);
       });
     });
     return restart;
@@ -3601,13 +3644,15 @@
       select.disabled = save.disabled = busy || locked; custom.disabled = busy || locked || !isCustom;
     }
     function show(res) {
-      if (failed(res)) { state.textContent = "Unavailable: " + reason(res); controls(); return; }
+      if (failed(res)) { copyText(state, errorCopy("Unavailable: ", reason(res))); controls(); return; }
       locked = !!res.lockedByJsonc;
       select.value = [0, 5, 15, 30, 60].indexOf(res.minutes) >= 0 ? String(res.minutes) : "custom";
       custom.value = String(res.minutes || 1); controls();
-      state.textContent = (res.warning ? res.warning + ". " : "") +
-        (res.minutes ? res.minutes + " minutes after confirmation" : "Immediate (native behavior)") +
-        (locked ? " - set in claude-desktop-extra.jsonc; edit that file to change this" : " - applies live");
+      composedText(state, function () {
+        return (res.warning ? tr(res.warning) + (variant < 0 ? ". " : "。") : "") +
+          (res.minutes ? tr("{count} minutes after confirmation", res.minutes) : tr("Immediate (native behavior)")) +
+          tr(locked ? " - set in claude-desktop-extra.jsonc; edit that file to change this" : " - applies live");
+      });
     }
     select.addEventListener("change", controls);
     save.addEventListener("click", function () {
@@ -3619,13 +3664,13 @@
       busy = true; controls(); copyText(state, "Saving...");
       api.autoArchiveGraceSet(minutes).then(function (res) {
         busy = false;
-        if (failed(res)) { controls(); state.textContent = "Could not save delay: " + reason(res); return; }
+        if (failed(res)) { controls(); copyText(state, errorCopy("Could not save delay: ", reason(res))); return; }
         show(res); toast("Archive delay saved");
-      }, function (error) { busy = false; controls(); state.textContent = "Could not save delay: " + String(error); });
+      }, function (error) { busy = false; controls(); copyText(state, errorCopy("Could not save delay: ", String(error))); });
     });
     [label, select, customLabel, custom, save, state].forEach(function (node) { main.appendChild(node); });
     row.appendChild(main); host.appendChild(row); panel.appendChild(head); panel.appendChild(host); controls();
-    api.autoArchiveGraceRead().then(show, function (error) { state.textContent = "Unavailable: " + String(error); });
+    api.autoArchiveGraceRead().then(show, function (error) { copyText(state, errorCopy("Unavailable: ", String(error))); });
     return { head: head, host: host, spec: spec };
   }
 
@@ -3829,14 +3874,17 @@
       template.disabled = busy; saveTpl.disabled = busy; resetTpl.disabled = busy;
     }
     function show(res) {
-      if (failed(res)) { state.textContent = "Unavailable: " + reason(res); return; }
+      if (failed(res)) { copyText(state, errorCopy("Unavailable: ", reason(res))); return; }
       last = res;
       site.value = res.site || ""; email.value = res.email || ""; token.value = "";
       template.value = res.template || res.defaultTemplate || "";
       fillScopes(res.scopes);
-      copyText(state, !res.keyringOk
-        ? "The system keyring is not available (" + (res.keyringBackend || "unknown") + "), so a token cannot be stored. Start GNOME Keyring or KWallet and restart Claude."
-        : res.tokenSet ? "Token saved, encrypted by the system keyring." : "No token saved.");
+      composedText(state, function () {
+        return !res.keyringOk
+          ? tr("The system keyring is not available ({backend}), so a token cannot be stored. Start GNOME Keyring or KWallet and restart Claude.",
+            { backend: res.keyringBackend || tr("unknown") })
+          : tr(res.tokenSet ? "Token saved, encrypted by the system keyring." : "No token saved.");
+      });
       controls();
     }
     function run(promise, done) {
@@ -3849,10 +3897,13 @@
       if (token.value) fields.token = token.value;
       var hadToken = !!(last && last.tokenSet), oldSite = last ? last.site || "" : "";
       run(api.jiraPrefSet(fields), function (res) {
-        if (failed(res)) { state.textContent = "Could not save: " + reason(res); return; }
+        if (failed(res)) { copyText(state, errorCopy("Could not save: ", reason(res))); return; }
         show(res);
         if (hadToken && !fields.token && !res.tokenSet && (res.site || "") !== oldSite) {
-          state.textContent = "The site changed, so the saved token was cleared. Enter the API token for " + (res.site || "the new site") + " and save again.";
+          composedText(state, function () {
+            return tr("The site changed, so the saved token was cleared. Enter the API token for {site} and save again.",
+              { site: res.site || tr("the new site") });
+          });
           toast("Jira site saved; the token was cleared");
           return;
         }
@@ -3861,7 +3912,7 @@
     });
     forget.addEventListener("click", function () {
       run(api.jiraPrefSet({ token: null }), function (res) {
-        if (failed(res)) { state.textContent = "Could not forget the token: " + reason(res); return; }
+        if (failed(res)) { copyText(state, errorCopy("Could not forget the token: ", reason(res))); return; }
         show(res); toast("Jira token forgotten");
       });
     });
@@ -3869,20 +3920,23 @@
       copyText(state, "Testing...");
       showChecks(null);
       run(api.jiraPrefTest(), function (res) {
-        if (failed(res)) { state.textContent = "Test failed: " + reason(res); return; }
-        state.textContent = "Connected as " + (res.displayName || "your Atlassian account") + (res.token ? " \u00b7 " + res.token + " token" : "");
+        if (failed(res)) { copyText(state, errorCopy("Test failed: ", reason(res))); return; }
+        composedText(state, function () {
+          return tr("Connected as {name}", { name: res.displayName || tr("your Atlassian account") }) +
+            (res.token ? tr(" · {kind} token", { kind: res.token }) : "");
+        });
         showChecks(res.checks);
       });
     });
     saveTpl.addEventListener("click", function () {
       run(api.jiraPrefSet({ template: template.value }), function (res) {
-        if (failed(res)) { toast("Could not save the template: " + reason(res), true); return; }
+        if (failed(res)) { toast(errorCopy("Could not save the template: ", reason(res)), true); return; }
         show(res); toast("Prompt template saved");
       });
     });
     resetTpl.addEventListener("click", function () {
       run(api.jiraPrefSet({ template: null }), function (res) {
-        if (failed(res)) { toast("Could not reset the template: " + reason(res), true); return; }
+        if (failed(res)) { toast(errorCopy("Could not reset the template: ", reason(res)), true); return; }
         show(res); toast("Prompt template reset");
       });
     });
@@ -3894,7 +3948,7 @@
       setTimeout(function () { api.jiraPrefRead().then(show, function () {}); }, 300);
     });
     controls();
-    api.jiraPrefRead().then(show, function (e) { state.textContent = "Unavailable: " + String(e); });
+    api.jiraPrefRead().then(show, function (e) { copyText(state, errorCopy("Unavailable: ", String(e))); });
     return row;
   }
 
@@ -3954,11 +4008,11 @@
     forget.addEventListener("click", function () {
       forget.disabled = true;
       api.sessionStartAlwaysAllowForget().then(function (res) {
-        if (failed(res)) { toast("Could not forget the approvals: " + reason(res), true); refresh(); return; }
+        if (failed(res)) { toast(errorCopy("Could not forget the approvals: ", reason(res)), true); refresh(); return; }
         show(res);
         toast("Remembered session-start approvals forgotten");
       }, function (err) {
-        toast("Could not forget the approvals: " + (err && err.message ? err.message : String(err)), true);
+        toast(errorCopy("Could not forget the approvals: ", err), true);
         refresh();
       });
     });
@@ -4004,6 +4058,7 @@
     return renderToggleRow(panel, {
       section: "Options",
       title: "Computer Use: read app controls (accessibility)",
+      summary: "Turn on desktop accessibility during Computer Use to read buttons and form fields. Claude restores the previous setting afterwards.",
       // Under the Options heading renderCu draws.
       sharedSection: true,
       badge: "Experimental",
@@ -4152,18 +4207,20 @@
         api.themesSetOverlay(name).then(function (r) {
           if (failed(r)) {
             busy(false);
-            toast("Could not change the overlay: " + reason(r), true);
+            toast(errorCopy("Could not change the overlay: ", reason(r)), true);
             return;
           }
           fetchState().then(function () {
             draw();
-            var where = r.saved || "the config file";
-            toast(state.overlay ? "Overlay " + labelOf(state.overlay) + " on - saved to " + where
-                                : "Overlay off - saved to " + where);
+            var theme = state.overlay && labelOf(state.overlay);
+            toast(function () {
+              return tr(theme ? "Overlay {name} on - saved to {path}" : "Overlay off - saved to {path}",
+                { name: theme, path: r.saved || tr("the config file") });
+            });
           });
         }, function (err) {
           busy(false);
-          toast("Could not change the overlay: " + (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not change the overlay: ", err), true);
         });
       }
 
@@ -4311,23 +4368,23 @@
         api.themesSetBackdrop(val).then(function (r) {
           if (failed(r)) {
             select.disabled = false;
-            toast("Could not change the backdrop: " + reason(r), true);
+            toast(errorCopy("Could not change the backdrop: ", reason(r)), true);
             return;
           }
           fetchState().then(function () {
             draw();
-            var where = r.saved || "the config file";
             var chosen = state.effective ? entryOf(state.effective) : null;
             var msg = state.backdrop === "off"
-              ? "Backdrop off - saved to " + where
+              ? "Backdrop off - saved to {path}"
               : state.backdrop
-                ? "Backdrop " + ((chosen && chosen.displayName) || state.backdrop) + " - saved to " + where
-                : "Backdrop follows theme - saved to " + where;
-            toast(msg);
+                ? "Backdrop {name} - saved to {path}"
+                : "Backdrop follows theme - saved to {path}";
+            var name = (chosen && chosen.displayName) || state.backdrop;
+            toast(function () { return tr(msg, { name: name, path: r.saved || tr("the config file") }); });
           });
         }, function (err) {
           select.disabled = false;
-          toast("Could not change the backdrop: " + (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not change the backdrop: ", err), true);
         });
       });
       aside.appendChild(select);
@@ -4430,7 +4487,7 @@
 
     function describe(unit) { return unit === "C" ? "Celsius" : "Fahrenheit (default)"; }
     api.systemInfoUnitRead().then(function (res) {
-      if (failed(res)) { state.textContent = "Unavailable: " + reason(res); return; }
+      if (failed(res)) { copyText(state, errorCopy("Unavailable: ", reason(res))); return; }
       select.value = res.unit === "C" ? "C" : "F";
       if (res.lockedByJsonc) { state.textContent = describe(select.value) + " - set in claude-desktop-extra.jsonc"; return; }
       copyText(state, describe(select.value));
@@ -4440,7 +4497,7 @@
         function fail(msg) {
           select.disabled = false;
           select.value = next === "C" ? "F" : "C";
-          toast("Could not change the temperature unit: " + msg, true);
+          toast(errorCopy("Could not change the temperature unit: ", msg), true);
         }
         select.disabled = true;
         api.systemInfoUnitSet(next).then(function (r) {
@@ -4450,7 +4507,7 @@
           toast(next === "C" ? "Temperature in Celsius" : "Temperature in Fahrenheit");
         }, function (err) { fail(err && err.message ? err.message : String(err)); });
       });
-    }, function (err) { state.textContent = "Unavailable: " + (err && err.message ? err.message : String(err)); });
+    }, function (err) { copyText(state, errorCopy("Unavailable: ", err)); });
     return row;
   }
 
@@ -4510,7 +4567,7 @@
     api.themesList().then(function (result) {
       if (failed(result)) {
         status.className = "cdbx-error";
-        status.textContent = "Themes are unavailable: " + reason(result);
+        copyText(status, errorCopy("Themes are unavailable: ", reason(result)));
         return;
       }
       status.remove();
@@ -4574,7 +4631,7 @@
         node.addEventListener("click", function () {
           api.themesApply(entry.name).then(function (res) {
             if (failed(res)) {
-              toast("Could not apply " + entry.displayName + ": " + reason(res), true);
+              toast(errorCopy("Could not apply {name}: ", reason(res), { name: entry.displayName }), true);
               return;
             }
             active = entry.name;
@@ -4586,9 +4643,9 @@
               savePath = res.saved;
               drawSaveRow();
             }
-            toast("Applied " + entry.displayName + " - saved to " + (res.saved || "the config file"));
+            toast(function () { return tr("Applied {name} - saved to {path}", { name: entry.displayName, path: res.saved || tr("the config file") }); });
           }, function (err) {
-            toast("Could not apply " + entry.displayName + ": " + (err && err.message ? err.message : String(err)), true);
+            toast(errorCopy("Could not apply {name}: ", err, { name: entry.displayName }), true);
           });
         });
         return node;
@@ -4646,7 +4703,7 @@
       }
     }, function (err) {
       status.className = "cdbx-error";
-      status.textContent = "Themes are unavailable: " + (err && err.message ? err.message : String(err));
+      copyText(status, errorCopy("Themes are unavailable: ", err));
     });
   }
 
@@ -4851,14 +4908,14 @@
     api.customModelsConfig().then(function (state) {
       if (failed(state)) {
         status.className = "cdbx-error";
-        status.textContent = "The configuration is unavailable: " + reason(state);
+        copyText(status, errorCopy("The configuration is unavailable: ", reason(state)));
         return;
       }
       status.remove();
       drawModels(panel, state);
     }, function (err) {
       status.className = "cdbx-error";
-      status.textContent = "The configuration is unavailable: " + (err && err.message ? err.message : String(err));
+      copyText(status, errorCopy("The configuration is unavailable: ", err));
     });
   }
 
@@ -4909,7 +4966,7 @@
   // The Models page test line: {text, bad}. o is the test result's ollama
   // field ({context, gpuPercent, window}); without one the line is as before.
   function modelsTestText(id, r) {
-    var head = "Provider " + id + " answered (" + r.model + ", HTTP " + r.status + ")";
+    var head = tr("Provider {provider} answered ({model}, HTTP {status})", { provider: id, model: r.model, status: r.status });
     var o = r && r.ollama;
     if (!o || typeof o !== "object" || !validOllamaContext(o.context)) return { text: head, bad: false };
     var ctx = fmtTokens(o.context);
@@ -4972,12 +5029,12 @@
     // The last state drawn, for messages that depend on the switch.
     var lastState = state;
     function offHint() {
-      return lastState && lastState.configured && !lastState.enabled ? " - turn custom models on above to list it" : "";
+      return lastState && lastState.configured && !lastState.enabled ? tr(" - turn custom models on above to list it") : "";
     }
     // Every write comes back with the fresh state, so the panel simply
     // redraws from what the main side reports rather than patching the DOM.
     function refresh(res) {
-      if (failed(res)) { toast("Could not save: " + reason(res), true); return false; }
+      if (failed(res)) { toast(errorCopy("Could not save: ", reason(res)), true); return false; }
       lastState = res;
       clear(host);
       draw(res);
@@ -4986,7 +5043,7 @@
     function call(name) {
       var args = Array.prototype.slice.call(arguments, 1);
       return api[name].apply(api, args).then(refresh, function (err) {
-        toast("Could not save: " + (err && err.message ? err.message : String(err)), true);
+        toast(errorCopy("Could not save: ", err), true);
         return false;
       });
     }
@@ -5013,15 +5070,21 @@
       } else if (st.enabled) {
         // Agrees with the routing state: models are only in the picker while
         // the local forwarder routes them.
-        var what = n + " model" + (n === 1 ? "" : "s") + " from " + usable + " provider" + (usable === 1 ? "" : "s");
         var rs = st.routing;
-        stateLine.textContent = (!rs || rs.ok ? "On - " + what + " in the Code picker"
-          : rs.starting ? "On - " + what + "; they are listed once the local forwarder has started"
-          : "On, but not listed right now - " + what + " configured; the note below says why") +
-          (st.lockedByJsonc ? " (switch set in claude-desktop-extra.jsonc)" : "");
+        composedText(stateLine, function () {
+          var models = tr(n === 1 ? "{count} model" : "{count} models", n);
+          var providers = tr(usable === 1 ? "{count} provider" : "{count} providers", usable);
+          var what = tr("{models} from {providers}", { models: models, providers: providers });
+          var line = !rs || rs.ok ? "On - {what} in the Code picker"
+            : rs.starting ? "On - {what}; they are listed once the local forwarder has started"
+            : "On, but not listed right now - {what} configured; the note below says why";
+          return tr(line, { what: what }) + (st.lockedByJsonc ? tr(" (switch set in claude-desktop-extra.jsonc)") : "");
+        });
       } else {
-        stateLine.textContent = "Off - " + n + " model" + (n === 1 ? "" : "s") + " configured but not listed" +
-          (st.lockedByJsonc ? " (switch set in claude-desktop-extra.jsonc)" : "");
+        composedText(stateLine, function () {
+          return tr("Off - {what} configured but not listed", { what: tr(n === 1 ? "{count} model" : "{count} models", n) }) +
+            (st.lockedByJsonc ? tr(" (switch set in claude-desktop-extra.jsonc)") : "");
+        });
       }
       stMain.appendChild(stateLine);
       if (st.configured && !st.enabled) {
@@ -5040,7 +5103,7 @@
           : st.routing.starting
             ? el("div", "cdbx-note cdbx-models-routing", "The local forwarder for these models is starting.")
             : el("div", "cdbx-note cdbx-models-warn cdbx-models-routing",
-              "These models are not listed right now: " + (st.routing.reason || "the local forwarder is not running") + "."));
+              function () { return tr("These models are not listed right now: {reason}.", { reason: tr(st.routing.reason || "the local forwarder is not running") }); }));
       }
       stRow.appendChild(stMain);
       var stAside = el("div", "cdbx-row-aside");
@@ -5056,7 +5119,7 @@
         if (flip.disabled) return;
         flip.disabled = true;
         api.customModelsSet(!st.enabled).then(function (r) {
-          if (failed(r)) { flip.disabled = false; toast("Could not change custom models: " + reason(r), true); return; }
+          if (failed(r)) { flip.disabled = false; toast(errorCopy("Could not change custom models: ", reason(r)), true); return; }
           toast(st.enabled ? "Custom models off - open sessions stop routing now; the picker is stock again on the next reload"
             : "Custom models on - reload the Code tab to see them in the picker");
           call("customModelsConfig");
@@ -5090,7 +5153,7 @@
           // Cancelable: the DOM tests listen and stop the real reload.
           if (!document.dispatchEvent(new CustomEvent("cdbx:reload", { cancelable: true }))) return;
           setTimeout(function () {
-            try { window.location.reload(); } catch (e) { toast("Could not reload: " + (e && e.message ? e.message : String(e)), true); }
+            try { window.location.reload(); } catch (e) { toast(errorCopy("Could not reload: ", e), true); }
           }, 120);
         });
         host.appendChild(reload);
@@ -5101,29 +5164,26 @@
       h.appendChild(el("span", "cdbx-sec-t", "Providers"));
       h.appendChild(el("span", "cdbx-sec-n", String((st.providers || []).length)));
       host.appendChild(h);
-      if (!(st.providers || []).length) {
-        host.appendChild(el("div", "cdbx-empty", "None yet."));
-      }
       (st.providers || []).forEach(function (p) { host.appendChild(providerCard(p, st)); });
 
       // --- add a provider: a button, the form opens under it like Add a model
-      var addProv = el("button", "cdbx-btn cdbx-models-add-provider", "Add a provider");
+      var addProv = el("button", "cdbx-btn cdbx-sec-act cdbx-models-add-provider", "Add a provider");
       addProv.type = "button";
       addProv.addEventListener("click", function () {
         if (host.querySelector(".cdbx-models-form-provider-new")) return;
         var f = providerForm(null, st);
         f.classList.add("cdbx-models-form-provider-new");
-        host.insertBefore(f, addProv.nextSibling);
+        host.insertBefore(f, h.nextSibling);
       });
-      host.appendChild(addProv);
+      h.appendChild(addProv);
 
       // --- web search: one app-wide choice ------------------------------------
       // The CLI answers every web search with a separate one-tool request to a
       // small Anthropic model, whatever the session's model. This picks the
       // custom model that request goes to instead - or leaves it to Anthropic.
-      var hw = el("div", "cdbx-sec-h");
-      hw.appendChild(el("span", "cdbx-sec-t", "Web search"));
-      host.appendChild(hw);
+      var defaults = el("div", "cdbx-sec-h");
+      defaults.appendChild(el("span", "cdbx-sec-t", "Model defaults"));
+      host.appendChild(defaults);
       var wsRow = el("div", "cdbx-row");
       var wsMain = el("div", "cdbx-row-main");
       wsMain.appendChild(el("div", "cdbx-id", "Web search model"));
@@ -5158,8 +5218,8 @@
       wsSel.addEventListener("change", function () {
         wsSel.disabled = true;
         call("customModelsWebSearchSet", wsSel.value).then(function (okd) {
-          if (okd) toast(wsSel.value ? "Web searches now go to " + wsSel.options[wsSel.selectedIndex].textContent
-            : "Web searches back on Anthropic's default");
+          if (okd) toast(wsSel.value ? "Web searches now go to {model}" : "Web searches back on Anthropic's default",
+            false, { model: wsSel.options[wsSel.selectedIndex].textContent });
           else wsSel.disabled = false;
         });
       });
@@ -5170,9 +5230,6 @@
       // --- small/fast model: the CLI's ANTHROPIC_SMALL_FAST_MODEL slot --------
       // Covers WebFetch page synthesis, the mid-turn intent classifier, and -
       // when the web-search model above is unset - the web-search sub-request.
-      var hf = el("div", "cdbx-sec-h");
-      hf.appendChild(el("span", "cdbx-sec-t", "Small / fast model"));
-      host.appendChild(hf);
       var sfRow = el("div", "cdbx-row");
       var sfMain = el("div", "cdbx-row-main");
       sfMain.appendChild(el("div", "cdbx-id", "Small / fast model"));
@@ -5206,8 +5263,8 @@
       sfSel.addEventListener("change", function () {
         sfSel.disabled = true;
         call("customModelsSmallFastSet", sfSel.value).then(function (okd) {
-          if (okd) toast(sfSel.value ? "Small/fast work now goes to " + sfSel.options[sfSel.selectedIndex].textContent
-            : "Small/fast work back on Anthropic's default");
+          if (okd) toast(sfSel.value ? "Small/fast work now goes to {model}" : "Small/fast work back on Anthropic's default",
+            false, { model: sfSel.options[sfSel.selectedIndex].textContent });
           else sfSel.disabled = false;
         });
       });
@@ -5220,9 +5277,6 @@
       // says which; the model form edits it). Two app-wide choices here: the
       // model of the sub-agents that name none, and the system-prompt line.
       // Both are handed to the CLI when a session opens, unlike the routing.
-      var hs = el("div", "cdbx-sec-h");
-      hs.appendChild(el("span", "cdbx-sec-t", "Sub-agents"));
-      host.appendChild(hs);
       var saRow = el("div", "cdbx-row");
       var saMain = el("div", "cdbx-row-main");
       saMain.appendChild(el("div", "cdbx-id", "Default sub-agent model"));
@@ -5251,14 +5305,18 @@
       saSel.addEventListener("change", function () {
         saSel.disabled = true;
         call("customModelsSubagentSet", saSel.value).then(function (okd) {
-          if (okd) toast(saSel.value ? "New sessions run unnamed sub-agents on " + saSel.options[saSel.selectedIndex].textContent
-            : "Unnamed sub-agents back on Claude Code's default");
+          if (okd) toast(saSel.value ? "New sessions run unnamed sub-agents on {model}" : "Unnamed sub-agents back on Claude Code's default",
+            false, { model: saSel.options[saSel.selectedIndex].textContent });
           else saSel.disabled = false;
         });
       });
       saAside.appendChild(saSel);
       saRow.appendChild(saAside);
       host.appendChild(saRow);
+
+      var sessionOptions = el("div", "cdbx-sec-h");
+      sessionOptions.appendChild(el("span", "cdbx-sec-t", "Session options"));
+      host.appendChild(sessionOptions);
 
       var anRow = el("div", "cdbx-row");
       var anMain = el("div", "cdbx-row-main");
@@ -5344,7 +5402,7 @@
       var card = el("div", "cdbx-models-card" + (p.locked ? " cdbx-models-locked" : ""));
       var head = el("div", "cdbx-row");
       var main = el("div", "cdbx-row-main");
-      main.appendChild(literal("div", "cdbx-id", p.id + (p.locked ? " - set in claude-desktop-extra.jsonc" : "")));
+      main.appendChild(literal("div", "cdbx-id cdbx-code", p.id + (p.locked ? " - set in claude-desktop-extra.jsonc" : "")));
       main.appendChild(el("div", "cdbx-note", p.baseUrl +
         (p.native ? " - Anthropic's API on your API credit: the CLI's requests go as they are (prompt caching kept), " +
           "Claude models listed as claude-" + p.id + "-<model> next to the subscription's" : "") +
@@ -5384,7 +5442,9 @@
             p.shadowed.forEach(function (id) {
               chain = chain.then(function (okd) { return okd ? call("customModelsModelDelete", p.id, id) : false; });
             });
-            chain.then(function (okd) { if (okd) toast("Removed " + p.shadowed.join(", ") + " from " + p.id); });
+            chain.then(function (okd) {
+              if (okd) toast("Removed {models} from {provider}", false, { models: p.shadowed.join(", "), provider: p.id });
+            });
           });
           sh.appendChild(shRm);
         }
@@ -5402,26 +5462,27 @@
       copyAttr(test, "title", "Send a minimal request to the first model" +
         (p.keyNotNeeded === true || (p.noKey && p.keySource === "none") ? " (no key needed)" : " with the stored key"));
       function showTest(text, bad) {
-        testLine.textContent = text;
+        var provider = { provider: p.id };
+        copyText(testLine, text, provider);
         testLine.className = "cdbx-note cdbx-models-testline" + (bad ? " cdbx-models-warn" : "");
         testLine.hidden = false;
-        toast(text, bad);
+        toast(text, bad, provider);
       }
       test.addEventListener("click", function () {
         // Never a silent button: what is missing is said instead.
-        if (!p.keyOk) { showTest("Provider " + p.id + ": no API key - edit the provider and paste one", true); return; }
-        if (!p.models.length) { showTest("Provider " + p.id + ": add a model first (test sends a minimal request to the first model)", true); return; }
+        if (!p.keyOk) { showTest("Provider {provider}: no API key - edit the provider and paste one", true); return; }
+        if (!p.models.length) { showTest("Provider {provider}: add a model first (test sends a minimal request to the first model)", true); return; }
         test.disabled = true;
         copyText(test, "testing...");
         api.customModelsTest(p.id).then(function (r) {
           test.disabled = false;
           copyText(test, "test");
-          if (failed(r)) showTest("Provider " + p.id + ": " + reason(r), true);
-          else { var tt = modelsTestText(p.id, r); showTest(tt.text, tt.bad); }
+          if (failed(r)) showTest(errorCopy("Provider {provider}: ", reason(r), { provider: p.id }), true);
+          else showTest(function () { return modelsTestText(p.id, r).text; }, modelsTestText(p.id, r).bad);
         }, function (err) {
           test.disabled = false;
           copyText(test, "test");
-          showTest("Provider " + p.id + ": " + (err && err.message ? err.message : String(err)), true);
+          showTest(errorCopy("Provider {provider}: ", err, { provider: p.id }), true);
         });
       });
       aside.appendChild(test);
@@ -5446,7 +5507,7 @@
             return;
           }
           call("customModelsProviderDelete", p.id).then(function (okd) {
-            if (okd) toast("Provider " + p.id + " removed");
+            if (okd) toast("Provider {provider} removed", false, { provider: p.id });
           });
         });
         aside.appendChild(del);
@@ -5460,7 +5521,7 @@
       p.models.forEach(function (m) {
         var row = el("div", "cdbx-row");
         var rm = el("div", "cdbx-row-main");
-        rm.appendChild(literal("div", "cdbx-id", m.name + (m.name !== m.id && m.name.indexOf(m.id + " (") !== 0 ? "  (" + m.id + ")" : "")));
+        rm.appendChild(literal("div", "cdbx-id cdbx-code", m.name + (m.name !== m.id && m.name.indexOf(m.id + " (") !== 0 ? "  (" + m.id + ")" : "")));
         var traits = [];
         traits.push("in the picker as " + (Array.isArray(m.listedAs) && m.listedAs.length ? m.listedAs.join(" and ") : m.alias));
         traits.push(m.context === "1m" ? "1M context" : m.context === "both" ? "200k and a 1M twin" : (m.context || "200k") + " context");
@@ -5484,7 +5545,7 @@
           md.type = "button";
           md.addEventListener("click", function () {
             call("customModelsModelDelete", p.id, m.id).then(function (okd) {
-              if (okd) toast("Model " + m.id + " removed from " + p.id);
+              if (okd) toast("Model {model} removed from {provider}", false, { model: m.id, provider: p.id });
             });
           });
           ra.appendChild(md);
@@ -5501,7 +5562,7 @@
         fetchBtn.type = "button";
         copyAttr(fetchBtn, "title", "Ask the provider which models it serves");
         fetchBtn.addEventListener("click", function () {
-          if (!p.keyOk) { toast("Provider " + p.id + ": no API key - edit the provider and paste one before fetching its models", true); return; }
+          if (!p.keyOk) { toast("Provider {provider}: no API key - edit the provider and paste one before fetching its models", true, { provider: p.id }); return; }
           var old = card.querySelector(".cdbx-models-fetched");
           if (old) old.remove();
           fetchBtn.disabled = true;
@@ -5509,12 +5570,12 @@
           api.customModelsModelsList(p.id).then(function (r) {
             fetchBtn.disabled = false;
             copyText(fetchBtn, "Fetch models");
-            if (failed(r)) { toast("Could not list models: " + reason(r), true); return; }
+            if (failed(r)) { toast(errorCopy("Could not list models: ", reason(r)), true); return; }
             card.insertBefore(fetchedList(p, r), actions);
           }, function (err) {
             fetchBtn.disabled = false;
             copyText(fetchBtn, "Fetch models");
-            toast("Could not list models: " + (err && err.message ? err.message : String(err)), true);
+            toast(errorCopy("Could not list models: ", err), true);
           });
         });
         actions.appendChild(fetchBtn);
@@ -5588,11 +5649,14 @@
           });
         });
         chain.then(function (last) {
-          if (refresh(last)) toast(picked.length + " model" + (picked.length === 1 ? "" : "s") + " added to " + p.id + offHint());
+          if (refresh(last)) toast(function () {
+            return tr(picked.length === 1 ? "{count} model added to {provider}" : "{count} models added to {provider}",
+              { count: picked.length, provider: p.id }) + offHint();
+          });
           else addSel.disabled = false;
         }, function (err) {
           addSel.disabled = false;
-          toast("Could not add: " + (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not add: ", err), true);
         });
       });
       act.appendChild(addSel);
@@ -5716,14 +5780,17 @@
         api.customModelsEffortProbe(existing.id, "").then(function (r) {
           detect.disabled = false;
           copyText(detect, "detect");
-          if (failed(r)) { toast("Could not detect: " + reason(r), true); return; }
+          if (failed(r)) { toast(errorCopy("Could not detect: ", reason(r)), true); return; }
           EFFORT_LEVELS.forEach(function (lv) { levelBoxes[lv].checked = r.accepted.indexOf(lv) !== -1; });
           var refused = Object.keys(r.rejected || {});
-          toast(existing.id + " accepts " + r.accepted.join(", ") + (refused.length ? " - refused: " + refused.join(", ") : "") + " - Save to apply");
+          toast(function () {
+            return tr("{provider} accepts {accepted}", { provider: existing.id, accepted: r.accepted.join(", ") }) +
+              (refused.length ? tr(" - refused: {refused}", { refused: refused.join(", ") }) : "") + tr(" - Save to apply");
+          });
         }, function (err) {
           detect.disabled = false;
           copyText(detect, "detect");
-          toast("Could not detect: " + (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not detect: ", err), true);
         });
       });
       levelsBox.appendChild(detect);
@@ -5763,20 +5830,25 @@
           effort: EFFORT_LEVELS.filter(function (lv) { return levelBoxes[lv].checked; }) };
         if (stripBilling) payload.stripBillingHeader = stripBilling.checked;
         api.customModelsProviderSet(payload).then(function (r) {
-          if (failed(r)) { save.disabled = false; toast("Could not save: " + reason(r), true); return; }
+          if (failed(r)) { save.disabled = false; toast(errorCopy("Could not save: ", reason(r)), true); return; }
           refresh(r);
-          if (r.noKeyCleared) toast("Provider " + (existing ? existing.id : payload.id.trim()) + ": its base URL moved to another host, so \"needs no API key\" was cleared", true);
+          var provider = existing ? existing.id : payload.id.trim();
+          if (r.noKeyCleared) toast("Provider {provider}: its base URL moved to another host, so \"needs no API key\" was cleared", true, { provider: provider });
           var gone = [r.keyCleared && "the stored key", r.headersCleared && "the custom headers", r.extraBodyCleared && "the extra body fields"].filter(Boolean);
           if (gone.length) {
-            toast("Provider " + (existing ? existing.id : payload.id.trim()) + " saved - its base URL moved to another host, so " +
-              gone.join(" and ") + (gone.length === 1 && r.keyCleared ? " was" : " were") +
-              " cleared" + (r.keyCleared ? ": paste the key again" : " (add them again in the config file)"), true);
+            toast(function () {
+              var items = gone.map(function (field) { return tr(field); }).join(variant < 0 ? " and " : "、");
+              var msg = gone.length === 1 && r.keyCleared
+                ? "Provider {provider} saved - its base URL moved to another host, so {items} was cleared"
+                : "Provider {provider} saved - its base URL moved to another host, so {items} were cleared";
+              return tr(msg, { provider: provider, items: items }) + tr(r.keyCleared ? ": paste the key again" : " (add them again in the config file)");
+            }, true);
           }
-          else toast(existing ? "Provider " + existing.id + " saved"
-            : "Provider " + payload.id.trim() + " added - fetch models on its card, or add one by hand");
+          else if (!r.noKeyCleared) toast(existing ? "Provider {provider} saved"
+            : "Provider {provider} added - fetch models on its card, or add one by hand", false, { provider: provider });
         }, function (err) {
           save.disabled = false;
-          toast("Could not save: " + (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not save: ", err), true);
         });
       });
       actions.appendChild(save);
@@ -5883,7 +5955,8 @@
           agent: agent.checked, agentName: agentName.value, agentDescription: agentDesc.value, agentPrompt: agentPrompt.value };
         call("customModelsModelSet", p.id, payload).then(function (okd) {
           if (!okd) save.disabled = false;
-          else toast(existing ? "Model " + existing.id + " saved" : "Model " + payload.id.trim() + " added to " + p.id + offHint());
+          else if (existing) toast("Model {model} saved", false, { model: existing.id });
+          else toast(function () { return tr("Model {model} added to {provider}", { model: payload.id.trim(), provider: p.id }) + offHint(); });
         });
       });
       actions.appendChild(save);
@@ -5941,7 +6014,7 @@
       ? ", applies after a restart (" + (running ? "on" : "off") + " right now)" : "";
     if (has.call(m.jsoncIds, id)) return "set in claude-desktop-extra.jsonc" + tail;
     if (has.call(m.overrides, id)) return "your override (" + JSON.stringify(m.overrides[id]) + ")" + tail;
-    if (has.call(m.builtins, id)) return "forced on by claude-desktop-extra for Linux";
+    if (has.call(m.builtins, id)) return "forced on by claude-desktop-next for Linux";
     var entry = m.server[id];
     if (entry) return entry.on === true ? "on for your account" : "off for your account";
     return "not in your account's flag payload";
@@ -5974,11 +6047,7 @@
       var locked = has.call(maps.jsoncIds, id);
       var mine = !locked && has.call(maps.overrides, id);
       var on = gbFlagIsOn(maps, id);
-      var where = locked ? "set to " + JSON.stringify(maps.jsoncIds[id]) + " in claude-desktop-extra.jsonc"
-        : mine ? "your override (" + JSON.stringify(maps.overrides[id]) + ")"
-        : !storeSeen ? "not loaded yet"
-        : on ? "on for your account" : "off for your account";
-      return { id: id, locked: locked, mine: mine, on: on, where: where, running: gbFlagRunning(maps, id) };
+      return { id: id, locked: locked, mine: mine, on: on, running: gbFlagRunning(maps, id) };
     });
     function every(k) { return flags.every(function (f) { return f[k]; }); }
     function some(k) { return flags.some(function (f) { return f[k]; }); }
@@ -5986,23 +6055,36 @@
     var lockedOff = flags.some(function (f) { return f.locked && !f.on; });
     var forcedOff = flags.some(function (f) { return (f.locked || f.mine) && !f.on; });
     var partly = !on && !forcedOff && flags.some(function (f) { return (f.locked || f.mine) && f.on; });
-    var list = flags.map(function (f) { return f.id + " " + f.where; }).join(", ");
     var line;
     if (on && every("locked")) line = "on - locked, both flags are set in claude-desktop-extra.jsonc";
     else if (on && every("mine")) line = "on - your override forces both flags on";
     else if (on && !some("locked") && !some("mine")) line = "on - Anthropic has both flags on for your account";
-    else if (on) line = "on - " + list;
-    else if (lockedOff) line = "off - locked: " + list;
-    else if (forcedOff) line = "off - forced off: " + list;
-    else if (partly) line = "partly on, Code sessions need both flags: " + list;
-    else line = "off - Code sessions follow Anthropic's rollout for your account (" + list + ")";
+    else if (on) line = "on - {flags}";
+    else if (lockedOff) line = "off - locked: {flags}";
+    else if (forcedOff) line = "off - forced off: {flags}";
+    else if (partly) line = "partly on, Code sessions need both flags: {flags}";
+    else line = "off - Code sessions follow Anthropic's rollout for your account ({flags})";
     // What the running app has, when that differs from what is saved.
     var known = flags.every(function (f) { return f.running !== null; });
     var pending = known && every("running") !== on;
-    if (pending) line += ". Not applied yet, still " + (on ? "off" : "on") + " right now";
+    function describeFlag(f) {
+      var where;
+      if (f.locked) where = tr("set to {value} in claude-desktop-extra.jsonc").replace("{value}", function () { return JSON.stringify(maps.jsoncIds[f.id]); });
+      else if (f.mine) where = tr("your override ({value})").replace("{value}", function () { return JSON.stringify(maps.overrides[f.id]); });
+      else if (!storeSeen) where = tr("not loaded yet");
+      else where = tr(f.on ? "on for your account" : "off for your account");
+      return f.id + " " + where;
+    }
+    function describe() {
+      var description = tr(line).replace("{flags}", function () {
+        return flags.map(describeFlag).join(variant < 0 ? ", " : "，");
+      });
+      if (pending) description += tr(on ? ". Not applied yet, still off right now" : ". Not applied yet, still on right now");
+      return description;
+    }
     return {
       on: on,
-      line: line,
+      describe: describe,
       pending: pending,
       runningKnown: known,
       // Off can only remove overrides made here or on the Anthropic page.
@@ -6022,16 +6104,18 @@
     node.setAttribute("data-cdbx-cu-code", "1");
     var main = el("div", "cdbx-row-main");
     main.appendChild(el("div", "cdbx-id", "Computer Use in Code sessions"));
-    main.appendChild(el("div", "cdbx-note",
+    var details = settingDetails(main,
+      "Code sessions can see your screen and control approved apps. Turning off app approval allows access to all apps. Organization policies still apply.");
+    details.appendChild(el("div", "cdbx-note",
       "Lets Code sessions on this computer use Computer Use where Anthropic has it switched on for chats only. There, " +
       "a Code session is refused with \"Computer use is not available here right now. The user's organization may have " +
       "turned it off ...\"."));
-    main.appendChild(el("div", "cdbx-note",
+    details.appendChild(el("div", "cdbx-note",
       "On overrides two Anthropic rollout flags: " + CU_CODE_FLAGS[0] + " (Computer Use in the Code tab) and " +
       CU_CODE_FLAGS[1] + " (Computer Use on Linux). Off follows Anthropic. With it on, a Code session can see the " +
       "screen and control the apps you approve (any app while \"Ask before Computer Use controls an app\" is off). " +
       "Your organization's Computer use setting, the managed computerUseEnabled setting and that approval still apply."));
-    main.appendChild(el("div", "cdbx-note",
+    details.appendChild(el("div", "cdbx-note",
       "Saved at once. The app reads its flags when it starts, about once an hour and when the account changes; from " +
       "that read on, the change also applies to Code sessions that are already open. Restart Claude Desktop to apply it now."));
     var stateLine = el("div", "cdbx-state", "Loading...");
@@ -6073,12 +6157,12 @@
       st = cuCodeState(maps, storeSeen);
       toggle.setAttribute("aria-checked", st.on ? "true" : "false");
       toggle.disabled = !st.canToggle;
-      toggle.title = st.canToggle ? ""
+      copyAttr(toggle, "title", st.canToggle ? ""
         : st.anyLocked ? "Edit claude-desktop-extra.jsonc to change this"
-        : "Anthropic has this on for your account. To force a flag off, use the Anthropic page.";
+        : "Anthropic has this on for your account. To force a flag off, use the Anthropic page.");
       clearBtn.disabled = false;
       clearBtn.classList.toggle("cdbx-hide", !st.canClear);
-      copyText(stateLine, st.line);
+      composedText(stateLine, st.describe);
       if (restart) restart.classList.toggle("cdbx-hide", !(st.pending || (changed && !st.runningKnown)));
     }
 
@@ -6109,7 +6193,7 @@
       }).then(function () {
         sync();
         if (errors.length) {
-          toast("Could not " + (value ? "switch on" : "switch off") + " completely - " + errors.join("; "), true);
+          toast(errorCopy(value ? "Could not switch on completely - " : "Could not switch off completely - ", errors.join("; ")), true);
           return;
         }
         node.classList.add("cdbx-flash");
@@ -6134,7 +6218,7 @@
         return;
       }
       if (failed(state) && /Linux only/.test(reason(state))) { list.remove(); return; }
-      if (failed(state)) { stateLine.textContent = "Unavailable: " + reason(state); return; }
+      if (failed(state)) { copyText(stateLine, errorCopy("Unavailable: ", reason(state))); return; }
       take(state);
       sync();
       toggle.addEventListener("click", function () {
@@ -6144,7 +6228,7 @@
       });
       clearBtn.addEventListener("click", function () { if (!clearBtn.disabled) write(st.toUnset, false); });
     }, function (err) {
-      stateLine.textContent = "Unavailable: " + (err && err.message ? err.message : String(err));
+      copyText(stateLine, errorCopy("Unavailable: ", err));
     });
     return list;
   }
@@ -6176,6 +6260,7 @@
       // Under the Options heading renderCu draws.
       sharedSection: true,
       title: "Show the glow while Claude uses the computer",
+      summary: "An orange border marks the active screen. Turning it off also hides Claude's cursor starting with the next task.",
       note: "A thin orange rim at the screen edge shows that Claude is using the computer; with Anthropic's drawn " +
         "cursor it also shows Claude's own arrow. X11 with a compositing manager shows Anthropic's glow; sway, " +
         "Hyprland, niri, Umbriel, other compositors served by wlroots-bridge, KDE Plasma and GNOME (Wayland) show it when the bundled bridge can draw it. A " +
@@ -6231,14 +6316,15 @@
     var title = el("div", "cdbx-id", "Drawn cursor in the glow");
     title.appendChild(el("span", "cdbx-exp", "Anthropic flag " + id));
     main.appendChild(title);
-    main.appendChild(el("div", "cdbx-note",
+    var details = settingDetails(main, "Show where Claude is about to click. Requires the screen glow.");
+    details.appendChild(el("div", "cdbx-note",
       "Anthropic's GrowthBook flag " + id + ", not a switch of this package. While Claude uses the computer, the " +
       "glow also shows an arrow: the arrow glides to each click target before the real pointer follows - about " +
       "half a second per click - or jumps there at once when nobody is at the computer (no input of yours for 5 " +
       "minutes, or the screen locked). It shows wherever the glow is shown: X11 with a compositing manager, and sway, " +
       "Hyprland, niri, Umbriel, other compositors served by wlroots-bridge, KDE Plasma and GNOME (Wayland) when the bundled bridge draws the glow. It has none " +
       "on a background display, on X11 without a compositing manager, or with the glow switched off."));
-    main.appendChild(el("div", "cdbx-note",
+    details.appendChild(el("div", "cdbx-note",
       "Saved at once. Overrides are re-read on every flag load (startup, about hourly, account changes), but most " +
       "flags are wired up while the app starts, so restart Claude Desktop to be sure a change applies. " +
       "Without an override the flag follows Anthropic's setting for your account."));
@@ -6295,7 +6381,7 @@
       setTimeout(function () { node.classList.remove("cdbx-flash"); }, 700);
     }
     function fail(prefix, err) {
-      toast(prefix + (err && err.message ? err.message : String(err)), true);
+      toast(errorCopy(prefix, err, { name: id }), true);
     }
 
     Promise.all([
@@ -6312,7 +6398,7 @@
       }
       // The downstream Windows build carries this page; its main side says so.
       if (failed(state) && /Linux only/.test(reason(state))) { list.remove(); return; }
-      if (failed(state)) { stateLine.textContent = "Unavailable: " + reason(state); return; }
+      if (failed(state)) { copyText(stateLine, errorCopy("Unavailable: ", reason(state))); return; }
 
       var maps = gbFlagMaps(state);
       var has = function () { return Object.prototype.hasOwnProperty.call(maps.overrides, id); };
@@ -6328,14 +6414,14 @@
           copyAttr(clearBtn, "title", "Remove this override and follow Anthropic again");
           clearBtn.addEventListener("click", function () {
             api.flagsUnset(id).then(function (res) {
-              if (failed(res)) { toast("Could not clear " + id + ": " + reason(res), true); return; }
+              if (failed(res)) { toast(errorCopy("Could not clear {name}: ", reason(res), { name: id }), true); return; }
               delete maps.overrides[id];
               delete maps.effective[id];
               sync();
               flash();
               if (restart) restart.classList.remove("cdbx-hide");
-              toast("Cleared the override for " + id + " - restart to pick it up");
-            }, function (err) { fail("Could not clear " + id + ": ", err); });
+              toast("Cleared the override for {id} - restart to pick it up", false, { id: id });
+            }, function (err) { fail("Could not clear {name}: ", err); });
           });
           aside.insertBefore(clearBtn, toggle);
         } else if (!has() && clearBtn) {
@@ -6355,16 +6441,16 @@
         toggle.disabled = true;
         api.flagsSet(id, next).then(function (res) {
           toggle.disabled = false;
-          if (failed(res)) { toast("Could not save " + id + ": " + reason(res), true); return; }
+          if (failed(res)) { toast(errorCopy("Could not save {name}: ", reason(res), { name: id }), true); return; }
           maps.overrides[id] = next;
           sync();
           flash();
           if (restart) restart.classList.remove("cdbx-hide");
-          toast(id + " set to " + next + " - saved, restart to pick it up");
-        }, function (err) { toggle.disabled = false; fail("Could not save " + id + ": ", err); });
+          toast("{id} set to {value} - saved, restart to pick it up", false, { id: id, value: next });
+        }, function (err) { toggle.disabled = false; fail("Could not save {name}: ", err); });
       });
     }, function (err) {
-      stateLine.textContent = "Unavailable: " + (err && err.message ? err.message : String(err));
+      copyText(stateLine, errorCopy("Unavailable: ", err));
     });
     return list;
   }
@@ -6382,7 +6468,7 @@
       "Anthropic's GrowthBook feature flags, as observed being read by this build. " +
       "Flags already on for your account are switched on below; turning one off writes an explicit override."));
 
-    var notice = el("div", "cdbx-notice");
+    var notice = el("div", "cdbx-notice cdbx-info");
     notice.appendChild(el("div", "cdbx-notice-title", "Changes here require a restart of Claude Desktop"));
     notice.appendChild(el("div", "cdbx-notice-body",
       "Overrides are saved immediately, but most flags are read once at startup. " +
@@ -6400,12 +6486,12 @@
       var state = both[1];
       if (failed(catalog)) {
         status.className = "cdbx-error";
-        status.textContent = "The flag catalog is unavailable: " + reason(catalog);
+        copyText(status, errorCopy("The flag catalog is unavailable: ", reason(catalog)));
         return;
       }
       if (failed(state)) {
         status.className = "cdbx-error";
-        status.textContent = "Flag state is unavailable: " + reason(state);
+        copyText(status, errorCopy("Flag state is unavailable: ", reason(state)));
         return;
       }
       status.remove();
@@ -6451,7 +6537,7 @@
         var id = entry.id;
         var node = el("div", "cdbx-row");
         var main = el("div", "cdbx-row-main");
-        main.appendChild(literal("div", "cdbx-id", id));
+        main.appendChild(literal("div", "cdbx-id cdbx-code", id));
         if (entry.note) main.appendChild(el("div", "cdbx-note" + (entry.warn ? " cdbx-warn" : ""), entry.note));
         var stateLine = el("div", "cdbx-state", origin(id));
         main.appendChild(stateLine);
@@ -6489,7 +6575,7 @@
         if (entry.warn) {
           toggle.disabled = true;
           toggle.title = entry.note;
-          stateLine.textContent = origin(id) + " - locked by claude-desktop-extra";
+          stateLine.textContent = origin(id) + " - locked by claude-desktop-next";
         } else if (lockedJsonc) {
           toggle.disabled = true;
           copyAttr(toggle, "title", "Edit claude-desktop-extra.jsonc to change this flag");
@@ -6504,16 +6590,16 @@
             copyAttr(clearBtn, "title", "Remove this override and follow your account again");
             clearBtn.addEventListener("click", function () {
               api.flagsUnset(id).then(function (res) {
-                if (failed(res)) { toast("Could not clear " + id + ": " + reason(res), true); return; }
+                if (failed(res)) { toast(errorCopy("Could not clear {name}: ", reason(res), { name: id }), true); return; }
                 delete overrides[id];
                 if (effective[id]) delete effective[id];
                 toggle.setAttribute("aria-checked", isOn(id) ? "true" : "false");
                 copyText(stateLine, origin(id));
                 syncClear();
                 flash();
-                toast("Cleared the override for " + id + " - restart to pick it up");
+                toast("Cleared the override for {id} - restart to pick it up", false, { id: id });
               }, function (err) {
-                toast("Could not clear " + id + ": " + (err && err.message ? err.message : String(err)), true);
+                toast(errorCopy("Could not clear {name}: ", err, { name: id }), true);
               });
             });
             aside.insertBefore(clearBtn, toggle);
@@ -6529,16 +6615,16 @@
           toggle.disabled = true;
           api.flagsSet(id, next).then(function (res) {
             toggle.disabled = false;
-            if (failed(res)) { toast("Could not save " + id + ": " + reason(res), true); return; }
+            if (failed(res)) { toast(errorCopy("Could not save {name}: ", reason(res), { name: id }), true); return; }
             overrides[id] = next;
             toggle.setAttribute("aria-checked", next ? "true" : "false");
             copyText(stateLine, origin(id));
             syncClear();
             flash();
-            toast(id + " set to " + next + " - saved, restart to pick it up");
+            toast("{id} set to {value} - saved, restart to pick it up", false, { id: id, value: next });
           }, function (err) {
             toggle.disabled = false;
-            toast("Could not save " + id + ": " + (err && err.message ? err.message : String(err)), true);
+            toast(errorCopy("Could not save {name}: ", err, { name: id }), true);
           });
         });
 
@@ -6554,7 +6640,7 @@
       entries.forEach(function (entry) { known[entry.id] = 1; });
       Object.keys(builtins).forEach(function (id) {
         if (known[id]) return;
-        entries.push({ id: id, note: "forced on by claude-desktop-extra on Linux", valueFlag: false, warn: "" });
+        entries.push({ id: id, note: "forced on by claude-desktop-next on Linux", valueFlag: false, warn: "" });
       });
 
       function draw(filter) {
@@ -6579,7 +6665,7 @@
       }
     }, function (err) {
       status.className = "cdbx-error";
-      status.textContent = "Flags are unavailable: " + (err && err.message ? err.message : String(err));
+      copyText(status, errorCopy("Flags are unavailable: ", err));
     });
   }
 
@@ -6677,15 +6763,14 @@
     api.deployRead().then(function (state) {
       if (failed(state)) {
         status.className = "cdbx-error";
-        status.textContent = "The deployment configuration is unavailable: " + reason(state);
+        copyText(status, errorCopy("The deployment configuration is unavailable: ", reason(state)));
         return;
       }
       status.remove();
       drawDeploy(panel, state, target);
     }, function (err) {
       status.className = "cdbx-error";
-      status.textContent = "The deployment configuration is unavailable: " +
-        (err && err.message ? err.message : String(err));
+      copyText(status, errorCopy("The deployment configuration is unavailable: ", err));
     });
   }
 
@@ -6725,7 +6810,7 @@
     panel.appendChild(card);
 
     var nextLine = el("div", "cdbx-state");
-    panel.appendChild(nextLine);
+    live.appendChild(nextLine);
 
     // The restart bar: shown only while the persisted choice and the running
     // session disagree, which is the only moment it means anything.
@@ -6763,15 +6848,14 @@
       modeClear.disabled = true;
       api.deployMode("clear").then(function (res) {
         modeClear.disabled = false;
-        if (failed(res)) { toast("Could not clear the saved mode: " + reason(res), true); return; }
+        if (failed(res)) { toast(errorCopy("Could not clear the saved mode: ", reason(res)), true); return; }
         state.persisted = null;
         expected = res.expected || expected;
         syncMode();
         toast("The saved mode choice is gone - the stored configuration decides again");
       }, function (err) {
         modeClear.disabled = false;
-        toast("Could not clear the saved mode: " +
-          (err && err.message ? err.message : String(err)), true);
+        toast(errorCopy("Could not clear the saved mode: ", err), true);
       });
     });
 
@@ -6785,12 +6869,12 @@
           expected = res.expected || mode;
           state.persisted = mode;
           syncMode();
-          toast(expected === state.running
-            ? "Back to " + modeName(expected) + " - no restart needed"
-            : modeName(expected) + " selected - restart to switch");
+          var message = expected === state.running ? "Back to {mode} - no restart needed" : "{mode} selected - restart to switch";
+          var selected = modeName(expected);
+          toast(function () { return tr(message, { mode: tr(selected) }); });
         }, function (err) {
           segButtons[mode].disabled = false;
-          toast("Could not switch mode: " + (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not switch mode: ", err), true);
         });
       });
     });
@@ -6845,15 +6929,14 @@
           select.disabled = false;
           if (failed(res)) {
             select.value = state.local.appliedId || "";
-            toast("Could not change the active configuration: " + reason(res), true);
+            toast(errorCopy("Could not change the active configuration: ", reason(res)), true);
             return;
           }
           toast("Active configuration changed - reloading the panel");
           renderDeploy(panel);
         }, function (err) {
           select.disabled = false;
-          toast("Could not change the active configuration: " +
-            (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not change the active configuration: ", err), true);
         });
       });
       pickAside.appendChild(select);
@@ -6898,14 +6981,13 @@
       clearAll.disabled = true;
       api.deployClear().then(function (res) {
         clearAll.disabled = false;
-        if (failed(res)) { toast("Nothing was cleared: " + reason(res), true); return; }
-        toast(res.cleared
-          ? "Cleared " + res.cleared + " key(s) - the configuration is empty again"
-          : "There was nothing to clear");
+        if (failed(res)) { toast(errorCopy("Nothing was cleared: ", reason(res)), true); return; }
+        toast(res.cleared ? "Cleared {count} key(s) - the configuration is empty again"
+          : "There was nothing to clear", false, { count: res.cleared });
         renderDeploy(panel);
       }, function (err) {
         clearAll.disabled = false;
-        toast("Nothing was cleared: " + (err && err.message ? err.message : String(err)), true);
+        toast(errorCopy("Nothing was cleared: ", err), true);
       });
     });
     head.appendChild(clearAll);
@@ -7036,7 +7118,7 @@
         if (readOnly || entry.lock) return;
         api.deploySet(entry.key, next).then(function (res) {
           if (failed(res)) {
-            toast("Could not save " + entry.key + ": " + reason(res), true);
+            toast(errorCopy("Could not save {name}: ", reason(res), { name: entry.key }), true);
             paint();
             return;
           }
@@ -7059,10 +7141,9 @@
             paintOllama();
             probeOllama();
           }
-          toast(entry.key + (isSet(values[entry.key]) ? " saved" : " removed") + " - restart to apply");
+          toast(isSet(values[entry.key]) ? "{key} saved - restart to apply" : "{key} removed - restart to apply", false, { key: entry.key });
         }, function (err) {
-          toast("Could not save " + entry.key + ": " +
-            (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not save {name}: ", err, { name: entry.key }), true);
         });
       }
 
@@ -7240,7 +7321,7 @@
       api.deployRaw().then(function (res) {
         clear(rawBox);
         if (failed(res)) {
-          rawBox.appendChild(el("div", "cdbx-error", "Could not read the file: " + reason(res)));
+          rawBox.appendChild(el("div", "cdbx-error", errorCopy("Could not read the file: ", reason(res))));
           return;
         }
         var area = el("textarea", "cdbx-area cdbx-area-tall");
@@ -7260,20 +7341,19 @@
             saveRaw.disabled = true;
             api.deploySaveRaw(area.value).then(function (r) {
               saveRaw.disabled = false;
-              if (failed(r)) { toast("Not saved: " + reason(r), true); return; }
+              if (failed(r)) { toast(errorCopy("Not saved: ", reason(r)), true); return; }
               toast("Configuration file saved - reloading the panel");
               renderDeploy(panel);
             }, function (err) {
               saveRaw.disabled = false;
-              toast("Not saved: " + (err && err.message ? err.message : String(err)), true);
+              toast(errorCopy("Not saved: ", err), true);
             });
           });
           rawBox.appendChild(saveRaw);
         }
       }, function (err) {
         clear(rawBox);
-        rawBox.appendChild(el("div", "cdbx-error",
-          "Could not read the file: " + (err && err.message ? err.message : String(err))));
+        rawBox.appendChild(el("div", "cdbx-error", errorCopy("Could not read the file: ", err)));
       });
     });
 
@@ -7635,7 +7715,7 @@
       var at = document.activeElement && holdBox.contains(document.activeElement) ? document.activeElement.closest("[data-sc-action]") : null;
       var id = focusId ? "hold-" + focusId : at && at.getAttribute("data-sc-action");
       drawHoldKeys(holdBox, hk, notifyRecording, function (res, rowId) {
-        if (failed(res)) { toast("Quick write keys: " + reason(res), true); readHold(); return; }
+        if (failed(res)) { toast(errorCopy("Quick write keys: ", reason(res)), true); readHold(); return; }
         // Also Reset and the other actions depend on them.
         draw(res);
         var again = holdBox.querySelector('[data-sc-action="hold-' + rowId + '"] .cdbx-sc-pill[tabindex="0"]');
@@ -7708,14 +7788,14 @@
         api.customShortcutsSet(!state.enabled).then(function (res) {
           if (failed(res)) {
             flip.disabled = false;
-            toast("Could not change custom shortcuts: " + reason(res), true);
+            toast(errorCopy("Could not change custom shortcuts: ", reason(res)), true);
             return;
           }
           toast(res.enabled ? "Custom shortcuts on" : "Custom shortcuts off");
           draw(res);
         }, function (err) {
           flip.disabled = false;
-          toast("Could not change custom shortcuts: " + (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not change custom shortcuts: ", err), true);
         });
       });
       stAside.appendChild(flip);
@@ -8016,14 +8096,14 @@
         api.customShortcutsReset().then(function (res) {
           if (failed(res)) {
             resetBtn.disabled = false;
-            toast("Could not reset shortcuts: " + reason(res), true);
+            toast(errorCopy("Could not reset shortcuts: ", reason(res)), true);
             return;
           }
           toast(typeof res.said === "string" ? res.said : "Cleared editable custom shortcuts");
           draw(res);
         }, function (err) {
           resetBtn.disabled = false;
-          toast("Could not reset shortcuts: " + (err && err.message ? err.message : String(err)), true);
+          toast(errorCopy("Could not reset shortcuts: ", err), true);
         });
       });
       foot.appendChild(resetBtn);
@@ -8034,7 +8114,7 @@
     api.customShortcutsRead().then(function (res) {
       if (failed(res)) {
         status.className = "cdbx-error";
-        status.textContent = "Custom shortcuts unavailable: " + reason(res);
+        copyText(status, errorCopy("Custom shortcuts unavailable: ", reason(res)));
         return;
       }
       status.remove();
@@ -8058,7 +8138,7 @@
       }
     }, function (err) {
       status.className = "cdbx-error";
-      status.textContent = "Custom shortcuts unavailable: " + (err && err.message ? err.message : String(err));
+      copyText(status, errorCopy("Custom shortcuts unavailable: ", err));
     });
   }
 
@@ -8168,19 +8248,6 @@
       mounted.paneDisplay = pane.style.display;
       pane.style.display = "none";
       mounted.panel = el("div", "cdbx-panel");
-      // A click on a headline label replays the quick sheen sweep; nothing else.
-      mounted.panel.addEventListener("click", function (ev) {
-        var t = ev.target;
-        var h = t && t.closest ? t.closest(".cdbx-sec-h") : null;
-        if (!h || !mounted.panel.contains(h) || (t.closest(".cdbx-sec-n, button, input, select, a"))) return;
-        h.classList.remove("cdbx-sheen-play");
-        void h.offsetWidth;
-        h.classList.add("cdbx-sheen-play");
-        h.addEventListener("animationend", function done() {
-          h.classList.remove("cdbx-sheen-play");
-          h.removeEventListener("animationend", done);
-        });
-      });
       pane.parentElement.insertBefore(mounted.panel, pane.nextSibling);
       // Only possible once the panel is IN the document: it measures the modal.
       paintSurface(mounted.panel);
@@ -9207,7 +9274,7 @@
   }
   function manualPath(kind) {
     var it = navItemOf(kind);
-    return "Open Settings -> Extra -> " + (it ? it.label : "Extra");
+    return function () { return tr("Open Settings -> Extra -> {page}", { page: tr(it ? it.label : "Extra") }); };
   }
   function openAt(kind, section) {
     if (!mounted) return false;

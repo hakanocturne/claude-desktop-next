@@ -142,6 +142,17 @@ const csModFile = join(csModDir, "bundle.cjs");
      "second patch run is cleanly idempotent");
 
   const partial = join(csModDir, "partial.cjs");
+  // v20.10192.0 drops the callback parentheses at both controller starts.
+  const bare = text => text.replaceAll(",(async()=>!0)", ",async()=>!0");
+  writeFileSync(partial, bare(seed), "utf8");
+  const bareResult = spawnSync(PATCH_CS, [partial], { encoding: "utf8" });
+  const expected = bare(out1);
+  ok(bare(seed) !== seed && bareResult.status === 0 && readFileSync(partial, "utf8") === expected,
+     "both starts keep their bare callbacks and capture the same controllers");
+  const bareAgain = spawnSync(PATCH_CS, [partial], { encoding: "utf8" });
+  ok(bareAgain.status === 0 && readFileSync(partial, "utf8") === expected,
+     "bare callbacks are idempotent");
+
   writeFileSync(partial, '"use strict";const m="/*__CDB_CUSTOM_SHORTCUTS__*/";', "utf8");
   const r3 = spawnSync(PATCH_CS, [partial], { encoding: "utf8" });
   ok(r3.status !== 0, "partial injection is rejected (exit " + r3.status + ")");
@@ -1634,7 +1645,7 @@ section("3b. Quick write hold keys: names, storage, checks, the page's rows");
   // Where the keys are not ours to change.
   for (const [label, o, main, want] of [
     ["X11", { classes: null, st: { wayland: false, provided: false } }, { sessionType: "x11", desktop: "XFCE", prefs: { sableOtterDictateHold: "right-shift" } }, ["anthropic", /^Anthropic's version runs here\. Change its keys in Settings > Desktop app > Quick write\.$/, "Right Shift"]],
-    ["KDE, Anthropic's chosen", { classes: null, st: { provided: false, upstream: true, choice: true } }, { desktop: "KDE" }, ["anthropic", /switch to Claude Desktop Extra's version there\.$/, "Right Ctrl"]],
+    ["KDE, Anthropic's chosen", { classes: null, st: { provided: false, upstream: true, choice: true } }, { desktop: "KDE" }, ["anthropic", /switch to Claude Desktop Next's version there\.$/, "Right Ctrl"]],
     ["an older helper", { classes: null }, {}, ["extra", /cannot use other keys/, "Right Ctrl"]],
     ["a step to do first", { classes: null, st: { usable: false } }, {}, ["extra", /does not work here yet/, "Right Ctrl"]]
   ]) {
@@ -1647,7 +1658,7 @@ section("3b. Quick write hold keys: names, storage, checks, the page's rows");
   {
     const x = await open({ classes: null, st: { wayland: false, provided: false } }, { sessionType: "x11", desktop: "XFCE", seedJson: { customShortcuts: { holdKeys: { dictate: "F8" }, bindings: { readAloud: { accelerator: "Ctrl+Alt+R", scope: "app" } } } } });
     const row = (await x.rows()).dictate, sent = () => x.q.calls.filter((c) => /^(ask|apply)/.test(c)).length;
-    ok(row.key === "Right Ctrl" && !row.editable && row.canReset && /Your own key F8 is for Claude Desktop Extra's version and does not count here\.$/.test(row.note), "a key stored for other desktops is shown on X11", row.note);
+    ok(row.key === "Right Ctrl" && !row.editable && row.canReset && /Your own key F8 is for Claude Desktop Next's version and does not count here\.$/.test(row.note), "a key stored for other desktops is shown on X11", row.note);
     ok((await x.call("hold-bind", "dictate", "")).ok && !x.disk().holdKeys && x.disk().bindings.readAloud && !(await x.rows()).dictate.canReset && !sent(), "... and can be removed there, without a helper", JSON.stringify(x.disk()));
     writeFileSync(join(x.h.userData, "claude-desktop-extra.json"), JSON.stringify({ customShortcuts: { holdKeys: { dictate: "F8" }, bindings: { readAloud: { accelerator: "Ctrl+Alt+R", scope: "app" } } } }));
     const res = await x.call("reset");

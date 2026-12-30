@@ -1,8 +1,8 @@
 # @patch-target: app.asar.contents/.vite/build/index.js
 # @patch-type: nim
 #
-# "Update available" follows claude-desktop-extra's releases and its click
-# opens the README section for the installed package format.
+# "Update available" follows Claude Desktop Next releases and its click
+# opens the latest GitHub release.
 #
 # Upstream's Linux updater (v3.1623.3, same shapes with other names in
 # v3.1623.0) is
@@ -62,9 +62,8 @@
 #   C. the Linux updater init calls `globalThis.__cdbUpdateOwn.hookLinks(a)`
 #      right before it starts the poll: electron.shell.openExternal is wrapped
 #      once, and exactly the desktop-linux#update docs URL becomes
-#      https://github.com/patrickjaja/claude-desktop-extra#install-<format>
-#      (#quick-install without a stamp). Composes with fix_profile_url_routing's
-#      wrapper in either order.
+#      https://github.com/hakanocturne/claude-desktop-next/releases/latest
+#      This composes with fix_profile_url_routing's wrapper in either order.
 #
 # One [cdb-update] line per decision change and per rewritten link lands in
 # claude-patches.log.
@@ -84,7 +83,7 @@ const HELPER_JS = staticRead("../../js/update_check_own_releases.js")
 
 # Bumped whenever the helper's shape changes, so idempotency asserts THIS
 # version's injected end-state rather than "something of ours is present".
-const MARKER = "__cdb_update_own_releases_v1__"
+const MARKER = "__cdb_update_own_releases_v2__"
 
 const HELPER_DEF = "globalThis.__cdbUpdateOwn||=("
 
@@ -106,9 +105,9 @@ proc apply*(input: string): string =
 
   let markerCount = result.count(MARKER)
   if markerCount == 0 and
-      "api.github.com/repos/patrickjaja/claude-desktop-extra" in result:
+      "api.github.com/repos/hakanocturne/claude-desktop-next" in result:
     fail(
-      "the bundle already asks api.github.com/repos/patrickjaja/claude-desktop-extra " &
+      "the bundle already asks api.github.com/repos/hakanocturne/claude-desktop-next " &
         "without our helper: upstream checks our releases itself, this patch is " &
         "absorbed: remove it (Rule 4)"
     )
@@ -120,7 +119,7 @@ proc apply*(input: string): string =
     """async function ([\w$]+)\(\)\{let ([\w$]+)=process\.arch===["`]arm64["`]\?["`]arm64["`]:""" &
       """["`]amd64["`],([\w$]+)=await ([\w$]+)\.net\.fetch\(`\$\{([\w$]+)\}/dists/stable/main/""" &
       """binary-\$\{([\w$]+)\}/Packages`\);if\(!([\w$]+)\.ok\)return null;let ([\w$]+)=null;""" &
-      """for\(let [\w$]+ of\(await ([\w$]+)\.text\(\)\)\.split\(`\\n\\n`\)\)\{if\(!/\^Package: """ &
+      """for\(let [\w$]+ of\(await ([\w$]+)\.text\(\)\)\.split\(`(?:\\n\\n|\n\n)`\)\)\{if\(!/\^Package: """ &
       """claude-desktop\$/m\.test\([\w$]+\)\)continue;let [\w$]+=[\w$]+\.default\.valid\(""" &
       """/\^Version: \(\\S\+\)\$/m\.exec\([\w$]+\)\?\.\[1\]\);[\w$]+!==null&&\([\w$]+===null""" &
       """\|\|[\w$]+\.default\.gt\([\w$]+,[\w$]+\)\)&&\([\w$]+=[\w$]+\)\}return ([\w$]+)\}"""
@@ -134,7 +133,7 @@ proc apply*(input: string): string =
   var fetchFn, electron: string
   var aPending = false
   if fetchDone.len == 1 and fetchMatches.len == 0 and helperCount == 1 and
-      markerCount == 1:
+      markerCount == 1 and result.contains(HELPER_DEF & HELPER_JS.strip() & ");"):
     fetchFn = result[fetchDone[0].group(0)]
     electron = result[fetchDone[0].group(1)]
   elif fetchDone.len == 0 and fetchMatches.len == 1 and helperCount == 0 and
@@ -175,7 +174,7 @@ proc apply*(input: string): string =
   # upstream's 5 s timeout wrapper around the fetcher
   let wrapRe = re2(
     """function ([\w$]+)\(\)\{return [\w$]+\(""" & rxEscape(fetchFn) &
-      """\(\)\.catch\(\(\(\)=>null\)\),5e3,null\)\}"""
+      """\(\)\.catch\((?:\(\(\)=>null\)|\(\)=>null)\),5e3,null\)\}"""
   )
   let wraps = allMatches(result, wrapRe)
   if wraps.len != 1:
@@ -275,10 +274,14 @@ proc apply*(input: string): string =
     )
 
   # ── C's anchor: the Linux updater init that starts the poll ──────────────
+  # 20.10192.0 emits the callback without the extra parentheses.
+  let aptTelemetry =
+    """(?:\([\w$]+\)|[\w$]+)=>[\w$]+\(["`]desktop_update_disabled["`],""" &
+    """\{reason:["`]managed_by_package_manager["`],apt_source:[\w$]+\}\)"""
   let initPrefix =
     """[\w$]+\.info\(["`]\[updater\] Linux: in-app updater off \(updates via apt\)["`]\),""" &
     """(?:[\w$]+\(["`]desktop_update_disabled["`],\{reason:["`]managed_by_package_manager["`]\}\)|""" &
-    """[\w$]+\(\)\.then\(\(\(?[\w$]+\)?=>[\w$]+\(["`]desktop_update_disabled["`],\{reason:["`]managed_by_package_manager["`],apt_source:[\w$]+\}\)\)\)),"""
+    """[\w$]+\(\)\.then\((?:\(""" & aptTelemetry & """\)|""" & aptTelemetry & """)\)),"""
   # The init ends in a comma list of argument-less calls after the telemetry
   # call: `...,POLL(),TICK()}` in v3.6556.2, `...,TICK(),await WAIT(),POLL()}`
   # since v4.16336.0. The list is captured whole (group 0 = prefix, 1 = list)

@@ -1,0 +1,18 @@
+{
+  "supplements": {
+    "76T7PB8DKm": "Bestanden uit deze map die Claude gebruikt, verlaten je apparaat.",
+    "Al4nN9Y3A6": "Wat staat er in je briefing?",
+    "C88I+vTsi+": "0 9 * * *",
+    "Km8fR3F5IJ": "Claude gaat alleen verder als deze sessie hier geopend is en dit apparaat niet in de slaapstand staat.",
+    "L83wVdCFLR": "Dit bestand verlaat je apparaat.",
+    "MRIIQ/MNG3": "Op basis van je geheugen",
+    "NhykhESNvX": "Recente activeringen",
+    "RmAUiPJlEo": "Toevoegen aan je briefing",
+    "W4BzwdOm9F": "Extensies die leden van de organisatie hebben geïnstalleerd, werken niet meer en de extensiecatalogus wordt verborgen. Zodra leden de app hebben bijgewerkt, kan een hook in Code-sessies geen acties meer controleren via een extensie van een plug-in. Standaard worden die acties dan toch uitgevoerd.",
+    "XLUhHgFBaU": "Laat organisatieleden MCP-servers toevoegen die op hun computer draaien, in de ontwikkelaarsinstellingen van de app of via plug-ins die ze installeren. Als deze instelling uit staat, starten deze servers niet en maakt de app op die computer geen directe verbinding met Claude in Chrome. In Code-sessies kunnen servers uit de eigen instellingen van Claude Code nog steeds starten. Dat geldt ook voor servers uit plug-ins die je organisatie verplicht stelt of voor leden installeert op de pagina Plug-ins, tenzij extensies ook geblokkeerd zijn of ondertekend moeten zijn. Totdat leden de app bijwerken, kunnen servers van alle plug-ins nog steeds starten in Code-sessies. Zolang deze instelling uitstaat, kan een hook geen acties controleren via de lokale server van een plug-in. Standaard worden die acties dan toch uitgevoerd. Met een externe server, of een plug-in die je organisatie verplicht stelt of voor leden installeert, blijven zulke controles meestal werken.",
+    "hLjLRa6oMJ": "Claude gebruikt dit om te bepalen wat belangrijk is voor je briefing.",
+    "oN9pz8nYKU": "Bestanden uit {count, plural, one {deze map} other {deze mappen}} die Claude gebruikt, verlaten je apparaat.",
+    "uTc9kIThYo": "Kan de briefing niet maken. Probeer het opnieuw.",
+    "vhUlwxSdDs": "Extensies die al zijn geïnstalleerd, werken niet meer, ook als ze op de lijst staan. Hiermee wordt ook de extensiecatalogus in Claude Desktop verborgen. Zodra leden de app hebben bijgewerkt, starten ook de extensies die bij plug-ins horen niet meer in Code-sessies. Dat geldt ook voor de eigen extensies van je organisatie. Als zo’n extensie is geblokkeerd, kan een hook die acties via die extensie controleert, die acties niet controleren, en worden ze standaard uitgevoerd."
+  }
+}

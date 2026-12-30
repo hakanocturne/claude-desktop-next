@@ -190,7 +190,7 @@ function rememberDisplayIdMappings(displays) {
   }
 }
 
-// Bridge CLI contract exit codes (docs/computer-use-bridge-contract.md):
+// Bridge CLI contract exit codes (docs/en/computer-use-bridge-contract.md):
 // 3 = the target monitor is not shared in the live portal session, 4 = no live
 // session (the session daemon is gone), 5 = the user stopped screen sharing
 // (the portal session was closed from the desktop's screen-sharing indicator).

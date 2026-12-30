@@ -1,0 +1,18 @@
+{
+  "supplements": {
+    "76T7PB8DKm": "Umaalis sa iyong device ang mga file mula sa folder na ito na ginagamit ng Claude.",
+    "Al4nN9Y3A6": "Ano ang nasa iyong brief?",
+    "C88I+vTsi+": "0 9 * * *",
+    "Km8fR3F5IJ": "Magpapatuloy lang ang Claude kung bukas dito ang session na ito at hindi naka-sleep ang device na ito.",
+    "L83wVdCFLR": "Aalis sa iyong device ang file na ito.",
+    "MRIIQ/MNG3": "Batay sa iyong Memory",
+    "NhykhESNvX": "Mga kamakailang pag-trigger",
+    "RmAUiPJlEo": "Idagdag sa iyong brief",
+    "W4BzwdOm9F": "Hihinto sa paggana ang mga extension na na-install ng mga miyembro ng org, at itatago ang direktoryo ng extension. Kapag na-update na ng mga miyembro ang app, hindi na masusuri ng hook ang mga aksyon sa pamamagitan ng extension ng plugin sa mga session ng Code. Bilang default, matutuloy ang mga aksyong iyon.",
+    "XLUhHgFBaU": "Payagan ang mga miyembro ng organisasyon na magdagdag ng mga MCP server na tumatakbo sa kanilang computer, sa mga setting ng developer ng app o sa pamamagitan ng mga plugin na ini-install nila. Kapag naka-off, hindi magsisimula ang mga server na ito, at hindi direktang kokonekta ang app sa Claude in Chrome sa computer na iyon. Sa mga session ng Code, maaari pa ring magsimula ang mga server mula sa sariling mga setting ng Claude Code. Ganoon din ang mga server mula sa mga plugin na kinakailangan o ini-install ng iyong organisasyon para sa mga miyembro sa page na Mga Plugin, maliban kung naka-block din ang mga extension o kailangang naka-sign ang mga ito. Hangga't hindi ina-update ng mga miyembro ang app, maaari pa ring magsimula sa mga session ng Code ang mga server mula sa anumang plugin. Habang naka-off ito, hindi masusuri ng hook ang mga aksyon sa pamamagitan ng lokal na server ng plugin. Bilang default, matutuloy ang mga aksyong iyon. Sa isang remote server, o sa isang plugin na kinakailangan o ini-install ng iyong organisasyon para sa mga miyembro, karaniwang patuloy na gumagana ang ganitong mga pagsusuri.",
+    "hLjLRa6oMJ": "Ginagamit ito ng Claude para matukoy kung ano ang mahalaga sa iyong brief.",
+    "oN9pz8nYKU": "Lumalabas sa iyong device ang mga file na ginagamit ng Claude mula sa {count, plural, one {mga folder na ito} other {mga folder na ito}}.",
+    "uTc9kIThYo": "Hindi nagawa ang brief. Subukan ulit.",
+    "vhUlwxSdDs": "Titigil sa paggana ang mga extension na naka-install na, kahit nasa listahan ang mga ito. Itatago rin ang directory ng mga extension sa Claude Desktop. Kapag na-update na ng mga miyembro ang app, hindi na rin magsisimula sa mga session ng Code ang mga extension na kasama ng mga plugin, pati ang sariling mga extension ng iyong organisasyon. Kapag na-block ang isang extension, hindi masusuri ng hook na gumagamit nito ang mga aksyon, at bilang default, matutuloy ang mga aksyong iyon."
+  }
+}

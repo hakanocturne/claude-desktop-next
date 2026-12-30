@@ -1,0 +1,18 @@
+{
+  "supplements": {
+    "76T7PB8DKm": "Claude’un bu klasörden kullandığı dosyalar cihazınızın dışına gönderilir.",
+    "Al4nN9Y3A6": "Özetinizde neler var?",
+    "C88I+vTsi+": "0 9 * * *",
+    "Km8fR3F5IJ": "Claude yalnızca bu oturum burada açıksa ve bu cihaz uyku modunda değilse devam eder.",
+    "L83wVdCFLR": "Bu dosya cihazınızdan çıkar.",
+    "MRIIQ/MNG3": "Belleğinize dayalı",
+    "NhykhESNvX": "Son tetiklenmeler",
+    "RmAUiPJlEo": "Özetinize ekleyin",
+    "W4BzwdOm9F": "Kuruluş üyelerinin yüklediği uzantılar çalışmayı durduracak ve uzantı dizini gizlenecek. Üyeler uygulamayı güncelledikten sonra Code oturumlarında işlemleri bir eklentinin uzantısı üzerinden denetleyen kanca artık bu denetimi yapamaz. Varsayılan olarak bu işlemler yine de gerçekleştirilir.",
+    "XLUhHgFBaU": "Kuruluş üyelerinin, uygulamanın geliştirici ayarlarından veya yükledikleri eklentiler aracılığıyla kendi bilgisayarlarında çalışan MCP sunucuları eklemesine izin verin. Kapalıyken bu sunucular başlamaz ve uygulama o bilgisayardaki Claude in Chrome’a doğrudan bağlanmaz. Code oturumlarında, Claude Code’un kendi ayarlarındaki sunucular yine de başlayabilir. Uzantılar da engellenmediği veya imzalı olmaları zorunlu kılınmadığı sürece, kuruluşunuzun Eklentiler sayfasında zorunlu kıldığı veya üyeler için yüklediği eklentilerin sunucuları da başlayabilir. Üyeler uygulamayı güncelleyene kadar Code oturumlarında tüm eklentilerin sunucuları çalışmaya başlayabilir. Bu ayar kapalıyken işlemleri bir eklentinin yerel sunucusu üzerinden denetleyen kanca bu denetimi yapamaz. Varsayılan olarak bu işlemler yine de gerçekleştirilir. Uzak bir sunucu ya da kuruluşunuzun zorunlu kıldığı veya üyeler için yüklediği bir eklenti, genellikle bu tür denetimlerin çalışmaya devam etmesini sağlar.",
+    "hLjLRa6oMJ": "Claude, özetinizde nelerin önemli olduğuna karar vermek için bu bilgileri kullanır.",
+    "oN9pz8nYKU": "Claude’un {count, plural, one {bu klasörden} other {bu klasörlerden}} kullandığı dosyalar cihazınızın dışına çıkar.",
+    "uTc9kIThYo": "Özet oluşturulamadı. Tekrar deneyin.",
+    "vhUlwxSdDs": "Zaten yüklü olan uzantılar, listede olsalar bile çalışmayı durdurur. Bu seçenek Claude Desktop’taki uzantı dizinini de gizler. Üyeler uygulamayı güncelledikten sonra kuruluşunuzun kendi uzantıları da dahil olmak üzere eklentilerle birlikte gelen uzantılar da Code oturumlarında başlatılmaz. Bir uzantı engellendiğinde, eylemleri o uzantı üzerinden denetleyen bir kanca bu eylemleri denetleyemez ve varsayılan olarak bu eylemler gerçekleştirilir."
+  }
+}

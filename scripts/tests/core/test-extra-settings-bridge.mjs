@@ -263,6 +263,28 @@ ok(JSON.stringify(calls) === '[["cdb-cu-wlr:read"],["cdb-cu-wlr:set",false],["cd
   const verdictSrc = /globalThis\.__cdbCuWlrootsVerdict=function\(doc\)\{[\s\S]*?\n\};/.exec(pre);
   ok(!!verdictSrc, "the preamble defines __cdbCuWlrootsVerdict");
   const ev = { sender: { getURL: () => "https://claude.ai/settings", isDestroyed: () => false }, senderFrame: { parent: null } };
+  // Only the language comes from the renderer. Confirming a setup action is
+  // still a native dialog and the command must be shown exactly as supplied.
+  const command = "kwriteconfig6 --file kwinrc --group Xwayland --key XwaylandEavesdrops Modifiers";
+  for (const [id, lang, title, cancel] of [["a", "zh-Hans", "快速写作设置", "取消"],
+    ["b", "zh-TW", "快速寫作設定", "取消"], ["c", "en-US", "Quick write setup", "Cancel"]]) {
+    const step = { id, text: "Let Plasma pass modifier keys to X11 apps.", command, run: true };
+    let dialog, ran = false;
+    msb.__cdbQuickWrite = {
+      status: () => ({ wayland: true, desktop: "kde", caps: { setup: [step] } }),
+      runSetup: () => { ran = true; }
+    };
+    electron.dialog = { showMessageBox: opts => { dialog = opts; return { response: 0 }; } };
+    const sender = { ...ev.sender, executeJavaScript: async script => vm.runInNewContext(script, {
+      location: new URL(ev.sender.getURL()), document: { documentElement: { lang } }
+    }) };
+    const result = await handlers["cdb-quick-write:run-setup"]({ ...ev, sender }, id);
+    ok(dialog && dialog.title === title && dialog.buttons[0] === cancel && dialog.detail.includes(command) &&
+       dialog.cancelId === 0 && dialog.defaultId === 0 && result.cancelled && !ran,
+       lang + " confirmation preserves the command and defaults to Cancel");
+  }
+  delete msb.__cdbQuickWrite;
+  delete electron.dialog;
   const json = join(userData, "claude-desktop-extra.json");
   const TITLE = '"Use wlroots-bridge on other Wayland compositors"';
   const fallbackFact = "no first-party bridge for this desktop (fallback route): Code sessions only";
