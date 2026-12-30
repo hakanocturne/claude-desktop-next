@@ -1,0 +1,26 @@
+[
+  {
+    "repo": "patrickjaja/gnome-bridge",
+    "bin": "gnome-portal-bridge",
+    "rev": "281bb41a5c102b3b65fa4440e63c4b83811bf29c",
+    "apt": "libpipewire-0.3-dev"
+  },
+  {
+    "repo": "patrickjaja/kwin-portal-bridge",
+    "bin": "kwin-portal-bridge",
+    "rev": "2396f7708dc578f550ebb0bf9bb187f1cddc3b5d",
+    "apt": "libxkbcommon-dev libpipewire-0.3-dev"
+  },
+  {
+    "repo": "patrickjaja/wlroots-bridge",
+    "bin": "wlroots-bridge",
+    "rev": "c7f3ca9cbceaf9e9503a742ee597557dc5e583a9",
+    "apt": ""
+  },
+  {
+    "repo": "patrickjaja/x11-bridge",
+    "bin": "x11-bridge",
+    "rev": "7bf5db93ca2c1a8a579372efbb7405b3025734d0",
+    "apt": ""
+  }
+]

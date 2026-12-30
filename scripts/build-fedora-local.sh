@@ -2,20 +2,15 @@
 #
 # Local build script for Fedora — builds an installable RPM.
 #
-# NOTE: build-local.sh is now cross-distro (it ingests the official Linux .deb and
-# can target any packaging). This wrapper is kept for muscle memory; it ingests the
-# same official .deb and produces an installable RPM via packaging/rpm/build-rpm.sh.
-#
-# Usage: ./scripts/build-fedora-local.sh [--deb PATH | --version X] [--install] [--smoke-test]
+# Usage: ./scripts/build-fedora-local.sh [--deb PATH | --version X | --latest] [--install] [--smoke-test]
 #
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 BUILD_DIR="$PROJECT_DIR/build"
-
-APT_BASE="${CLAUDE_DESKTOP_APT_URL:-https://downloads.claude.ai/claude-desktop/apt/stable}"
-APT_PACKAGES_URL="$APT_BASE/dists/stable/main/binary-amd64/Packages"
+# shellcheck source=scripts/local-deb-source.sh
+source "$SCRIPT_DIR/local-deb-source.sh"
 
 # Colors for output
 RED='\033[0;31m'
@@ -31,21 +26,24 @@ log_error() { echo -e "${RED}[ERROR]${NC} $1"; }
 INSTALL_AFTER_BUILD=false
 SKIP_SMOKE_TEST="${SKIP_SMOKE_TEST:-1}"
 REPRODUCIBLE=false
-DEB_PATH=""
-DEB_VERSION=""
+DEB_OPTIONS=()
 while [[ $# -gt 0 ]]; do
     case $1 in
         --install|-i) INSTALL_AFTER_BUILD=true; shift ;;
         --smoke-test) SKIP_SMOKE_TEST=0; shift ;;
         --reproducible) REPRODUCIBLE=true; shift ;;
-        --deb)        DEB_PATH="$2"; shift 2 ;;
-        --version)    DEB_VERSION="$2"; shift 2 ;;
+        --deb|--version)
+            DEB_OPTIONS+=("$1" "${2:-}")
+            shift 2 || { log_error "Missing value for $1"; exit 1; }
+            ;;
+        --latest) DEB_OPTIONS+=("$1"); shift ;;
         --help|-h)
-            echo "Usage: $0 [--deb PATH | --version X] [--install] [--smoke-test] [--reproducible]"
+            echo "Usage: $0 [--deb PATH | --version X | --latest] [--install] [--smoke-test] [--reproducible]"
             echo ""
             echo "Options:"
             echo "  --deb <PATH>     Use a local official .deb instead of downloading"
             echo "  --version <X>    Download a specific version from the apt repo"
+            echo "  --latest         Fetch the newest version instead of the repository pin (.upstream-version)"
             echo "  --install, -i    Install the RPM after building"
             echo "  --smoke-test     Run Electron smoke test (skipped by default)"
             echo "  --reproducible   Compress with gzip -n -9 (byte-reproducible, slower) instead of pigz"
@@ -61,6 +59,8 @@ while [[ $# -gt 0 ]]; do
         *) echo "Unknown option: $1"; exit 1 ;;
     esac
 done
+
+resolve_local_deb "$PROJECT_DIR" "${DEB_OPTIONS[@]}"
 
 # Check dependencies. ar (binutils) cracks the upstream .deb; rpmbuild builds ours.
 log_info "Checking build dependencies..."
@@ -78,24 +78,9 @@ if [ ${#MISSING_DEPS[@]} -ne 0 ]; then
     exit 1
 fi
 
-# Create build directory
-log_info "Setting up build directory..."
-rm -rf "$BUILD_DIR"
+# Keep other build artifacts, including local .deb inputs. Each package is
+# selected by its exact version, package release and architecture below.
 mkdir -p "$BUILD_DIR"
-
-# Resolve the .deb source for the ingest (local / pinned / latest).
-DEB_ARG=""
-if [ -n "$DEB_PATH" ]; then
-    [ -f "$DEB_PATH" ] || { log_error "--deb file not found: $DEB_PATH"; exit 1; }
-    log_info "Using local .deb: $DEB_PATH"
-    DEB_ARG="$DEB_PATH"
-elif [ -n "$DEB_VERSION" ]; then
-    log_info "Will fetch version $DEB_VERSION from apt repo"
-    export CLAUDE_DESKTOP_WANT_VERSION="$DEB_VERSION"
-    DEB_ARG="$APT_PACKAGES_URL"
-else
-    DEB_ARG="$APT_PACKAGES_URL"
-fi
 
 # Compress with pigz when available (about 5x faster than gzip -9). CI calls
 # build-patched-tarball.sh directly without this and keeps byte-reproducible
@@ -122,12 +107,15 @@ log_info "Tarball: $TARBALL"
 log_info "Building RPM package..."
 RPM_OUTPUT="$BUILD_DIR/rpm"
 mkdir -p "$RPM_OUTPUT"
-"$PROJECT_DIR/packaging/rpm/build-rpm.sh" "$TARBALL" "$RPM_OUTPUT"
-
-# Find the built RPM
-RPM_FILE=$(find "$RPM_OUTPUT" -name "*.rpm" -type f | head -1)
-if [ -z "$RPM_FILE" ]; then
-    log_error "Build failed - no RPM file found"
+case "$ARCH" in
+    amd64) RPM_ARCH=x86_64 ;;
+    arm64) RPM_ARCH=aarch64 ;;
+    *) log_error "Unsupported .deb architecture: $ARCH"; exit 1 ;;
+esac
+"$PROJECT_DIR/packaging/rpm/build-rpm.sh" --arch "$RPM_ARCH" "$TARBALL" "$RPM_OUTPUT"
+RPM_FILE="$RPM_OUTPUT/claude-desktop-next-$VERSION-1.$RPM_ARCH.rpm"
+if [[ ! -s $RPM_FILE ]]; then
+    log_error "Build failed - missing package: $RPM_FILE"
     exit 1
 fi
 

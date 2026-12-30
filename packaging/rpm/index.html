@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Claude Desktop for Linux — RPM Repository</title>
+  <title>Claude Desktop Next — RPM Repository</title>
   <style>
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 700px; margin: 2rem auto; padding: 0 1rem; color: #1a1a1a; line-height: 1.6; }
     h1 { border-bottom: 2px solid #e5e5e5; padding-bottom: 0.5rem; }
@@ -14,46 +14,16 @@
   </style>
 </head>
 <body>
-  <h1>Claude Desktop for Linux</h1>
-  <p>Unofficial RPM repository for <a href="https://github.com/patrickjaja/claude-desktop-extra">claude-desktop-extra</a>.</p>
-
-  <h2>Quick Setup (Fedora / RHEL / openSUSE)</h2>
-  <pre>curl -fsSL https://patrickjaja.github.io/claude-desktop-extra/install-rpm.sh | sudo bash
-sudo dnf install claude-desktop-extra</pre>
-
-  <h2>Manual Setup</h2>
-  <pre># Import GPG key
-sudo rpm --import https://patrickjaja.github.io/claude-desktop-extra/gpg-key.asc
-
-# Add repository
-sudo tee /etc/yum.repos.d/claude-desktop.repo &lt;&lt;'EOF'
-[claude-desktop]
-name=Claude Desktop for Linux
-baseurl=https://patrickjaja.github.io/claude-desktop-extra/rpm/
-enabled=1
-gpgcheck=1
-gpgkey=https://patrickjaja.github.io/claude-desktop-extra/gpg-key.asc
-repo_gpgcheck=1
-EOF
-
-# Install
-sudo dnf install claude-desktop-extra</pre>
-
-  <h2>Updates</h2>
-  <p>Once installed, updates arrive through your normal system updates:</p>
-  <pre>sudo dnf upgrade claude-desktop-extra</pre>
-
-  <h2>Other Distros</h2>
-  <ul>
-    <li><strong>Debian / Ubuntu:</strong> <a href="https://patrickjaja.github.io/claude-desktop-extra/">APT repository</a></li>
-    <li><strong>Arch Linux / Manjaro:</strong> <a href="https://github.com/patrickjaja/claude-desktop-extra#arch-linux--manjaro-pacman-repository">Pacman repository</a></li>
-    <li><strong>AppImage:</strong> Download from <a href="https://github.com/patrickjaja/claude-desktop-extra/releases/latest">GitHub Releases</a></li>
-  </ul>
-
-  <div class="note">
-    This is an unofficial community package, not supported by Anthropic.
-  </div>
-
-  <p><a href="https://github.com/patrickjaja/claude-desktop-extra">Source &amp; Issues on GitHub</a></p>
+  <h1>Claude Desktop Next for Fedora and RHEL</h1>
+  <p>Download the RPM package for your architecture from
+    <a href="https://github.com/hakanocturne/claude-desktop-next/releases/latest">GitHub Releases</a>.</p>
+  <h2>Signed RPM repository</h2>
+  <p>If your distributor publishes a signed Next repository, obtain its HTTPS root URL
+    and signing key fingerprint from the distributor. Run these commands in your Next checkout.</p>
+  <pre>sudo env CLAUDE_DESKTOP_NEXT_REPO_URL="$REPO_URL" \
+  CLAUDE_DESKTOP_NEXT_SIGNING_FINGERPRINT="$FINGERPRINT" \
+  bash packaging/rpm/install-rpm.sh
+sudo dnf install claude-desktop-next</pre>
+  <p><a href="https://github.com/hakanocturne/claude-desktop-next">Source and issues on GitHub</a></p>
 </body>
 </html>

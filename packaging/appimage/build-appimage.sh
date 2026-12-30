@@ -43,8 +43,8 @@ case "$APPIMAGE_ARCH" in
 esac
 
 # Parse positional arguments
-TARBALL_PATH="$1"
-OUTPUT_DIR="$2"
+TARBALL_PATH="${1:-}"
+OUTPUT_DIR="${2:-}"
 PKGREL="${3:-1}"
 
 if [ -z "$TARBALL_PATH" ] || [ -z "$OUTPUT_DIR" ]; then
@@ -57,7 +57,7 @@ if [ -z "$TARBALL_PATH" ] || [ -z "$OUTPUT_DIR" ]; then
     echo "  pkgrel        Package release number (default: 1)"
     echo ""
     echo "Output:"
-    echo "  <output_dir>/Claude_Desktop-<version>-<pkgrel>-<arch>.AppImage"
+    echo "  <output_dir>/Claude_Desktop_Next-<version>-<pkgrel>-<arch>.AppImage"
     exit 1
 fi
 
@@ -81,7 +81,7 @@ RELEASE_TAG="v${VERSION}"
 
 # Create work directory
 WORK_DIR=$(mktemp -d)
-APPDIR="$WORK_DIR/Claude_Desktop.AppDir"
+APPDIR="$WORK_DIR/Claude_Desktop_Next.AppDir"
 mkdir -p "$APPDIR"
 
 cleanup() {
@@ -119,9 +119,8 @@ log_info "Installing Claude Desktop tree..."
 mkdir -p "$APPDIR/usr/lib/claude-desktop"
 cp -r "$WORK_DIR/tarball/claude-desktop/"* "$APPDIR/usr/lib/claude-desktop/"
 
-# Release stamp for the in-app update check: the release tag and the package
-# format, which picks the README install section the "Update available" button
-# opens. Exe-adjacent resources/, next to app.asar (process.resourcesPath).
+# Record the Next release tag and package format next to app.asar for
+# the About window and the in-app update check.
 printf '{"tag":"%s","format":"appimage"}\n' "$RELEASE_TAG" \
     > "$APPDIR/usr/lib/claude-desktop/resources/cdb-release.json"
 chmod 0644 "$APPDIR/usr/lib/claude-desktop/resources/cdb-release.json"
@@ -175,7 +174,7 @@ if [ "$1" = "--appimage-update" ]; then
     else
         echo "appimageupdatetool not found."
         echo "Install it from: https://github.com/AppImageCommunity/AppImageUpdate"
-        echo "Or update manually: https://github.com/patrickjaja/claude-desktop-extra/releases/latest"
+        echo "Or update manually: https://github.com/hakanocturne/claude-desktop-next/releases/latest"
         exit 1
     fi
 fi
@@ -197,7 +196,7 @@ log_info "Creating desktop file..."
 mkdir -p "$APPDIR/usr/share/applications"
 cat > "$APPDIR/com.anthropic.Claude.desktop" << EOF
 [Desktop Entry]
-Name=Claude
+Name=Claude Desktop Next
 Comment=Desktop application for Claude.ai
 GenericName=AI Assistant
 Keywords=AI;Chat;Assistant;Code;LLM;
@@ -242,7 +241,7 @@ fi
 # Build AppImage
 log_info "Building AppImage..."
 mkdir -p "$OUTPUT_DIR"
-APPIMAGE_PATH="$OUTPUT_DIR/Claude_Desktop-${VERSION}-${PKGREL}-${APPIMAGE_ARCH}.AppImage"
+APPIMAGE_PATH="$OUTPUT_DIR/Claude_Desktop_Next-${VERSION}-${PKGREL}-${APPIMAGE_ARCH}.AppImage"
 
 # Set architecture for appimagetool
 export ARCH=$APPIMAGE_ARCH
@@ -250,19 +249,17 @@ export ARCH=$APPIMAGE_ARCH
 # When cross-building (e.g. aarch64 AppImage on x86_64 host), appimagetool embeds
 # its own x86_64 runtime stub, producing an AppImage that won't execute on the target.
 # Download the correct runtime for the target architecture and pass --runtime-file.
-RUNTIME_FLAG=""
+RUNTIME_ARGS=()
 if [ "$APPIMAGE_ARCH" != "$HOST_ARCH" ]; then
     log_info "Cross-building: downloading ${APPIMAGE_ARCH} AppImage runtime..."
     RUNTIME_FILE="$WORK_DIR/runtime-${APPIMAGE_ARCH}"
     wget -q -O "$RUNTIME_FILE" \
         "https://github.com/AppImage/type2-runtime/releases/download/continuous/runtime-${APPIMAGE_ARCH}"
-    RUNTIME_FLAG="--runtime-file $RUNTIME_FILE"
+    RUNTIME_ARGS=(--runtime-file "$RUNTIME_FILE")
 fi
 
 # Embed update information for AppImage delta updates (gh-releases-zsync transport).
-# AppImages shipped before the claude-desktop-extra rename resolve updates through
-# the old claude-desktop-bin repo path - the legacy mirror serves them there.
-UPDATE_INFO="gh-releases-zsync|patrickjaja|claude-desktop-extra|latest|Claude_Desktop-*-${APPIMAGE_ARCH}.AppImage.zsync"
+UPDATE_INFO="gh-releases-zsync|hakanocturne|claude-desktop-next|latest|Claude_Desktop_Next-*-${APPIMAGE_ARCH}.AppImage.zsync"
 log_info "Embedding update info: $UPDATE_INFO"
 
 if ! command -v zsyncmake &> /dev/null; then
@@ -270,33 +267,27 @@ if ! command -v zsyncmake &> /dev/null; then
     exit 1
 fi
 
-"$APPIMAGETOOL" $RUNTIME_FLAG -u "$UPDATE_INFO" "$APPDIR" "$APPIMAGE_PATH"
-
-# Calculate SHA256
+# Older appimagetool versions write the .zsync in the current directory.
+# Stage both outputs together so a previous build cannot supply a stale delta.
+image_name=$(basename "$APPIMAGE_PATH")
+(
+    cd "$WORK_DIR"
+    "$APPIMAGETOOL" "${RUNTIME_ARGS[@]}" -u "$UPDATE_INFO" "$APPDIR" "$image_name"
+)
+if [[ ! -s $WORK_DIR/$image_name || ! -s $WORK_DIR/$image_name.zsync ]]; then
+    log_error "Expected a new AppImage and .zsync from appimagetool"
+    exit 1
+fi
+mv "$WORK_DIR/$image_name" "$APPIMAGE_PATH"
+ZSYNC_PATH="$APPIMAGE_PATH.zsync"
+mv "$WORK_DIR/$image_name.zsync" "$ZSYNC_PATH"
 SHA256=$(sha256sum "$APPIMAGE_PATH" | cut -d' ' -f1)
-
+ZSYNC_SHA256=$(sha256sum "$ZSYNC_PATH" | cut -d' ' -f1)
 log_info "AppImage built successfully!"
 echo "  Version:  $VERSION"
 echo "  Path:     $APPIMAGE_PATH"
 echo "  SHA256:   $SHA256"
-
-# Verify .zsync was generated (required for --appimage-update).
-# appimagetool writes the .zsync next to the output AppImage in some versions,
-# but in others it writes to cwd. Search both locations.
-ZSYNC_PATH="${APPIMAGE_PATH}.zsync"
-ZSYNC_BASENAME="$(basename "$ZSYNC_PATH")"
-if [ ! -f "$ZSYNC_PATH" ] && [ -f "$ZSYNC_BASENAME" ]; then
-    log_info "Moving .zsync from cwd to output dir"
-    mv "$ZSYNC_BASENAME" "$ZSYNC_PATH"
-fi
-if [ -f "$ZSYNC_PATH" ]; then
-    ZSYNC_SHA256=$(sha256sum "$ZSYNC_PATH" | cut -d' ' -f1)
-    log_info "Zsync file: $ZSYNC_PATH (SHA256: $ZSYNC_SHA256)"
-else
-    log_error ".zsync file was not generated (checked $ZSYNC_PATH and ./$ZSYNC_BASENAME)"
-    log_error "appimagetool may have failed to call zsyncmake. Check appimagetool output above."
-    exit 1
-fi
+log_info "Zsync file: $ZSYNC_PATH (SHA256: $ZSYNC_SHA256)"
 
 # Write build info
 cat > "$OUTPUT_DIR/appimage-info.txt" << EOF

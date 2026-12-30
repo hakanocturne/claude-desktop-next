@@ -30,6 +30,8 @@
 #   CLAUDE_GPG_VERIFY        1 (default) | 0 — verify the signed Release when arg1 is a URL.
 #   CLAUDE_DESKTOP_GPG_KEY   Override the bundled Anthropic signing key (.asc).
 #   CLAUDE_DESKTOP_APT_URL   Override the apt repo base (default derived from the Packages URL).
+#   CLAUDE_DESKTOP_LOCALES   auto (fetch 3P languages once per Desktop version) or bundled.
+#   CLAUDE_DESKTOP_LOCALE_SOURCE  Verified catalog directory for offline or cross builds.
 #
 set -euo pipefail
 
@@ -137,6 +139,11 @@ fi
 DEB_SOURCE="${1:-}"
 OUTPUT_DIR="${2:-}"
 PKGREL="${3:-1}"
+LOCALE_MODE="${CLAUDE_DESKTOP_LOCALES:-auto}"
+if [[ "$LOCALE_MODE" != auto && "$LOCALE_MODE" != bundled ]]; then
+    log_error "CLAUDE_DESKTOP_LOCALES must be auto or bundled"
+    exit 1
+fi
 
 if [ -z "$DEB_SOURCE" ] || [ -z "$OUTPUT_DIR" ]; then
     echo "Usage: $0 <deb-path-OR-apt-Packages-URL> <output_dir> [pkgrel]"
@@ -517,6 +524,19 @@ if ! python3 "$SCRIPT_DIR/apply_patches.py" "$PATCHES_DIR" "$APP_DIR"; then
     exit 1
 fi
 
+# Resolve the public catalogs against this build's IDs. The fetcher also
+# validates preloaded snapshots, so both architectures can use the same data.
+if [ "$LOCALE_MODE" = auto ]; then
+    LOCALE_SOURCE="${CLAUDE_DESKTOP_LOCALE_SOURCE:-$OUTPUT_DIR/locale-cache/$VERSION}"
+    if [ -n "${CLAUDE_DESKTOP_LOCALE_SOURCE:-}" ] && [ ! -d "$LOCALE_SOURCE" ]; then
+        log_error "Locale snapshot not found: $LOCALE_SOURCE"
+        exit 1
+    fi
+    python3 -I "$SCRIPT_DIR/fetch-3p-locales.py" --electron-dir "$TREE_DIR" --output "$LOCALE_SOURCE"
+    python3 -I "$SCRIPT_DIR/prepare-3p-catalogs.py" --source "$LOCALE_SOURCE" \
+        --output "$WORK_DIR/locale-catalogs" "$ION_DIST_DIR" "$APP_DIR/app.asar.contents"
+fi
+
 # Validate JavaScript syntax after patching
 log_info "Validating JavaScript syntax..."
 # Since v2.31226.0 the official bundle uses `await using` (explicit resource
@@ -589,6 +609,14 @@ fi
 log_info "Checking claude-native glibc floor..."
 if ! python3 -I "$SCRIPT_DIR/fix-native-glibc-floor.py" "$APP_DIR/app.asar.contents"; then
     log_error "claude-native glibc floor fix failed"
+    exit 1
+fi
+
+# Libraries loaded with dlopen are absent from ELF dependency lists.
+log_info "Checking libraries loaded by claude-native..."
+if ! bash "$SCRIPT_DIR/check-native-dlopen-names.sh" \
+    "$APP_DIR/app.asar.contents/node_modules/@ant/claude-native/claude-native-binding.node"; then
+    log_error "claude-native dlopen name check failed"
     exit 1
 fi
 
@@ -668,6 +696,11 @@ for src in "${ION_DIST_PATCHES[@]}"; do
         exit 1
     fi
 done
+
+if [ "$LOCALE_MODE" = auto ]; then
+    python3 -I "$SCRIPT_DIR/install-3p-locales.py" "$ION_DIST_DIR" \
+        --catalogs "$WORK_DIR/locale-catalogs" --roster "$LOCALE_SOURCE/languages.txt"
+fi
 
 # Repack the patched SPA to upstream's own path (resources/ion-dist.asar) so the
 # tree stays verbatim apart from the archive's contents. No --unpack: upstream

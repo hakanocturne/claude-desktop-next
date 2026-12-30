@@ -1,15 +1,14 @@
 #!/bin/bash
-# install-pacman.sh - Set up the Claude Desktop pacman repository
-#
-# Usage: curl -fsSL https://patrickjaja.github.io/claude-desktop-extra/install-pacman.sh | sudo bash
-
+# Set up a signed Claude Desktop Next repository for pacman.
+# Usage: sudo env CLAUDE_DESKTOP_NEXT_SIGNING_FINGERPRINT=<trusted-fingerprint> bash install-pacman.sh
+# The signing fingerprint must come from the operator independently of the download.
 set -euo pipefail
 
-PAGES_URL="https://patrickjaja.github.io/claude-desktop-extra"
-SERVER_URL="https://github.com/patrickjaja/claude-desktop-extra/releases/latest/download"
+REPO_URL="${CLAUDE_DESKTOP_NEXT_REPO_URL:-https://hakanocturne.github.io/claude-desktop-next}"
+SERVER_URL="${CLAUDE_DESKTOP_NEXT_PACMAN_URL:-https://github.com/hakanocturne/claude-desktop-next/releases/latest/download}"
 PACMAN_CONF="/etc/pacman.conf"
-BACKUP_PATH="/etc/pacman.conf.claude-desktop.bak"
-MARKER="# Added by install-pacman.sh - Claude Desktop repository"
+BACKUP_PATH="/etc/pacman.conf.claude-desktop-next.bak"
+MARKER="# Added by install-pacman.sh - Claude Desktop Next repository"
 
 # Check root
 if [ "$(id -u)" -ne 0 ]; then
@@ -33,32 +32,46 @@ fi
 # Detect and validate architecture, and map it to the repository name
 ARCH="$(uname -m)"
 case "$ARCH" in
-  x86_64)  REPO_NAME="claude-desktop-extra" ;;
-  aarch64) REPO_NAME="claude-desktop-extra-aarch64" ;;
+  x86_64)  REPO_NAME="claude-desktop-next" ;;
+  aarch64) REPO_NAME="claude-desktop-next-aarch64" ;;
   *) echo "Error: Unsupported architecture: $ARCH (supported: x86_64, aarch64)"; exit 1 ;;
 esac
 echo "  Detected architecture: $ARCH (repository: $REPO_NAME)"
 
-echo "Setting up Claude Desktop pacman repository..."
+echo "Setting up Claude Desktop Next pacman repository..."
 
-KEY_TMP="$(mktemp)"
-CONF_TMP="$(mktemp)"
-trap 'rm -f "$KEY_TMP" "$CONF_TMP"' EXIT
-
-# Download and install the GPG key.
-# Download to a temp file and validate it parses as a GPG key BEFORE handing it
-# to pacman-key, so a truncated/corrupt download can't leave a broken key in the
-# pacman keyring.
-curl -fsSL "$PAGES_URL/gpg-key.asc" -o "$KEY_TMP"
-if ! gpg --show-keys --with-colons "$KEY_TMP" >/dev/null 2>&1; then
-  echo "Error: downloaded GPG key failed to parse (corrupt or incomplete download)."
+# Validate a single primary key and this repository's signed metadata in a
+# temporary keyring before changing the machine's trust or package sources.
+EXPECTED="${CLAUDE_DESKTOP_NEXT_SIGNING_FINGERPRINT:-}"
+EXPECTED="${EXPECTED^^}"
+if [[ ! $EXPECTED =~ ^([A-F0-9]{40}|[A-F0-9]{64})$ ]]; then
+  echo 'Supply the trusted Next signing fingerprint in CLAUDE_DESKTOP_NEXT_SIGNING_FINGERPRINT.' >&2
   exit 1
 fi
-KEY_ID="$(gpg --show-keys --with-colons "$KEY_TMP" | awk -F: '/^pub:/ { print $5; exit }')"
-if [ -z "$KEY_ID" ]; then
-  echo "Error: could not read a key id from $PAGES_URL/gpg-key.asc."
+REPO_URL=${REPO_URL%/}
+SERVER_URL=${SERVER_URL%/}
+for url in "$REPO_URL" "$SERVER_URL"; do
+  if [[ ! $url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~-]+)*$ ]]; then
+    echo 'Expected an HTTPS repository URL.' >&2
+    exit 1
+  fi
+done
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+curl -fsSL "$REPO_URL/gpg-key.asc" -o "$work/key.asc"
+actual=$(gpg --no-options --homedir "$work" --batch --with-colons --show-keys "$work/key.asc" |
+  awk -F: '$1 == "pub" { primary = 1; count++ }
+           $1 == "fpr" && primary { print $10; primary = 0 }
+           END { if (count != 1) exit 1 }')
+if [[ $actual != "$EXPECTED" ]]; then
+  echo 'Repository key does not match the trusted Next signing fingerprint.' >&2
   exit 1
 fi
+gpg --no-options --homedir "$work" --batch --dearmor -o "$work/key.gpg" "$work/key.asc"
+curl -fsSL "$SERVER_URL/$REPO_NAME.db" -o "$work/repo.db"
+curl -fsSL "$SERVER_URL/$REPO_NAME.db.sig" -o "$work/repo.db.sig"
+gpgv --keyring "$work/key.gpg" "$work/repo.db.sig" "$work/repo.db"
+CONF_TMP="$work/pacman.conf"
 
 # --lsign-key needs the keyring's own local signing key ("Pacman Keyring Master
 # Key"). A normal Arch install already has one, but containers, chroots and
@@ -70,9 +83,9 @@ pacman-key --init
 # Both steps are required: --add imports the key into the pacman keyring,
 # --lsign-key signs it with the machine's local key so pacman actually trusts it.
 # Without the local signature every package from this repo is rejected.
-pacman-key --add "$KEY_TMP"
-pacman-key --lsign-key "$KEY_ID"
-echo "  GPG key $KEY_ID imported and locally signed"
+pacman-key --add "$work/key.asc"
+pacman-key --lsign-key "$EXPECTED"
+echo "  GPG key $EXPECTED imported and locally signed"
 
 # Add the repository to /etc/pacman.conf. pacman has no conf.d drop-in
 # directory, so the file has to be edited in place. Back it up once, then strip
@@ -85,14 +98,11 @@ if [ ! -f "$BACKUP_PATH" ]; then
   echo "  Backed up $PACMAN_CONF to $BACKUP_PATH"
 fi
 
-# Drop our marker comment and any section we ever wrote - both the current
-# [claude-desktop-extra] names and the pre-rename [claude-desktop-bin] names
-# (a section runs until the next [header]) - then trim trailing blank lines so
-# repeated runs don't grow the file and old installs migrate cleanly.
+# Replace only Next sections, preserving other configured repositories.
 awk -v marker="$MARKER" '
     $0 == marker { next }
     /^[[:space:]]*\[/ {
-        ours = ($0 ~ /^[[:space:]]*\[claude-desktop-(extra|bin)(-aarch64)?\][[:space:]]*$/)
+        ours = ($0 ~ /^[[:space:]]*\[claude-desktop-next(-aarch64)?\][[:space:]]*$/)
     }
     ours { next }
     { lines[++n] = $0; if ($0 ~ /[^[:space:]]/) last = n }
@@ -120,11 +130,11 @@ echo "  Repository [$REPO_NAME] added to $PACMAN_CONF"
 pacman -Sy
 
 echo ""
-echo "Done! Install Claude Desktop with:"
+echo "Done! Install Claude Desktop Next with:"
 echo ""
-echo "  sudo pacman -Syu claude-desktop-extra"
+echo "  sudo pacman -Syu claude-desktop-next"
 echo ""
 echo "The -Syu is intentional: Arch does not support partial upgrades, so a"
 echo "package must always be installed together with a full system upgrade."
 echo ""
-echo "Future updates via: sudo pacman -Syu (or yay -Syu)"
+echo "Future updates via: sudo pacman -Syu"

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # set-mode-from-wallpaper.sh <wallpaper> - the wallpaper post-change command of the matugen recipe
-# (docs/themes.md, "matugen (official recipe)"): light/dark follows the wallpaper.
+# (docs/en/themes.md, "matugen (official recipe)"): light/dark follows the wallpaper.
 #
 # Measures the wallpaper's mean luma with ImageMagick, picks "light" above the threshold
 # (0.6, override with CDB_MODE_THRESHOLD; biased toward dark, a bright sky over dark ground still counts as dark) and "dark" below, runs matugen in that mode with the

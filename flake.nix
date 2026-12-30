@@ -1,5 +1,5 @@
 {
-  description = "Claude Desktop for Linux - unofficial package with extra features";
+  description = "Claude Desktop Next for Linux";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
@@ -16,7 +16,7 @@
       in
       {
         packages = {
-          claude-desktop = pkgs.callPackage ./packaging/nix/package.nix {
+          claude-desktop-next = pkgs.callPackage ./packaging/nix/package.nix {
             # Nix runs this nixpkgs Electron, not the one bundled in the official
             # .deb. Its major must equal the major in the release tarball's
             # claude-desktop/version (upstream's bundled Electron): upstream code
@@ -31,10 +31,10 @@
             # Users can override: claude-desktop.override { claude-code = pkgs.claude-code; }
             claude-code = null;
           };
-          default = self.packages.${system}.claude-desktop;
-          # Alias under the new project name (claude-desktop-bin -> claude-desktop-extra
-          # relaunch); both attrs resolve to the same package.
-          claude-desktop-extra = self.packages.${system}.claude-desktop;
+          default = self.packages.${system}.claude-desktop-next;
+          # Preserve existing flake references and the background-display module.
+          claude-desktop = self.packages.${system}.claude-desktop-next;
+          claude-desktop-extra = self.packages.${system}.claude-desktop-next;
         };
       }
     ) // {
@@ -69,7 +69,7 @@
         in
         {
           # programs.claude-desktop-extra.backgroundDisplay: a headless sway
-          # display for Computer Use and Claude in Chrome (docs/nixos-background-display.md).
+          # display for Computer Use and Claude in Chrome (docs/en/nixos-background-display.md).
           imports = [ (import ./packaging/nix/background-display.nix { inherit self; }) ];
 
           options.programs.claude-desktop-extra.tpmAccess.enable = lib.mkOption {

@@ -1,6 +1,6 @@
 # matugen templates for Claude Desktop
 
-[matugen](https://github.com/InioX/matugen) templates that turn your wallpaper into Claude Desktop colors. All render into `~/.config/Claude/themes.d/`, which the app watches and re-applies live (guide: [docs/themes.md](../../docs/themes.md#6-dynamic-themes-from-your-wallpaper-matugen-pywal-wallust)).
+[matugen](https://github.com/InioX/matugen) templates that turn your wallpaper into Claude Desktop colors. All render into `~/.config/Claude/themes.d/`, which the app watches and re-applies live (guide: [docs/en/themes.md](../../docs/en/themes.md#6-dynamic-themes-from-your-wallpaper-matugen-pywal-wallust)).
 
 **Recommended flow** - keep any theme, add the wallpaper's accents, let light/dark follow the wallpaper:
 

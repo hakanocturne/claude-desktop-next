@@ -1,6 +1,6 @@
 # NixOS module: a headless sway "background display" for one user, run as a
 # systemd user service. It is display 2 of the Computer Use background-display
-# feature (docs/computer-use.md#computer-use-on-a-background-display) and the
+# feature (docs/en/computer-use.md#computer-use-on-a-background-display-experimental) and the
 # home of a browser that Claude in Chrome drives. Claude Desktop itself keeps
 # running on the user's own desktop; nothing here starts it.
 #
@@ -452,7 +452,7 @@ in
     environment.systemPackages = [ pkgs.wl-clipboard ];
 
     systemd.user.services.claude-extra-display = {
-      description = "Claude Desktop Extra background display (headless sway)";
+      description = "Claude Desktop Next background display (headless sway)";
       wantedBy = [ "default.target" ];
       unitConfig.ConditionUser = cfg.user;
       serviceConfig = {

@@ -2,8 +2,8 @@
 #
 # apt-fetch-verify.sh - Single source of truth for querying Anthropic's official
 # Linux .deb apt repository, GPG-verifying it, and resolving the highest version
-# per architecture. Shared by both .github/workflows/version-check.yml (poll only)
-# and .github/workflows/build-and-release.yml (poll + download .deb artifacts).
+# per architecture. The shared version-check workflow uses this for both
+# discovery and pinned downloads, including the reproducibility probe.
 #
 # It replaces the old Windows-MSIX ingest path: instead of polling
 # downloads.claude.ai/releases/win32/x64/.latest and self-managing Electron, we
@@ -73,8 +73,8 @@ fetch() {
 # The committed key file is the trust anchor; keyserver is opt-in fallback only.
 setup_keyring() {
   local gnupg
-  gnupg="$(mktemp -d)"
-  chmod 700 "$gnupg"
+  gnupg="$(mktemp -d)" || return 1
+  chmod 700 "$gnupg" || return 1
   export GNUPGHOME="$gnupg"
   if [ -f "$KEY_FILE" ]; then
     gpg --batch --quiet --import "$KEY_FILE" \
@@ -89,7 +89,7 @@ setup_keyring() {
   fi
   # Assert the exact fingerprint is present - guards against a swapped key file.
   gpg --batch --with-colons --fingerprint 2>/dev/null \
-    | grep -q "^fpr:::::::::${KEY_FPR}:" \
+    | grep "^fpr:::::::::${KEY_FPR}:" >/dev/null \
     || die "imported apt key fingerprint != expected ${KEY_FPR}"
   echo "$gnupg"
 }
@@ -98,9 +98,9 @@ setup_keyring() {
 # Packages index. Echoes the path to the verified Packages file on stdout.
 # $1 = arch (amd64|arm64)
 verified_packages() {
-  local arch="$1" work
-  work="$(mktemp -d)"
-  local gnupg; gnupg="$(setup_keyring)"
+  local arch="$1" work gnupg
+  work="$(mktemp -d)" || return 1
+  gnupg="$(setup_keyring)" || return 1
 
   fetch "${DISTS}/Release"     "${work}/Release"
   fetch "${DISTS}/Release.gpg" "${work}/Release.gpg"
@@ -185,7 +185,8 @@ PY
 cmd_resolve() {
   local arch="${1:?usage: resolve <amd64|arm64> [version]}"
   local want="${2:-}"
-  local pkgs; pkgs="$(verified_packages "$arch")"
+  local pkgs
+  pkgs="$(verified_packages "$arch")" || return 1
   if [ -z "$want" ]; then
     highest_stanza "$pkgs"
     return
@@ -221,7 +222,7 @@ cmd_download() {
   [ -n "$filename" ] || die "no Filename for ${arch} v${ver}"
   [ -n "$sha" ] || die "no SHA256 for ${arch} v${ver}"
 
-  local deb="${out}/$(basename "$filename")"
+  local deb="${out}/${filename##*/}"
   log "[download] ${arch} v${ver} -> ${deb}"
   fetch "${APT_BASE}/${filename}" "$deb"
 

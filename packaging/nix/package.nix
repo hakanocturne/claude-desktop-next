@@ -5,6 +5,7 @@
 , electron
 , libsecret          # dlopened by Chromium's os_crypt for keyring credential storage
 , pipewire           # DT_NEEDED of @ant/claude-native's binding (RPATH in postFixup)
+, libpulseaudio      # libpulse-simple + libpulse, dlopened by the same binding (Quick write)
 , patchelf           # RPATH tripwire below
 , makeWrapper
 , makeDesktopItem
@@ -68,10 +69,12 @@
 }:
 
 let
-  # Updated automatically by CI (build-and-release.yml) on each release.
-  version = "20.3155.2"; # pkgver: always the upstream Claude Desktop version
-  pkgrel = "3"; # Arch-style release counter: bumped on re-releases of the same upstream version, reset to 1 on version bumps
-  hash = "sha256-QsQgkNrM86kJgFr4o3Xkk7AdYfHxQlt21NrmA1tVpV4=";
+  # Pin all three fields from the Next release summary when publishing. The
+  # previous project's hash would resolve to its own tarball in a Nix store.
+  version = "20.10192.1";
+  pkgrel = "1";
+  # Until the first release is pinned, --impure accepts its published SRI.
+  hash = builtins.getEnv "CLAUDE_DESKTOP_NEXT_SHA256";
   # Every release publishes under its own tag (v<version> for pkgrel 1,
   # v<version>-<pkgrel> for re-releases) and its assets are never overwritten
   # afterwards, so this URL is immutable and a pinned flake.lock keeps fetching
@@ -79,9 +82,9 @@ let
   # The shape check also guards the release stamp written in installPhase.
   releaseTag =
     assert lib.assertMsg (builtins.match "[0-9]+\\.[0-9]+\\.[0-9]+" version != null)
-      "claude-desktop-extra: version '${version}' is not X.Y.Z";
+      "claude-desktop-next: version '${version}' is not X.Y.Z";
     assert lib.assertMsg (builtins.match "[1-9][0-9]*" pkgrel != null)
-      "claude-desktop-extra: pkgrel '${pkgrel}' is not a positive integer";
+      "claude-desktop-next: pkgrel '${pkgrel}' is not a positive integer";
     if pkgrel == "1" then "v${version}" else "v${version}-${pkgrel}";
   # The release tarball ships the official Claude Desktop tree verbatim under
   # claude-desktop/ (Electron runtime + our patched resources/app.asar + CU
@@ -98,12 +101,14 @@ let
   # nixpkgs differs.
 in
 stdenvNoCC.mkDerivation {
-  pname = "claude-desktop-extra";
+  pname = "claude-desktop-next";
   inherit version;
 
   src = fetchurl {
-    url = "https://github.com/patrickjaja/claude-desktop-extra/releases/download/${releaseTag}/claude-desktop-${version}-${pkgrel}-linux.tar.gz";
-    inherit hash;
+    url = "https://github.com/hakanocturne/claude-desktop-next/releases/download/${releaseTag}/claude-desktop-${version}-${pkgrel}-linux.tar.gz";
+    hash = assert lib.assertMsg (hash != "")
+      "Supply CLAUDE_DESKTOP_NEXT_SHA256 (SRI) with --impure, or run scripts/nix-build-local.sh build/claude-desktop-${version}-${pkgrel}-linux.tar.gz";
+      hash;
   };
 
   sourceRoot = ".";
@@ -204,19 +209,36 @@ stdenvNoCC.mkDerivation {
 
     # @ant/claude-native links libpipewire-0.3.so.0 (DT_NEEDED). The app refuses
     # safe-fs containment when this binding fails to load, so give it an RPATH
-    # the same way as pty.node above.
+    # the same way as pty.node above. It also dlopens libpulse-simple.so.0 (the
+    # Quick write microphone) and libpulse.so.0; a dlopen searches the RPATH of
+    # the object that calls it, not the Electron binary's, so both must be found
+    # from here (#416).
     native=0
     for node in $out/lib/claude-desktop/resources/app.asar.unpacked/node_modules/@ant/claude-native/claude-native-binding.node; do
       [ -f "$node" ] || continue
       chmod u+w "$node"
-      patchelf --add-rpath ${lib.makeLibraryPath [ pipewire ]} "$node"
+      patchelf --add-rpath ${lib.makeLibraryPath [ pipewire libpulseaudio ]} "$node"
+      # Tripwire for the linked and the dlopened names: read the RPATH back
+      # from the file.
+      rpath=$(patchelf --print-rpath "$node")
+      for lib in libpipewire-0.3.so.0 libpulse-simple.so.0 libpulse.so.0; do
+        found=
+        for dir in $(printf '%s' "$rpath" | tr ':' ' '); do
+          if [ -e "$dir/$lib" ]; then found=1; fi
+        done
+        if [ -z "$found" ]; then
+          echo "ERROR: $lib is in no directory of the claude-native binding's RPATH: $rpath" >&2
+          echo "The binding links libpipewire and dlopens libpulse for Quick write's microphone (#416)." >&2
+          exit 1
+        fi
+      done
       native=$((native + 1))
     done
     if [ "$native" -eq 0 ]; then
       echo "ERROR: no claude-native binding under app.asar.unpacked; the .deb layout moved." >&2
       exit 1
     fi
-    echo "claude-native libpipewire RPATH: OK ($native binding(s))"
+    echo "claude-native libpipewire + libpulse RPATH: OK ($native binding(s))"
 
     # Two bundled executables ask for the FHS loader (/lib64/ld-linux-x86-64.so.2,
     # /lib/ld-linux-aarch64.so.1), which NixOS does not have, so they would not
@@ -299,7 +321,7 @@ stdenvNoCC.mkDerivation {
   desktopItems = [
     (makeDesktopItem {
       name = "com.anthropic.Claude";
-      desktopName = "Claude";
+      desktopName = "Claude Desktop Next";
       genericName = "AI Assistant";
       comment = "Desktop application for Claude.ai";
       keywords = [ "AI" "Chat" "Assistant" "Claude" "Code" "LLM" ];
@@ -376,10 +398,7 @@ stdenvNoCC.mkDerivation {
       done
     fi
 
-    # Release stamp for the in-app update check: the release tag (releaseTag,
-    # the same tag src is fetched from) and the package format, which picks the
-    # README install section the "Update available" button opens. Exe-adjacent
-    # resources/, next to app.asar (process.resourcesPath).
+    # Identify this Next release in the About window and update check.
     printf '{"tag":"%s","format":"nix"}\n' '${releaseTag}' \
       > $out/lib/claude-desktop/resources/cdb-release.json
     chmod 644 $out/lib/claude-desktop/resources/cdb-release.json
@@ -462,15 +481,15 @@ stdenvNoCC.mkDerivation {
     # usr/share/doc). Guarded: pre-2026-07 release tarballs lack it, and the
     # flake may still pin one of those.
     if [ -f copyright ]; then
-      install -Dm644 copyright $out/share/licenses/claude-desktop/copyright
+      install -Dm644 copyright $out/share/licenses/claude-desktop-next/copyright
     fi
 
     runHook postInstall
   '';
 
   meta = with lib; {
-    description = "Claude AI Desktop Application for Linux";
-    homepage = "https://claude.ai";
+    description = "Claude Desktop Next for Linux";
+    homepage = "https://github.com/hakanocturne/claude-desktop-next";
     license = licenses.unfree;
     # src is always the x86_64 tarball (x86 bridges, x86 pty.node), so only
     # x86_64 is built for real.

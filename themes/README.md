@@ -5,7 +5,7 @@ Themes are now **dual light/dark**: each theme defines a `light` and a `dark`
 palette, and the app's own light/dark toggle (Settings -> Appearance) picks the
 matching one live.
 
-New here? Start with [docs/themes.md](../docs/themes.md), which walks from picking a theme to
+New here? Start with [docs/en/themes.md](../docs/en/themes.md), which walks from picking a theme to
 wallpaper-driven themes. This file is the deep reference.
 
 ## Preview - Mario theme (light + dark)
@@ -67,7 +67,7 @@ you'll find an **Extra** group in the nav with two entries:
   does, into `claude-desktop-extra.jsonc` with your comments intact.
 - **Features** - the 387 catalogued GrowthBook feature flags as switches, so you can
   browse and flip them without hand-editing a config file. See
-  [Feature Flag Overrides](../docs/feature-flags.md) for what the
+  [Feature Flag Overrides](../docs/en/feature-flags.md) for what the
   flags are.
 
 The Features panel starts from what your account actually gets: flags upstream already
@@ -256,7 +256,7 @@ through to claude.ai's stock values for that mode):
   is active (picker, Settings or `activeTheme`), per mode; its `spinner`, `chatFont`,
   `customCss`, name and category are ignored. Resolved like any theme (a `themes.d/` file,
   a built-in, `extends` allowed). `""` or absent = off; with no active theme nothing is
-  overlaid. Built for wallpaper accents, see [docs/themes.md](../docs/themes.md#matugen-official-recipe).
+  overlaid. Built for wallpaper accents, see [docs/en/themes.md](../docs/en/themes.md#matugen-official-recipe).
 
 > **Backward compatibility:** a **flat** theme object - one with `--token` keys
 > directly and **no** `light`/`dark` blocks (the old schema) - still works. The patch
@@ -289,7 +289,7 @@ file stem (`matugen.json` -> `matugen`), or several as `{"themes": {...}}`. Same
 several places: `.jsonc` > `.json` > `themes.d` > built-ins > community. Color generators
 ([matugen](https://github.com/InioX/matugen), [pywal](https://github.com/dylanaraps/pywal), [wallust](https://codeberg.org/explosion-mental/wallust)) should write here, never into `claude-desktop-extra.json`, which
 the Extra settings page rewrites. Full guide with a matugen recipe:
-[docs/themes.md](../docs/themes.md#6-dynamic-themes-from-your-wallpaper-matugen-pywal-wallust).
+[docs/en/themes.md](../docs/en/themes.md#6-dynamic-themes-from-your-wallpaper-matugen-pywal-wallust).
 
 ## Spinner reshape (per-theme loading glyph)
 
