@@ -8,6 +8,7 @@ The existing renderer handles selection, search, persistence and English fallbac
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -101,6 +102,7 @@ def message_ids(data, path):
 
 def install(tree, catalogs, roster):
     languages = language_list(roster)
+    require_complete = os.environ.get("CLAUDE_DESKTOP_STRICT_LOCALES") == "1"
     script, source = picker(tree, languages)
     index = tree / "index.html"
     frame = tree / "frame-shell.html"
@@ -123,7 +125,10 @@ def install(tree, catalogs, roster):
                     ids = message_ids(data, path)
                     if not ids <= expected:
                         raise ValueError(f"unknown message IDs in {path} (wrong desktop build?)")
-                    # A small gap can use the renderer's default English messages.
+                    # A newer web catalog can retire IDs still in the signed .deb.
+                    if require_complete and ids != expected:
+                        missing = sorted(expected - ids)
+                        raise ValueError(f"{path}: missing Desktop IDs ({len(missing)}): {', '.join(missing[:30])}")
                     if len(ids) < 0.95 * len(expected):
                         raise ValueError(f"insufficient coverage in {path}: {len(ids)}/{len(expected)}")
                     if target.exists():

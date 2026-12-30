@@ -34,6 +34,7 @@ docker run --rm \
     -v "$PWD/locale-cache:/locale-cache:ro" \
     -v "$PWD/out:/output" \
     -e SKIP_SMOKE_TEST=1 \
+    -e CLAUDE_DESKTOP_STRICT_LOCALES=1 \
     -e CLAUDE_DESKTOP_LOCALES=auto -e CLAUDE_DESKTOP_LOCALE_SOURCE=/locale-cache \
     "${bridge_env[@]}" claude-next-builder:local \
     bash /input/scripts/build-patched-tarball.sh /input/claude.deb /output "$pkgrel"
