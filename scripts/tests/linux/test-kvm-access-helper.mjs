@@ -234,7 +234,7 @@ section("enable: a foreign entry in either directory changes nothing");
     let r = run(["status"], { FAKE_UID: "1000" });
     ok(r.status === 0 && r.stdout.includes(st), "status shows " + st + ": " + what, J(r));
     r = run(["enable"]);
-    ok(r.status === 4 && r.stdout === "" && /left alone: .* is not a claude-desktop-extra link \(nothing changed\)/.test(r.stderr) &&
+    ok(r.status === 4 && r.stdout === "" && /left alone: .* is not a claude-desktop-next link \(nothing changed\)/.test(r.stderr) &&
       J([target(LINK), target(MLINK)]) === J(before) && target(other) === null && r.log === "",
       "enable, " + what + ": exit 4, the other link not created, no tool run", J([r, before]));
     r = run(["disable"]);
@@ -445,7 +445,7 @@ section("refusals before any change");
   writeFileSync(join(tree, RULE), ruleFile); writeFileSync(join(tree, CONF), confFile);
   for (const verb of ["enable", "disable"]) {
     r = run([verb], {}, th);
-    ok(r.status === 5 && /^cdb-kvm-access: refused: .* is not an installed claude-desktop-extra rule/.test(r.stderr) && unchanged(r),
+    ok(r.status === 5 && /^cdb-kvm-access: refused: .* is not an installed claude-desktop-next rule/.test(r.stderr) && unchanged(r),
       verb + " from a tree outside the package dir: exit 5", J(r));
   }
   r = run(["enable"], {}, HELPER);

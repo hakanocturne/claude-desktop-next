@@ -135,7 +135,7 @@ case "$SELF" in /*) ;; *) fail 5 "cannot resolve the helper's own path" ;; esac
 DIR=${SELF%/*}
 SRC=$DIR/$RULE
 known_src "$SRC" \
-    || fail 5 "refused: $SRC is not an installed claude-desktop-extra rule ($PKG_SRC or a Nix store install)"
+    || fail 5 "refused: $SRC is not an installed claude-desktop-next rule ($PKG_SRC or a Nix store install)"
 
 # --- root ---------------------------------------------------------------------
 ID=$(tool id) || fail 1 "cannot find id(1) to check for root"
@@ -214,10 +214,10 @@ read_target() { # sets TARGET to the raw target of LINK, trailing newlines kept
 if [ -L "$LINK" ]; then
     read_target || fail 4 "cannot read the link $LINK"
     known_src "$TARGET" \
-        || fail 4 "left alone: $LINK is a symlink to $TARGET, not managed by claude-desktop-extra"
+        || fail 4 "left alone: $LINK is a symlink to $TARGET, not managed by claude-desktop-next"
     if [ "$TARGET" = "$SRC" ]; then STATE=current; else STATE=stale; fi
 elif [ -e "$LINK" ]; then
-    fail 4 "left alone: $LINK exists and is not a claude-desktop-extra link"
+    fail 4 "left alone: $LINK exists and is not a claude-desktop-next link"
 else
     STATE=absent
 fi

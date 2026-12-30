@@ -209,9 +209,9 @@ if [ "$ACTION" = status ]; then
 fi
 
 known_src "$SRC" "$RULE" \
-    || fail 5 "refused: $SRC is not an installed claude-desktop-extra rule ($PKG_SRC or a Nix store install)"
+    || fail 5 "refused: $SRC is not an installed claude-desktop-next rule ($PKG_SRC or a Nix store install)"
 known_src "$MSRC" "$CONF" \
-    || fail 5 "refused: $MSRC is not an installed claude-desktop-extra file ($PKG_CONF or a Nix store install)"
+    || fail 5 "refused: $MSRC is not an installed claude-desktop-next file ($PKG_CONF or a Nix store install)"
 
 # --- root ---------------------------------------------------------------------
 ID=$(tool id) || fail 1 "cannot find id(1) to check for root"
@@ -297,9 +297,9 @@ RSTATE=$CLASS
 classify "$MLINK" "$CONF" "$MSRC"
 MSTATE=$CLASS
 [ "$RSTATE" != foreign ] \
-    || fail 4 "left alone: $LINK exists and is not a claude-desktop-extra link (nothing changed)"
+    || fail 4 "left alone: $LINK exists and is not a claude-desktop-next link (nothing changed)"
 [ "$MSTATE" != foreign ] \
-    || fail 4 "left alone: $MLINK exists and is not a claude-desktop-extra link (nothing changed)"
+    || fail 4 "left alone: $MLINK exists and is not a claude-desktop-next link (nothing changed)"
 
 DONE=
 udev_apply() { # reload rules and re-run them for both nodes (output to stderr)
