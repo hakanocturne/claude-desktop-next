@@ -178,15 +178,28 @@ jobs:
           echo "=== Checking Nim patch syntax (compile check) ==="
           bash scripts/compile-nim-patches.sh
 
-      - name: Run feature test harnesses
+      - uses: actions/download-artifact@v8
+        with:
+          name: claude-deb-amd64
+          path: tmp/deb
+
+      - name: Extract the verified Desktop bundles for feature tests
+        env:
+          VERSION: ${{ needs.check-version.outputs.version }}
         run: |
-          # A clean patch run proves the patches APPLIED, not that the features
-          # BEHAVE. The harnesses under scripts/tests/{community,core}/ run the
-          # real injected engine (electron shimmed) and the real pages in the
-          # headless Chrome this runner already ships. They need no npm package;
-          # the main-process suites need the patch binaries the previous step
-          # just compiled, which is why this lands here and not in a job of its
-          # own. A harness that cannot find a tool exits 3 and is reported SKIP.
+          dpkg-deb -x "tmp/deb/claude-desktop_${VERSION}_amd64.deb" tmp/extract
+          npm install --prefix "$RUNNER_TEMP/asar" --ignore-scripts --no-audit --no-fund @electron/asar@4
+          bin="$RUNNER_TEMP/asar/node_modules/.bin"
+          echo "$bin" >> "$GITHUB_PATH"
+          resources=tmp/extract/usr/lib/claude-desktop/resources
+          "$bin/asar" extract "$resources/app.asar" tmp/app.asar.contents
+          "$bin/asar" extract "$resources/ion-dist.asar" tmp/ion-dist
+
+      - name: Run feature test harnesses
+        env:
+          FEATURE_TEST_JOBS: '2'
+          FEATURE_TEST_TIMEOUT: '1800'
+        run: |
           bash scripts/run-feature-tests.sh
 
       - name: Guard against sibling-file no-op patches

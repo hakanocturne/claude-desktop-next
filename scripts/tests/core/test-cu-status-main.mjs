@@ -933,7 +933,7 @@ if (!existsSync(HELPER)) {
   writeFileSync(join(tmpTree, "70-claude-desktop-extra-tpm.rules"), readFileSync(join(dirname(HELPER), "70-claude-desktop-extra-tpm.rules")));
   for (const verb of ["enable", "disable"]) {
     const r = run([verb], tmpHelper);
-    ok(r.status === 5 && r.stdout === "" && /^cdb-tpm-access: refused: .* is not an installed claude-desktop-extra rule/.test(r.stderr),
+    ok(r.status === 5 && r.stdout === "" && /^cdb-tpm-access: refused: .* is not an installed claude-desktop-next rule/.test(r.stderr),
       verb + " from a tree under " + dirname(base) + ": exit 5, nothing on stdout, no link", J([r.status, r.stdout, r.stderr]));
   }
   let r = run(["enable"]);
