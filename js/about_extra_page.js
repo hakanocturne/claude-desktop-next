@@ -73,15 +73,15 @@
     var tag = (data && data.tag) || "";
     var fmt = data && data.formatLabel;
     if (tag && fmt) return tag + " \u00b7 " + fmt;
-    return tag || "claude-desktop-extra";
+    return tag || "claude-desktop-next";
   }
 
   function formatCopyText(data) {
     var tag = (data && data.tag) || "";
     var fmt = data && data.formatLabel;
-    if (tag && fmt) return "claude-desktop-extra " + tag + " (" + fmt + ")";
-    if (tag) return "claude-desktop-extra " + tag;
-    return "claude-desktop-extra";
+    if (tag && fmt) return "claude-desktop-next " + tag + " (" + fmt + ")";
+    if (tag) return "claude-desktop-next " + tag;
+    return "claude-desktop-next";
   }
 
   function makeLink(label, url, iconNode) {
@@ -112,10 +112,10 @@
 
     var card = el("section", "nc-no-drag");
     card.id = CARD_ID;
-    card.setAttribute("aria-label", "Claude Desktop Extra");
+    card.setAttribute("aria-label", "Claude Desktop Next");
 
     var hdr = el("div", "cdb-about-header");
-    hdr.appendChild(el("div", "cdb-about-title cdb-about-rainbow", "Claude Desktop Extra"));
+    hdr.appendChild(el("div", "cdb-about-title cdb-about-rainbow", "Claude Desktop Next"));
     hdr.appendChild(el("div", "cdb-about-subtitle", "Community Linux repackage"));
     card.appendChild(hdr);
 
@@ -144,7 +144,7 @@
 
     var links = el("div", "cdb-about-links");
     links.appendChild(makeLink("GitHub", data.repoUrl, githubIcon()));
-    links.appendChild(makeLink("Website", data.siteUrl, globeIcon()));
+    links.appendChild(makeLink("Releases", data.siteUrl, globeIcon()));
     card.appendChild(links);
 
     root.appendChild(card);

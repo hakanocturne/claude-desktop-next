@@ -336,8 +336,12 @@ await test("token scopes: one list in three groups, kept in the docs; each featu
     { name: "Basic", scopes: ["read:jira-work", "read:jira-user", "write:jira-work"] },
     { name: "Board and Backlog", scopes: ["read:board-scope:jira-software", "read:project:jira", "read:issue-details:jira", "read:board-scope.admin:jira-software", "write:board-scope:jira-software"] },
     { name: "Scrum boards only, untested", scopes: ["read:sprint:jira-software", "write:sprint:jira-software"] }]);
-  const all = f.SCOPE_GROUPS.flatMap((g) => g.scopes), docs = readFileSync(join(ROOT, "docs/jira-tracker.md"), "utf8");
-  for (const s of all) assert.ok(docs.includes("`" + s + "`"), "docs/jira-tracker.md names " + s);
+  const all = f.SCOPE_GROUPS.flatMap((g) => g.scopes);
+  for (const language of ["zh-CN", "en"]) {
+    const guide = join("docs", language, "jira-tracker.md");
+    const docs = readFileSync(join(ROOT, guide), "utf8");
+    for (const scope of all) assert.ok(docs.includes("`" + scope + "`"), guide + " names " + scope);
+  }
   for (const call of Object.keys(f.CALL_SCOPES)) for (const s of f.CALL_SCOPES[call]) assert.ok(all.includes(s), call + " needs a listed scope: " + s);
   const missing = (scopes, fallback) => "Probably missing " + scopes.join(", ") + " (inferred: Jira does not name the missing scope). " + fallback;
   assert.deepEqual(plain(f.checkLine("agile", "boards", { ok: true })), { feature: "Board and Backlog", state: "ok", text: "OK" });

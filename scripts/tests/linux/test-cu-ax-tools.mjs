@@ -298,8 +298,8 @@ const CORE_SITES = {
   // v19.39161.1: a=t=>t.shownAtFull&&l(t.bundleId,r)?"full":e.Rbt(t.bundleId,t.displayName,r.holdRemoteDesktops,r.holdsAppAtRead)
   deniedFactory: [/let [\w$]+=([\w$]+)\.([\w$]+)\([\w$]+(?:,[\w$]+\.[\w$]+)?\),[\w$]+=[\w$]+=>(?:\{let [\w$]+=)?(?:[\w$]+\.shownAtFull&&[\w$]+\([\w$]+\.bundleId,[\w$]+\)\?"full":)?\1\.[\w$]+\([\w$]+\.bundleId,[\w$]+\.displayName[,)]/, 2, () => () => false],
   tierFor: [/let [\w$]+=([\w$]+)\.[\w$]+\([\w$]+(?:,[\w$]+\.[\w$]+)?\),[\w$]+=[\w$]+=>(?:\{let [\w$]+=)?(?:[\w$]+\.shownAtFull&&[\w$]+\([\w$]+\.bundleId,[\w$]+\)\?"full":)?\1\.([\w$]+)\([\w$]+\.bundleId,[\w$]+\.displayName[,)]/, 2, () => "full"],
-  // ||e.AI(t.bundleId,t.displayName)))
-  policyDenied: [/\|\|([\w$]+)\.([\w$]+)\([\w$]+\.bundleId,[\w$]+\.displayName\)\)\)/, 2, () => false],
+  // The policy check ends the some() callback, whose outer parentheses changed in v20.10192.
+  policyDenied: [/\.some\(\(?([\w$]+)=>[\w$]+\(\1\)\|\|[\w$]+\(\1\.bundleId\)\|\|[\w$]+\.([\w$]+)\(\1\.bundleId,\1\.displayName\)\)\)?,/, 2, () => false],
   // deniedBundleIds:[...e.CI,
   deniedIds: [/deniedBundleIds:\[\.\.\.([\w$]+)\.([\w$]+),/, 2, []],
   // scale:{type:"number",description:e.TI}
@@ -548,7 +548,7 @@ if (patchMissing || !existsSync(stubPath)) {
     const VA_RE =
       /function (?<va>[\w$]+)\(\)\{let (?<loc>[\w$]+)=`\$\{(?<fa>[\w$]+)\(\)\}:\$\{(?<ns>[\w$]+)\.(?<adapt>[\w$]+)\(\)\.adaptiveResolution\}(?::\$\{(?<extra>[\w$]+)\(\)\})?(?::\$\{\k<fa>\(\)&&\k<ns>\.(?<quiet>[\w$]+)\(\)\})?(?:\$\{process\.platform==="linux"&&\(globalThis\.__cdbAxKey\?\.\(\)\|\|""\)\+\(globalThis\.__cdbCuConsent\?\.key\?\.\(\)\|\|""\)\|\|""\})?`;\k<loc>!==(?<key>[\w$]+)&&\((?<ma>[\w$]+)=void 0,(?<ga>[\w$]+)=!1,\k<key>=\k<loc>\)\}/;
     const PA_RE =
-      /function (?<pa>[\w$]+)\((?<arg>[\w$]+)\)\{return (?<ha>[\w$]+)=[\w$]+\(\),(?<bns>[\w$]+)\.(?<bm>[\w$]+)\(\{\.\.\.(?<ns>[\w$]+)\.(?<caps>[\w$]+),adaptiveResolution:\k<ns>\.(?<adapt>[\w$]+)\(\)\.adaptiveResolution,appScoped:\k<ha>\?\{supportsRawInput:![01](?:,[\w$]+:(?:![01]|(?<extra>[\w$]+)\(\)|\k<ns>\.(?<quiet>[\w$]+)\(\)))*\}:void 0\},\k<ns>\.(?<mode>[\w$]+)\(\),\k<arg>\)\.map\(\(\k<arg>=>\(\{name:\k<arg>\.name,description:\k<arg>\.description\?\?"",inputSchema:\k<arg>\.inputSchema\}\)\)\)\}/;
+      /function (?<pa>[\w$]+)\((?<arg>[\w$]+)\)\{return (?<ha>[\w$]+)=[\w$]+\(\),(?<bns>[\w$]+)\.(?<bm>[\w$]+)\(\{\.\.\.(?<ns>[\w$]+)\.(?<caps>[\w$]+),adaptiveResolution:\k<ns>\.(?<adapt>[\w$]+)\(\)\.adaptiveResolution,appScoped:\k<ha>\?\{supportsRawInput:![01](?:,[\w$]+:(?:![01]|(?<extra>[\w$]+)\(\)|\k<ns>\.(?<quiet>[\w$]+)\(\)))*\}:void 0\},\k<ns>\.(?<mode>[\w$]+)\(\),\k<arg>\)\.map\(\(?\k<arg>=>\(\{name:\k<arg>\.name,description:\k<arg>\.description\?\?"",inputSchema:\k<arg>\.inputSchema\}\)\)?\)\}/;
     const keyRig = (src, ctx, builder) => {
       const va = VA_RE.exec(src);
       const pa = PA_RE.exec(src);

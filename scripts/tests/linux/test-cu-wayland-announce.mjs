@@ -123,7 +123,7 @@ const GUARD_RE =
   /if\(!([\w$]+)\.([\w$]+)\(\)\)return ([\w$]+)\((["'`])(Computer use over the device bridge is not supported on this platform[^"'`]*)\4,!0\);/;
 // getAppIconForBundleId's destructure of the namespace object.
 const ICON_RE =
-  /\{isBridgeComputerUsePlatform:([\w$]+)\}=await Promise\.resolve\(\)\.then\(\(\(\)=>require\("\.\/([^"]+)"\)\)\)\.then\(\(([\w$]+)=>\3\.([\w$]+)\)\);if\(!\1\(\)/;
+  /\{isBridgeComputerUsePlatform:([\w$]+)\}=await Promise\.resolve\(\)\.then\(\(?\(\)=>require\("\.\/([^"]+)"\)\)?\)\.then\(\(?([\w$]+)=>\3\.([\w$]+)\)?\);if\(!\1\(\)/;
 const SPLIT_RE = /\n\/\*__CDB_SPLIT__([^*\n]+?)__\*\/\n/;
 function splitParts(blob) {
   const pieces = blob.split(SPLIT_RE);

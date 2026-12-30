@@ -1,0 +1,18 @@
+{
+  "supplements": {
+    "76T7PB8DKm": "Filer som Claude använder från den här mappen lämnar din enhet.",
+    "Al4nN9Y3A6": "Vad ingår i din sammanfattning?",
+    "C88I+vTsi+": "0 9 * * *",
+    "Km8fR3F5IJ": "Claude fortsätter bara om den här sessionen är öppen här och den här enheten inte är i viloläge.",
+    "L83wVdCFLR": "Den här filen lämnar din enhet.",
+    "MRIIQ/MNG3": "Baserat på ditt minne",
+    "NhykhESNvX": "Senaste aktiveringar",
+    "RmAUiPJlEo": "Lägg till i din sammanfattning",
+    "W4BzwdOm9F": "Tillägg som organisationens medlemmar har installerat slutar fungera och tilläggskatalogen döljs. När medlemmarna har uppdaterat appen kan en hook i Code-sessioner inte längre kontrollera åtgärder via ett tillägg i ett plugin. Som standard utförs åtgärderna ändå.",
+    "XLUhHgFBaU": "Låt organisationens medlemmar lägga till MCP-servrar som körs på deras dator, i appens utvecklarinställningar eller via plugin som de installerar. När inställningen är av startar dessa servrar inte, och appen ansluter inte direkt till Claude in Chrome på den datorn. I Code-sessioner kan servrar från Claude Codes egna inställningar fortfarande starta. Det kan även servrar från plugin som din organisation kräver eller installerar åt medlemmar på sidan Plugin, såvida inte tillägg också är blockerade eller måste vara signerade. Tills medlemmarna uppdaterar appen kan servrar från alla plugin fortfarande starta i Code-sessioner. När inställningen är avstängd kan en hook inte kontrollera åtgärder via den lokala servern i ett plugin. Som standard utförs åtgärderna ändå. Med en fjärrserver, eller ett plugin som din organisation kräver eller installerar åt medlemmar, fungerar sådana kontroller oftast fortfarande.",
+    "hLjLRa6oMJ": "Claude använder det här för att avgöra vad som är viktigt i din sammanfattning.",
+    "oN9pz8nYKU": "Filer som Claude använder från {count, plural, one {den här mappen} other {de här mapparna}} lämnar din enhet.",
+    "uTc9kIThYo": "Det gick inte att skapa sammanfattningen. Försök igen.",
+    "vhUlwxSdDs": "Tillägg som redan är installerade slutar fungera, även om de finns på listan. Detta döljer också tilläggskatalogen i Claude Desktop. När medlemmarna har uppdaterat appen startar inte heller tillägg som följer med plugin i Code-sessioner. Det gäller även organisationens egna tillägg. När ett tillägg blockeras kan en hook som kontrollerar åtgärder via tillägget inte kontrollera dem, och som standard genomförs de åtgärderna."
+  }
+}

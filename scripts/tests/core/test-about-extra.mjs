@@ -333,10 +333,10 @@ for (const plat of ["win32", "darwin"]) {
 
   // Security allowlist checks
   sb.openedUrls.length = 0;
-  const rRepo = wc._winOpenHandler({ url: "https://github.com/patrickjaja/claude-desktop-extra" });
-  const rSite = wc._winOpenHandler({ url: "https://patrickjaja.github.io/claude-desktop-extra/" });
+  const rRepo = wc._winOpenHandler({ url: "https://github.com/hakanocturne/claude-desktop-next" });
+  const rSite = wc._winOpenHandler({ url: "https://github.com/hakanocturne/claude-desktop-next/releases" });
   const rEvil1 = wc._winOpenHandler({ url: "https://evil.example/" });
-  const rEvil2 = wc._winOpenHandler({ url: "https://github.com/patrickjaja/claude-desktop-extra/issues" });
+  const rEvil2 = wc._winOpenHandler({ url: "https://github.com/hakanocturne/claude-desktop-next/issues" });
   const rEvil3 = wc._winOpenHandler({ url: "javascript:alert(1)" });
   const rEvil4 = wc._winOpenHandler({ url: "file:///etc/passwd" });
   check("windowOpenHandler always denies", [rRepo.action, rSite.action, rEvil1.action, rEvil2.action, rEvil3.action, rEvil4.action], [
@@ -348,8 +348,8 @@ for (const plat of ["win32", "darwin"]) {
     "deny",
   ]);
   check("windowOpenHandler opens only exact allowlisted URLs", sb.openedUrls, [
-    "https://github.com/patrickjaja/claude-desktop-extra",
-    "https://patrickjaja.github.io/claude-desktop-extra/",
+    "https://github.com/hakanocturne/claude-desktop-next",
+    "https://github.com/hakanocturne/claude-desktop-next/releases",
   ]);
 
   // will-navigate checks
@@ -362,11 +362,11 @@ for (const plat of ["win32", "darwin"]) {
   wc.emit(
     "will-navigate",
     { preventDefault: () => { preventedRepo = true; } },
-    "https://github.com/patrickjaja/claude-desktop-extra"
+    "https://github.com/hakanocturne/claude-desktop-next"
   );
   check("will-navigate prevents in-window nav to repo and opens externally", [preventedRepo, sb.openedUrls.slice()], [
     true,
-    ["https://github.com/patrickjaja/claude-desktop-extra"],
+    ["https://github.com/hakanocturne/claude-desktop-next"],
   ]);
 
   let preventedEvil = false;
@@ -479,8 +479,8 @@ section("3. CSS & DOM injection checks");
     tag: "v18.35363.2",
     format: "pacman",
     formatLabel: "pacman",
-    repoUrl: "https://github.com/patrickjaja/claude-desktop-extra",
-    siteUrl: "https://patrickjaja.github.io/claude-desktop-extra/",
+    repoUrl: "https://github.com/hakanocturne/claude-desktop-next",
+    siteUrl: "https://github.com/hakanocturne/claude-desktop-next/releases",
   };
 
   const res1 = await vm.runInContext(`(${pageSrc})(${JSON.stringify(infoArg)})`, pageSb);
@@ -490,12 +490,12 @@ section("3. CSS & DOM injection checks");
   const card = doc.getElementById("cdb-about-extra-card");
   check("card mounted with nc-no-drag", Boolean(card && card.className.includes("nc-no-drag")), true);
   const titleEl = card.querySelector(".cdb-about-rainbow");
-  check("rainbow title text", titleEl?.textContent, "Claude Desktop Extra");
+  check("rainbow title text", titleEl?.textContent, "Claude Desktop Next");
 
   const links = card.querySelectorAll(".cdb-about-link");
   check("2 links rendered with rel=noopener noreferrer", links.map((a) => [a.textContent, a.href, a.target, a.rel]), [
     ["GitHub", infoArg.repoUrl, "_blank", "noopener noreferrer"],
-    ["Website", infoArg.siteUrl, "_blank", "noopener noreferrer"],
+    ["Releases", infoArg.siteUrl, "_blank", "noopener noreferrer"],
   ]);
 
   const buildBtn = card.querySelector(".cdb-about-build-btn");
@@ -503,7 +503,7 @@ section("3. CSS & DOM injection checks");
   buildBtn.dispatchClick();
   await new Promise((r) => setTimeout(r, 15));
   check("clicking build pill copies text and updates label", [copied, buildBtn.textContent], [
-    ["claude-desktop-extra v18.35363.2 (pacman)"],
+    ["claude-desktop-next v18.35363.2 (pacman)"],
     "Copied build info",
   ]);
 

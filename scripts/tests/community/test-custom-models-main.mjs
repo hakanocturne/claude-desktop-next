@@ -1488,11 +1488,11 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   const ocGo = r.presets.find((x) => x.id === "opencode-go");
   ok(oc && oc.label === "OpenCode Console (Zen)" && oc.baseUrl === "https://opencode.ai/inference/anthropic" &&
      oc.modelsUrl === "https://opencode.ai/inference/v1/models" && oc.sessionHeader === "x-opencode-session" &&
-     oc.userAgent === "claude-desktop-extra/1.0" && oc.stripBillingHeader === true,
+     oc.userAgent === "claude-desktop-next/1.0" && oc.stripBillingHeader === true,
      "the OpenCode Console (Zen) preset carries endpoint, modelsUrl, x-opencode-session, userAgent and stripBillingHeader");
   ok(ocGo && ocGo.label === "OpenCode Go" && ocGo.baseUrl === "https://opencode.ai/inference/go/anthropic" &&
      ocGo.modelsUrl === "https://opencode.ai/inference/go/v1/models" && ocGo.sessionHeader === "x-opencode-session" &&
-     ocGo.userAgent === "claude-desktop-extra/1.0" && ocGo.stripBillingHeader === true,
+     ocGo.userAgent === "claude-desktop-next/1.0" && ocGo.stripBillingHeader === true,
      "the OpenCode Go preset carries Go endpoint, modelsUrl, x-opencode-session, userAgent and stripBillingHeader");
   ok(r.webSearch === "" && r.webSearchLocked === false, "web search defaults to Anthropic");
   ok(r.configured === false && r.providers[0].models.length === 0, "a provider without a model is listed but not usable");
@@ -2236,7 +2236,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   const { h, sandbox, diag } = load(dir);
   const cfg = await h["cdb-cm:config-read"](okSenderEv);
   const oc = cfg.providers.find((p) => p.id === "oc"), bad = cfg.providers.find((p) => p.id === "badsh");
-  ok(oc.sessionHeader === "x-opencode-session" && oc.userAgent === "claude-desktop-extra/1.0" && oc.stripBillingHeader === true,
+  ok(oc.sessionHeader === "x-opencode-session" && oc.userAgent === "claude-desktop-next/1.0" && oc.stripBillingHeader === true,
      "hand-written .jsonc with preset opencode-go inherits sessionHeader, userAgent and stripBillingHeader");
   ok(bad.sessionHeader === "" && diag.some((l) => /badsh.*sessionHeader/.test(l)),
      "reserved sessionHeader in .jsonc is dropped and logged");
@@ -2698,7 +2698,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   ok(api.agents("nonsense", LOCAL) === "nonsense" && api.agents([1], LOCAL).length === 1, "an unexpected shape from the app is left alone");
 
   const line = api.appendSystemPrompt(undefined, LOCAL);
-  ok(typeof line === "string" && /^Custom models available in this app \(claude-desktop-extra\)/.test(line), "appendSystemPrompt(): the line, alone when the app has none");
+  ok(typeof line === "string" && /^Custom models available in this app \(claude-desktop-next\)/.test(line), "appendSystemPrompt(): the line, alone when the app has none");
   ok(/claude-deepseek-flash\[1m\] \(DeepSeek Flash, deepseek; sub-agent type deepseek-flash\)/.test(line) &&
      /claude-deepseek-pro and claude-deepseek-pro\[1m\] \(DeepSeek Pro, deepseek; sub-agent type deepseek-pro\)/.test(line) &&
      /claude-quiet\[1m\] \(quiet, deepseek\)[;.]/.test(line), "it lists every id with its name, provider and type (none for quiet): " + line);

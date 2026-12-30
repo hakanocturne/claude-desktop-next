@@ -53,7 +53,7 @@ import { spawnSync, execFileSync } from "node:child_process";
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..", "..");
 const launcherSrc = readFileSync(join(repo, "scripts", "claude-desktop-launcher.sh"), "utf8");
-const specSrc = readFileSync(join(repo, "packaging", "rpm", "claude-desktop-extra.spec"), "utf8");
+const specSrc = readFileSync(join(repo, "packaging", "rpm", "claude-desktop-next.spec"), "utf8");
 
 const BASH = (spawnSync("sh", ["-c", "command -v bash"], { encoding: "utf8" }).stdout || "").trim();
 if (!BASH) {

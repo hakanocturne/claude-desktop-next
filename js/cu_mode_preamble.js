@@ -188,7 +188,7 @@ try{
   // ── wlroots probe (issue #400) ─────────────────────────────────────────────
   // `doctor` once, async, killed after DOCTOR_TIMEOUT_MS or when it prints more
   // than DOCTOR_MAX_BYTES. Resolves to {doc} or {why}, never rejects. The limit
-  // is above the 5 s a doctor may take (docs/computer-use-bridge-contract.md):
+  // is above the 5 s a doctor may take (docs/en/computer-use-bridge-contract.md):
   // one that waits for a slow session bus at login still answers.
   var DOCTOR_TIMEOUT_MS=6000,DOCTOR_MAX_BYTES=262144;
   function _doctor(bin){

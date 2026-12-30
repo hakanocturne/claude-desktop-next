@@ -22,8 +22,8 @@
   var __cdbAbout_pageCss = "__CDB_ABOUT_PAGE_CSS__";
   var __cdbAbout_marker = "__cdb_about_extra";
 
-  var REPO_URL = "https://github.com/patrickjaja/claude-desktop-extra";
-  var SITE_URL = "https://patrickjaja.github.io/claude-desktop-extra/";
+  var REPO_URL = "https://github.com/hakanocturne/claude-desktop-next";
+  var SITE_URL = REPO_URL + "/releases";
   var ALLOWED_URLS = [REPO_URL, SITE_URL];
   var FORMAT_LABELS = {
     pacman: "pacman",

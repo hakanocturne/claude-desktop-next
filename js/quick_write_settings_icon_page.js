@@ -24,7 +24,7 @@
  *                 tooltip on hover and focus, a click opens the panel.
  *
  *   choice        where two versions can run (view.route: KDE, GNOME) the panel
- *                 starts with who provides Quick write, Claude Desktop Extra or
+ *                 starts with who provides Quick write, Claude Desktop Next or
  *                 Anthropic: two radio buttons, saved for the next start.
  *   switch        where Anthropic's own Wayland version waits for its rollout
  *                 (view.rollout) one opt-in switch for it.
@@ -268,7 +268,7 @@
       panel.id = "cdb-qw-panel";
       panel.tabIndex = -1;
       panel.setAttribute("role", "region");
-      panel.setAttribute("aria-label", "Claude Desktop Extra: Quick write on this desktop");
+      panel.setAttribute("aria-label", "Claude Desktop Next: Quick write on this desktop");
       // Inside the open panel Escape closes the panel; anywhere else it is
       // upstream's and closes Settings.
       panel.addEventListener("keydown", function (ev) {

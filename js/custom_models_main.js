@@ -2766,7 +2766,7 @@
         if (m.agent && m.agentName) types.push(m.agentName);
       });
     });
-    var text = "Custom models available in this app (claude-desktop-extra), served by the user's own providers: " +
+    var text = "Custom models available in this app (claude-desktop-next), served by the user's own providers: " +
       entries.join("; ") + ". To run work on one of them" +
       (types.length ? ", launch its sub-agent type with the Agent tool (subagent_type), or in a workflow script " +
         "use agent(prompt, {agentType: \"<type>\"}) or agent(prompt, {model: \"<id>\"})"
@@ -2913,10 +2913,10 @@
       modelsUrl: "http://localhost:11434/v1/models", noKey: true, context: "128k", keyHint: "no key needed" },
     { id: "opencode", label: "OpenCode Console (Zen)", baseUrl: "https://opencode.ai/inference/anthropic",
       modelsUrl: "https://opencode.ai/inference/v1/models", keyHint: "oc_sk_... from opencode.ai",
-      sessionHeader: "x-opencode-session", userAgent: "claude-desktop-extra/1.0", stripBillingHeader: true },
+      sessionHeader: "x-opencode-session", userAgent: "claude-desktop-next/1.0", stripBillingHeader: true },
     { id: "opencode-go", label: "OpenCode Go", baseUrl: "https://opencode.ai/inference/go/anthropic",
       modelsUrl: "https://opencode.ai/inference/go/v1/models", keyHint: "oc_sk_... from opencode.ai",
-      sessionHeader: "x-opencode-session", userAgent: "claude-desktop-extra/1.0", stripBillingHeader: true },
+      sessionHeader: "x-opencode-session", userAgent: "claude-desktop-next/1.0", stripBillingHeader: true },
     // OpenRouter: one key, hundreds of models (Qwen, GLM, DeepSeek, Kimi, the
     // Claude models...), Anthropic-compatible /v1/messages, public /v1/models
     // that carries each model's context length.

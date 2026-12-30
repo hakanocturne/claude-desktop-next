@@ -1786,7 +1786,7 @@
     if (!ours && !theirs) { out.line = "Quick write is not available on this desktop." + (out.stored ? " Your own keys for other desktops are kept. Reset all shortcuts removes them." : ""); return out; }
     if (theirs) {
       out.line = "Anthropic's version runs here. Change its keys in " + HOLD_WHERE + "." +
-        (st.choice ? " To use your own keys, switch to Claude Desktop Extra's version there." : "");
+        (st.choice ? " To use your own keys, switch to Claude Desktop Next's version there." : "");
     } else if (!hk.classes) {
       out.line = st.usable === false ? "Quick write does not work here yet, so its keys cannot be changed. " + HOLD_WHERE + " says what is missing."
         : !st.caps ? "The keys can be changed once Claude has looked at what this desktop can do."
@@ -1817,7 +1817,7 @@
       var stuck = ours && !!hk.classes && !off && !draft && r.source === "dropdown" && p.ok && !p.empty && !canHold(hk, p);
       if (!off && !draft) { if (stuck) dead++; else live++; }
       if (ours && !hk.classes && holdStored(mine) && !off) notes.push("Your own key " + (mine.key ? mine.key.label : "\"" + mine.bad + "\"") + " is stored but does not count now.");
-      if (theirs && holdStored(mine)) notes.push("Your own key " + (mine.key ? mine.key.label : "\"" + mine.bad + "\"") + " is for Claude Desktop Extra's version and does not count here.");
+      if (theirs && holdStored(mine)) notes.push("Your own key " + (mine.key ? mine.key.label : "\"" + mine.bad + "\"") + " is for Claude Desktop Next's version and does not count here.");
       if (stuck) {
         if (mine.key) notes.push("Your key " + mine.key.label + " cannot be used here either." + (never ? " " + dot(never) : ""));
         error = label + " cannot be held on this desktop the way it is set up." + (own(hk.classes, "function") ? " Record a function key such as F8 here, that works" + (stepForKeys(st) ? ", or do the step in " + HOLD_WHERE : "") + "." : stepForKeys(st) ? " Do the step in " + HOLD_WHERE + "." : "");

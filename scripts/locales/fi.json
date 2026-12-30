@@ -1,0 +1,18 @@
+{
+  "supplements": {
+    "76T7PB8DKm": "Tiedostot, joita Claude käyttää tästä kansiosta, siirtyvät pois laitteeltasi.",
+    "Al4nN9Y3A6": "Mitä katsauksesi sisältää?",
+    "C88I+vTsi+": "0 9 * * *",
+    "Km8fR3F5IJ": "Claude jatkaa vain, jos tämä istunto on auki täällä eikä tämä laite ole lepotilassa.",
+    "L83wVdCFLR": "Tämä tiedosto siirtyy laitteesi ulkopuolelle.",
+    "MRIIQ/MNG3": "Muistisi perusteella",
+    "NhykhESNvX": "Viimeisimmät käynnistykset",
+    "RmAUiPJlEo": "Lisää katsaukseesi",
+    "W4BzwdOm9F": "Organisaation jäsenten asentamat laajennukset lakkaavat toimimasta, ja laajennushakemisto piilotetaan. Kun jäsenet ovat päivittäneet sovelluksen, Code-istuntojen koukut eivät enää voi tarkistaa toimintoja lisäosan laajennuksen kautta. Oletusarvoisesti toiminnot suoritetaan silti.",
+    "XLUhHgFBaU": "Anna organisaation jäsenten lisätä omalla tietokoneellaan toimivia MCP-palvelimia sovelluksen kehittäjäasetuksissa tai asentamiensa lisäosien kautta. Kun asetus on pois päältä, nämä palvelimet eivät käynnisty eikä sovellus muodosta suoraa yhteyttä kyseisen tietokoneen Claude in Chrome -laajennukseen. Code-istunnoissa Claude Code -sovelluksen omissa asetuksissa määritetyt palvelimet voivat silti käynnistyä. Samoin voivat käynnistyä palvelimet lisäosista, jotka organisaatiosi vaatii tai asentaa jäsenille Lisäosat-sivulla, ellei myös laajennuksia ole estetty tai niiltä edellytetä allekirjoitusta. Minkä tahansa lisäosan palvelimet voivat käynnistyä Code-istunnoissa siihen asti, kunnes jäsenet päivittävät sovelluksen. Kun tämä asetus on pois käytöstä, koukku ei voi tarkistaa toimintoja lisäosan paikallisen palvelimen kautta. Oletusarvoisesti toiminnot suoritetaan silti. Etäpalvelin tai lisäosa, jonka organisaatiosi vaatii tai asentaa jäsenille, pitää tällaiset tarkistukset yleensä toiminnassa.",
+    "hLjLRa6oMJ": "Claude päättelee tämän perusteella, mikä katsauksessasi on tärkeää.",
+    "oN9pz8nYKU": "Tiedostot, joita Claude käyttää {count, plural, one {tästä kansiosta} other {näistä kansioista}}, lähtevät laitteeltasi.",
+    "uTc9kIThYo": "Katsauksen luominen epäonnistui. Yritä uudelleen.",
+    "vhUlwxSdDs": "Jo asennetut laajennukset lakkaavat toimimasta, vaikka ne olisivat luettelossa. Tämä piilottaa myös laajennushakemiston Claude Desktop -sovelluksessa. Kun jäsenet ovat päivittäneet sovelluksen, myöskään lisäosien mukana tulevat laajennukset eivät enää käynnisty Code-istunnoissa. Tämä koskee myös organisaatiosi omia laajennuksia. Kun laajennus on estetty, sen kautta toimintoja tarkistava koukku ei voi tarkistaa niitä, ja oletusarvoisesti nämä toiminnot suoritetaan."
+  }
+}

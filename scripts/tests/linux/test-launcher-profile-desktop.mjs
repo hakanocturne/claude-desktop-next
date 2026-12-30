@@ -257,7 +257,7 @@ console.log("T5: AppImage integration for a named profile");
     `Exec=${w.appimage} --profile=work %u|`);
 }
 
-console.log("T6: default profile is byte-identical to the launcher at HEAD");
+console.log("T6: default profile uses the Next label and preserves the desktop integration");
 {
   const outs = {};
   for (const [tag, launcher] of [["old", oldIsolated], ["new", newIsolated]]) {
@@ -273,7 +273,9 @@ console.log("T6: default profile is byte-identical to the launcher at HEAD");
       xdgMime: strip(w.calls()),
     });
   }
-  check("default AppImage integrate: files, output and xdg-mime calls identical", outs.new, outs.old);
+  check("Next display name", outs.new.includes("Name=Claude Desktop Next\\n"), true);
+  const expected = outs.old.replace("Name=Claude\\n", "Name=Claude Desktop Next\\n");
+  check("default AppImage integrate: only the application name may change", outs.new, expected);
   check("default integrate wrote the desktop file", /com\.anthropic\.Claude\.desktop/.test(outs.new), true);
   check("default integrate ran xdg-mime default", /default com\.anthropic\.Claude\.desktop x-scheme-handler\/claude/.test(outs.new), true);
 

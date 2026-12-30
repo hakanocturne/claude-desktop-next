@@ -1,61 +1,16 @@
-/*
- * extra_settings_page.css - styling for the "Extra" area injected into the
- * claude.ai Settings modal. Delivered with webContents.insertCSS() (never
- * subject to the page CSP, and no external asset of any kind).
- *
- * Rule for every rule in here: inherit. Font, text color and background come
- * from the modal, and surfaces are derived from currentColor via color-mix, so
- * the panel is correct in light and dark mode without knowing which is active.
- * The only hardcoded colors are the rainbow gradient on the "Extra" nav label
- * and the red of the restart notice.
- */
+/* Extra lives inside the Claude settings dialog. Prefer its design tokens;
+ * older renderers and custom themes can fall back to the measured surface. */
 
-/* --- nav ----------------------------------------------------------------- *
- * Our group header (.cdbx-navhdr), our group list (.cdbx-navlist) and our two
- * rows (.cdbx-item, whose control is .cdbx-item-btn) are CLONES of the real
- * ones, so their font, size, padding, icon box and pill all come from
- * upstream's own classes. Nothing in here may set any of that: the only nav
- * rules we own are the rainbow gradient on the word "Extra", a pointer cursor,
- * and the two fallback-only rules used when there was no group header to clone
- * or no selected-row class diff to borrow.
- */
-
-.cdbx-navgroup {
-  /* Same first and last stop and a 200% wide ramp: the drift loops seamlessly. */
-  background: linear-gradient(90deg, #f2707a, #f0a463, #e8d765, #62c987, #63a9ee, #a982e6, #f2707a);
-  background-size: 200% 100%;
-  background-position: 0% 50%;
-  color: #c98fd8; /* fallback where background-clip:text is unsupported */
-  animation: cdbx-rainbow 7s linear infinite;
-}
-
-@supports ((-webkit-background-clip: text) or (background-clip: text)) {
-  .cdbx-navgroup {
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-  }
-}
-
-@keyframes cdbx-rainbow { to { background-position: -200% 50%; } }
-
-@media (prefers-reduced-motion: reduce) {
-  .cdbx-navgroup { animation: none; }
-}
-
-/* Fabricated group header only - the cloned header brings its own metrics. It
- * is an <li> when it has to be a valid child of a real list, so the marker and
- * the list-item display have to go. */
+/* Cloned navigation rows already have the host's size and selection style. */
 .cdbx-navgroup-fb {
   display: block;
   list-style: none;
-  margin: 14px 0 2px;
-  padding: 0 8px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
+  margin: 12px 12px 4px;
+  padding-top: 12px;
+  border-top: 1px solid var(--cds-alpha-2, color-mix(in srgb, currentColor 10%, transparent));
+  font-size: var(--cds-font-size-caption, 12px);
+  line-height: var(--cds-leading-caption, 17px);
+  color: var(--cds-text-secondary, inherit);
 }
 
 .cdbx-item,
@@ -72,101 +27,80 @@
   border-radius: 8px;
 }
 
-/* --- panel shell --------------------------------------------------------- */
+/* --- settings pane ------------------------------------------------------- */
 
-/* We mount next to the content area's scrolling body, i.e. as a child of the
- * dialog's flex COLUMN: min-height:0 is what lets us scroll inside the dialog
- * instead of stretching it past its own height. */
 .cdbx-panel {
+  --cdbx-muted: var(--cds-text-secondary, color-mix(in srgb, var(--cdbx-ink, currentColor) 68%, transparent));
+  --cdbx-divider: var(--cds-alpha-1, color-mix(in srgb, var(--cdbx-ink, currentColor) 7%, transparent));
+  --cdbx-line: var(--settings-row-hairline, 1px) solid var(--cdbx-divider);
+  --cdbx-fill: var(--cds-fill-secondary, color-mix(in srgb, var(--cdbx-ink, currentColor) 6%, transparent));
+  --cdbx-hover: var(--cds-fill-secondary-hover, color-mix(in srgb, var(--cdbx-ink, currentColor) 11%, transparent));
+  --cdbx-accent: var(--cds-fill-accent, #257de0);
+  --cdbx-radius: var(--cds-radius, 8px);
+  --cdbx-focus: var(--cds-focus-shadow, 0 0 0 2px var(--cdbx-accent));
+  --cdbx-ring: var(--cds-fill-field-ring, color-mix(in srgb, var(--cdbx-ink, currentColor) 18%, transparent));
+  --cdbx-mono: var(--cds-font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: 4px 18px 28px;
-  font-size: 13px;
-  line-height: 1.5;
-  color: inherit;
-}
-
-.cdbx-panel * {
-  box-sizing: border-box;
-}
-
-.cdbx-h1 {
-  margin: 6px 0 2px;
-  font-size: 17px;
-  font-weight: 600;
-}
-
-.cdbx-sub {
-  margin: 0 0 14px;
-  opacity: 0.62;
-  font-size: 12px;
-}
-
-.cdbx-path {
-  margin: 10px 0 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  opacity: 0.55;
+  scrollbar-gutter: stable;
+  container: cdbx-pane / inline-size;
+  padding: var(--cds-pad-lg, 16px);
+  color: var(--cds-text-primary, inherit);
+  font-family: var(--cds-font-sans, inherit);
+  font-size: var(--cds-font-size-body, 14px);
+  line-height: var(--cds-leading-body, 20px);
   overflow-wrap: anywhere;
 }
 
-/* A file we wrote, as a link: the path opens it, the button shows it in the file
- * manager. Monospace like .cdbx-path, but interactive, so it gets an underline on
- * hover rather than a color of its own. */
-.cdbx-pathrow {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin: 8px 0 0;
-  font-size: 11px;
+.cdbx-panel *,
+.cdbx-panel *::after {
+  box-sizing: border-box;
 }
 
-.cdbx-pathlbl {
-  opacity: 0.5;
+.cdbx-panel :where(button, [role="button"], summary, a):focus-visible {
+  outline: none;
+  box-shadow: var(--cdbx-focus);
+}
+
+.cdbx-h1,
+.cdbx-sec-h {
+  font-size: var(--cds-font-size-heading, 15px);
+  line-height: var(--cds-leading-heading, 20px);
+  font-weight: var(--cds-font-weight-os-semibold, var(--cds-font-weight-header, var(--cds-font-weight-semibold, 600)));
+  font-variation-settings: var(--cds-font-wght-header, inherit);
+  margin: 0 0 4px;
+}
+
+.cdbx-sub {
+  margin: 0 0 var(--cds-gap-md, 16px);
+  color: var(--cdbx-muted);
+  font-size: var(--cds-font-size-footnote, 13px);
+  line-height: var(--cds-leading-footnote, 18px);
+}
+
+.cdbx-path,
+.cdbx-pathrow {
+  margin-top: var(--cds-gap-md, 16px);
+  font-size: var(--cds-font-size-caption, 12px);
+  line-height: var(--cds-leading-caption, 17px);
+  color: var(--cdbx-muted);
+}
+
+.cdbx-pathrow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .cdbx-pathlink {
   flex: 1 1 auto;
   min-width: 0;
-  padding: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  text-align: left;
-  color: inherit;
-  cursor: pointer;
-  background: none;
-  border: 0;
-  opacity: 0.72;
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
-  text-underline-offset: 2px;
+  text-align: start;
   overflow-wrap: anywhere;
-}
-
-.cdbx-pathlink:hover {
-  opacity: 1;
-  text-decoration-color: currentColor;
-}
-
-.cdbx-pathbtn {
-  flex: 0 0 auto;
-  padding: 1px 6px;
-  font: inherit;
-  font-size: 10px;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0.55;
-  background: none;
-  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-  border-radius: 5px;
-}
-
-.cdbx-pathbtn:hover {
-  opacity: 1;
 }
 
 .cdbx-pathlink[disabled],
@@ -174,406 +108,371 @@
   cursor: progress;
 }
 
-.cdbx-search {
-  width: 100%;
-  margin: 0 0 14px;
-  padding: 7px 10px;
+.cdbx-search,
+.cdbx-input,
+.cdbx-area {
+  min-width: 0;
+  max-width: 100%;
   font: inherit;
-  font-size: 13px;
   color: inherit;
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-  border-radius: 8px;
-  outline: none;
+  background: var(--cds-fill-field, var(--cdbx-fill));
+  border: 0;
+  border-radius: var(--cdbx-radius);
+  box-shadow: inset 0 0 0 1px var(--cdbx-ring);
+  padding: 6px var(--cds-pad-md, 12px);
 }
 
-.cdbx-search:focus {
-  border-color: color-mix(in srgb, currentColor 34%, transparent);
+.cdbx-search,
+.cdbx-input {
+  min-height: var(--cds-h-control, 32px);
+}
+
+.cdbx-search {
+  width: 100%;
+  margin-bottom: var(--cds-gap-sm, 12px);
 }
 
 .cdbx-empty {
-  padding: 18px 0;
-  opacity: 0.55;
+  padding-block: var(--cds-pad-md, 12px);
+  color: var(--cdbx-muted);
 }
 
 .cdbx-error {
   padding: 10px 12px;
-  border: 1px solid color-mix(in srgb, #e5484d 55%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, #e5484d 10%, transparent);
+  border-radius: var(--cdbx-radius);
+  color: var(--cds-text-danger, #c13438);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* Headings, their optional description and a separate result count. */
+.cdbx-sec-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: var(--cds-gap-lg, 28px);
+}
+
+.cdbx-sec-h:empty { display: none; }
+.cdbx-sec-h:first-child { margin-top: 0; }
+
+.cdbx-panel :is(.cdbx-group, .cdbx-cus-section) {
+  margin-top: var(--cds-gap-lg, 28px);
+}
+
+.cdbx-panel .cdbx-search + .cdbx-group,
+.cdbx-panel .cdbx-cus-status + .cdbx-cus-section {
+  margin-top: var(--cds-gap-sm, 12px);
+}
+
+.cdbx-grouphdr + .cdbx-sub,
+.cdbx-h1 + .cdbx-sub:has(+ .cdbx-row) {
+  margin-bottom: 4px;
+}
+
+.cdbx-sec-h2 {
+  font-size: inherit;
+}
+
+.cdbx-sec-n {
+  font-size: var(--cds-font-size-caption, 12px);
+  line-height: var(--cds-leading-caption, 17px);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  color: var(--cdbx-muted);
 }
 
 /* --- themes -------------------------------------------------------------- */
 
-/* Section headings above each theme grid ("Your themes", "Gaming", "Built-in",
- * "Community"), with the number of themes currently visible in that section. */
-.cdbx-sec-h {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin: 17px 0 7px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  opacity: 0.55;
-}
-
-.cdbx-sec-h:first-child {
-  margin-top: 2px;
-}
-
-/* Community Features groups: a headline with a one-line subtitle under it, and
- * the Pull requests subgroup, which only sits a little quieter. */
-.cdbx-group > .cdbx-sec-h + .cdbx-sub {
-  margin: -3px 0 8px;
-}
-
-.cdbx-sec-h2 {
-  margin-top: 13px;
-  opacity: 0.45;
-}
-
-/* Every section/group headline on every Extra page (.cdbx-sec-h; ours only, the
- * sidebar .cdbx-navgroup keeps its rainbow): accent-colored text with a periodic light sheen and a small accent bar, so they
- * read as ours next to upstream's own muted section headings. The accent is the
- * host's brand variable when present, else a fixed warm fallback; the sheen mixes
- * toward white, so it reads in light and dark. */
-.cdbx-sec-h {
-  --cdbx-hdr: hsl(var(--accent-brand, 15 63.1% 59.6%));
-  opacity: 1;
-  color: var(--cdbx-hdr);
-  background: linear-gradient(90deg, var(--cdbx-hdr) 0%, var(--cdbx-hdr) 40%,
-    color-mix(in srgb, var(--cdbx-hdr) 40%, #fff) 50%, var(--cdbx-hdr) 60%, var(--cdbx-hdr) 100%);
-  background-size: 250% 100%;
-  background-position: 100% 50%;
-  animation: cdbx-sheen 6s ease-in-out infinite;
-}
-
-.cdbx-sec-h:not(:empty)::before {
-  content: "";
-  flex: none;
-  width: 3px;
-  height: 0.9em;
-  border-radius: 2px;
-  background: var(--cdbx-hdr);
-}
-
-@supports ((-webkit-background-clip: text) or (background-clip: text)) {
-  .cdbx-sec-h {
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-    -webkit-text-fill-color: transparent;
-  }
-}
-
-/* The Pull requests subgroup: same effect, quieter bar and a slower sheen. */
-.cdbx-sec-h.cdbx-grouphdr-sub {
-  animation-duration: 9s;
-}
-
-.cdbx-sec-h.cdbx-grouphdr-sub::before {
-  opacity: 0.55;
-}
-
-/* Holds the plain accent for the first half of the cycle, then one sweep. */
-@keyframes cdbx-sheen {
-  0%, 55% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
-}
-
-/* On interaction the sweep plays right away instead of waiting for the hold:
- * hover starts it, a click on the label replays it (.cdbx-sheen-play, JS). */
-@keyframes cdbx-sheen-now {
-  from { background-position: 100% 50%; }
-  to { background-position: 0% 50%; }
-}
-
-.cdbx-sec-h:hover,
-.cdbx-sec-h.cdbx-sheen-play {
-  animation: cdbx-sheen-now 1.2s ease-in-out 1;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cdbx-sec-h,
-  .cdbx-sec-h:hover,
-  .cdbx-sec-h.cdbx-sheen-play { animation: none; }
-}
-
-/* The count badge keeps its own look: solid accent text, no sheen. */
-.cdbx-sec-n {
-  color: var(--cdbx-hdr, currentColor);
-  -webkit-text-fill-color: var(--cdbx-hdr, currentColor);
-  padding: 0 6px;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0;
-  border: 1px solid color-mix(in srgb, currentColor 26%, transparent);
-  border-radius: 999px;
-}
-
 .cdbx-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(178px, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr));
+  gap: 10px;
+  margin-top: var(--cds-gap-sm, 12px);
 }
 
 .cdbx-card {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 10px;
-  text-align: left;
+  min-width: 0;
+  padding: var(--cds-pad-md, 12px);
+  gap: 4px;
+  text-align: start;
   font: inherit;
   color: inherit;
   cursor: pointer;
-  background: color-mix(in srgb, currentColor 4%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-  border-radius: 10px;
+  background: transparent;
+  border: 1px solid var(--cds-alpha-2, var(--cdbx-ring));
+  border-radius: var(--cds-radius-lg, 12px);
 }
 
-.cdbx-card:hover {
-  background: color-mix(in srgb, currentColor 9%, transparent);
-}
+.cdbx-card:hover { background: var(--cdbx-fill); }
 
 .cdbx-card.cdbx-on {
-  border-color: color-mix(in srgb, currentColor 55%, transparent);
-  background: color-mix(in srgb, currentColor 11%, transparent);
+  border-color: var(--cdbx-accent);
+  background: color-mix(in srgb, var(--cdbx-accent) 6%, transparent);
 }
 
 .cdbx-dots {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 3px;
+  width: 100%;
+  margin-bottom: 4px;
 }
 
 .cdbx-dot {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  aspect-ratio: 1;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+  box-shadow: inset 0 0 0 1px var(--cds-alpha-2, var(--cdbx-ring));
 }
 
 .cdbx-dots-sep {
   width: 1px;
-  margin: 1px 3px;
-  background: color-mix(in srgb, currentColor 22%, transparent);
+  height: 12px;
+  margin-inline: 2px;
+  background: var(--cdbx-ring);
 }
 
-.cdbx-cardname {
-  font-weight: 550;
-  overflow-wrap: anywhere;
-}
+.cdbx-cardname { font-weight: var(--cds-font-weight-control, 500); }
 
 .cdbx-badge {
-  align-self: flex-start;
-  padding: 1px 6px;
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  opacity: 0.6;
-  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-  border-radius: 999px;
+  font-size: var(--cds-font-size-caption, 12px);
+  line-height: var(--cds-leading-caption, 17px);
+  color: var(--cdbx-muted);
 }
 
 /* --- features ------------------------------------------------------------ */
 
 .cdbx-notice {
-  margin: 0 0 14px;
-  padding: 11px 13px;
-  border: 1px solid color-mix(in srgb, #e5484d 60%, transparent);
-  border-left-width: 3px;
-  border-radius: 8px;
-  background: color-mix(in srgb, #e5484d 9%, transparent);
+  margin: 0 0 var(--cds-gap-md, 16px);
+  padding: var(--cds-pad-md, 12px);
+  border-radius: var(--cdbx-radius);
+  background: color-mix(in srgb, var(--cds-text-danger, #c13438) 8%, transparent);
 }
 
 .cdbx-notice-title {
-  font-weight: 650;
-  color: #e5484d;
+  font-weight: var(--cds-font-weight-semibold, 600);
+  color: var(--cds-text-danger, inherit);
 }
 
 .cdbx-notice-body {
   margin-top: 4px;
-  font-size: 12px;
-  opacity: 0.8;
+  color: var(--cdbx-muted);
+  font-size: var(--cds-font-size-footnote, 13px);
+  line-height: var(--cds-leading-footnote, 18px);
 }
 
-/* The red .cdbx-notice above is a warning ("this flag change needs a restart",
- * "your policy file is being ignored"). A notice that only TELLS the user
- * something - the pending mode switch, an enterprise policy that is doing its job
- * - gets the same frame in the panel's own ink instead, so red keeps meaning
- * "look at this". */
-.cdbx-notice.cdbx-info {
-  border-color: color-mix(in srgb, currentColor 30%, transparent);
-  background: color-mix(in srgb, currentColor 6%, transparent);
+.cdbx-notice.cdbx-info { background: var(--cdbx-fill); }
+.cdbx-notice:has(> .cdbx-btn) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--cds-gap-md, 16px);
 }
-
-.cdbx-notice.cdbx-info .cdbx-notice-title {
-  color: inherit;
+.cdbx-notice > .cdbx-btn {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+  background: var(--cds-surface-2, var(--cdbx-surface, Canvas));
+  margin: 0;
 }
+.cdbx-info .cdbx-notice-title { color: inherit; }
 
-.cdbx-btn {
-  margin-top: 9px;
-  padding: 6px 12px;
+.cdbx-btn,
+.cdbx-clear,
+.cdbx-pathbtn {
+  max-width: 100%;
+  min-height: var(--cds-h-control--sm, 28px);
+  padding: 4px 10px;
   font: inherit;
-  font-size: 12px;
-  font-weight: 550;
-  color: inherit;
+  font-size: var(--cds-font-size-body, 14px);
+  line-height: var(--cds-leading-body, 20px);
+  font-weight: var(--cds-font-weight-control, 500);
+  color: var(--cds-text-primary, var(--cdbx-ink, inherit));
   cursor: pointer;
-  background: color-mix(in srgb, currentColor 8%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 26%, transparent);
-  border-radius: 8px;
-}
-
-.cdbx-btn:hover {
-  background: color-mix(in srgb, currentColor 15%, transparent);
-}
-
-.cdbx-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 9px 2px;
-  border-top: 1px solid color-mix(in srgb, currentColor 11%, transparent);
-}
-
-.cdbx-row:first-of-type {
-  border-top: 0;
-}
-
-.cdbx-row.cdbx-flash {
-  background: color-mix(in srgb, currentColor 12%, transparent);
-  border-radius: 8px;
-}
-
-.cdbx-row-main {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.cdbx-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
-}
-
-.cdbx-note {
-  margin-top: 1px;
-  font-size: 12px;
-  opacity: 0.66;
+  background: var(--cdbx-fill);
+  border: 0;
+  border-radius: var(--cdbx-radius);
   overflow-wrap: anywhere;
 }
 
-/* An inline text link inside a note or state line: the words, underlined, in the
-   brand accent that already colours the headlines; no button chrome. */
-.cdbx-link {
-  display: inline;
+.cdbx-btn { margin-block-start: 8px; }
+
+:is(.cdbx-btn, .cdbx-clear, .cdbx-pathbtn):enabled:hover { background: var(--cdbx-hover); }
+
+:is(.cdbx-btn, .cdbx-clear, .cdbx-pathbtn):disabled {
+  opacity: var(--cds-opacity-disabled, 0.4);
+  cursor: not-allowed;
+}
+
+.cdbx-row,
+.cdbx-mode {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--cds-gap-lg, 28px);
+  row-gap: var(--cds-gap-sm, 12px);
+  padding-block: var(--cds-pad-md, 12px);
+}
+
+/* Some renderers group multiple rows in one list, others put one independently
+ * filtered row in each list. Keep the same hairline in both cases. */
+.cdbx-row + .cdbx-row,
+.cdbx-list:not(.cdbx-hide) + .cdbx-list,
+.cdbx-row + .cdbx-mode,
+.cdbx-mode + .cdbx-notice.cdbx-hide + .cdbx-list {
+  border-top: var(--cdbx-line);
+}
+
+.cdbx-row.cdbx-flash {
+  background: var(--cdbx-fill);
+  border-radius: var(--cdbx-radius);
+}
+
+.cdbx-row-main,
+.cdbx-mode-live {
+  flex: 1 1 0%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cdbx-id,
+.cdbx-label,
+.cdbx-mode-now {
+  font-weight: var(--cds-font-weight-body, 400);
+  color: var(--cds-text-primary, inherit);
+}
+
+.cdbx-note {
+  margin-top: 4px;
+  color: var(--cdbx-muted);
+  overflow-wrap: anywhere;
+}
+
+.cdbx-pathlink,
+.cdbx-link,
+.cdbx-cus-help-link {
   margin: 0;
   padding: 0;
   border: 0;
   background: none;
   font: inherit;
-  color: hsl(var(--accent-brand, 15 63.1% 59.6%));
+  color: var(--cds-text-accent, #236ccd);
   text-decoration: underline;
+  text-underline-offset: 2px;
   cursor: pointer;
 }
 
-.cdbx-link:hover { text-decoration-thickness: 2px; }
+.cdbx-pathlink { font-family: var(--cdbx-mono); }
+.cdbx-link { display: inline; }
+:is(.cdbx-link, .cdbx-pathlink, .cdbx-cus-help-link):hover { text-decoration-thickness: 2px; }
 
-.cdbx-link:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-  border-radius: 2px;
+.cdbx-state,
+.cdbx-mode-path,
+.cdbx-label + .cdbx-id {
+  color: var(--cdbx-muted);
+  font-size: var(--cds-font-size-caption, 12px);
+  line-height: var(--cds-leading-caption, 17px);
+  margin-top: 4px;
+  overflow-wrap: anywhere;
 }
 
-.cdbx-state {
-  margin-top: 2px;
-  font-size: 11px;
-  opacity: 0.5;
-}
+.cdbx-row-main > :is(.cdbx-note, .cdbx-state):empty { display: none; }
+.cdbx-row-main > .cdbx-id + .cdbx-state:last-child { font-size: inherit; line-height: inherit; }
 
-.cdbx-warn {
-  color: #e5484d;
-  opacity: 1;
+.cdbx-code,
+.cdbx-mode-path,
+.cdbx-label + .cdbx-id { font-family: var(--cdbx-mono); }
+.cdbx-code { font-size: var(--cds-font-size-footnote, 13px); }
+.cdbx-label:has(+ .cdbx-id) { display: inline-flex; }
+.cdbx-label + .cdbx-id {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 0 0 8px;
 }
+.cdbx-warn { color: var(--cds-text-danger, #c13438); }
 
 .cdbx-row-aside {
-  flex: 0 0 auto;
   display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 52%;
   align-items: center;
-  gap: 7px;
-  padding-top: 1px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-/* A button in a row's aside sits on the row's own line - the standalone button
-   margin (below a notice) would push it off it. */
-.cdbx-row-aside .cdbx-btn {
+.cdbx-row-aside:empty { display: none; }
+
+:is(.cdbx-row-aside, .cdbx-cus-top, .cdbx-models-actions, .cdbx-jira-actions, .cdbx-sc-foot, .cdbx-sec-h) .cdbx-btn {
   margin-top: 0;
 }
 
 .cdbx-value {
-  max-width: 190px;
+  max-width: min(190px, 100%);
   padding: 2px 7px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-family: var(--cdbx-mono);
+  font-size: var(--cds-font-size-caption, 12px);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  opacity: 0.75;
-  background: color-mix(in srgb, currentColor 7%, transparent);
+  color: var(--cdbx-muted);
+  background: var(--cdbx-fill);
   border-radius: 6px;
 }
 
 .cdbx-switch {
+  --cdbx-track: var(--cds-switch-h, 20px);
   position: relative;
-  flex: 0 0 auto;
-  width: 34px;
-  height: 19px;
+  flex: none;
+  width: calc(1.8 * var(--cdbx-track));
+  height: var(--cdbx-track);
   padding: 0;
   cursor: pointer;
-  background: color-mix(in srgb, currentColor 20%, transparent);
+  background: var(--cds-switch-track, color-mix(in srgb, currentColor 20%, transparent));
   border: 0;
   border-radius: 999px;
-  transition: background 0.14s ease;
+  transition: background-color 120ms ease;
 }
 
 .cdbx-switch::after {
   content: "";
   position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 13px;
-  height: 13px;
+  top: 2px;
+  left: 2px;
+  width: calc(var(--cdbx-track) - 4px);
+  height: calc(var(--cdbx-track) - 4px);
   border-radius: 50%;
-  background: currentColor;
-  transition: transform 0.14s ease;
+  background: var(--cds-switch-knob, white);
+  box-shadow: var(--cds-shadow-sm, 0 1px 3px rgb(0 0 0 / 18%));
+  transition: transform 120ms cubic-bezier(.34, 1.3, .64, 1);
 }
 
-.cdbx-switch[aria-checked="true"] {
-  background: color-mix(in srgb, currentColor 58%, transparent);
+.cdbx-switch:enabled:hover {
+  background: var(--cds-switch-track-hover, color-mix(in srgb, currentColor 28%, transparent));
 }
+
+.cdbx-switch[aria-checked="true"] { background: var(--cdbx-accent); }
+.cdbx-switch[aria-checked="true"]:enabled:hover { background: var(--cds-fill-accent-hover, var(--cdbx-accent)); }
 
 .cdbx-switch[aria-checked="true"]::after {
-  transform: translateX(15px);
+  transform: translateX(calc(.8 * var(--cdbx-track)));
 }
 
-.cdbx-switch[disabled] {
+.cdbx-switch:disabled {
   cursor: not-allowed;
-  opacity: 0.38;
+  opacity: var(--cds-opacity-disabled, 0.4);
 }
 
-/* The Transparent window row's opacity slider: label, range, percentage on one
- * line under the note. accent-color keeps the thumb and track in the panel's
- * own ink, like the switch. */
+/* The window transparency slider and percentage share one row. */
 .cdbx-range {
   display: flex;
   align-items: center;
-  gap: 9px;
-  margin-top: 7px;
-  font-size: 12px;
-}
-
-.cdbx-range-label {
-  opacity: 0.66;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: var(--cds-font-size-footnote, 13px);
+  color: var(--cdbx-muted);
 }
 
 .cdbx-range-input {
@@ -582,218 +481,172 @@
   max-width: 260px;
   margin: 0;
   cursor: pointer;
-  accent-color: currentColor;
+  accent-color: var(--cdbx-accent);
 }
 
-.cdbx-range-input[disabled] {
+.cdbx-range-input:disabled {
   cursor: not-allowed;
-  opacity: 0.38;
+  opacity: var(--cds-opacity-disabled, 0.4);
 }
 
 .cdbx-range-val {
   min-width: 3.5em;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
   font-variant-numeric: tabular-nums;
-  opacity: 0.75;
 }
 
 .cdbx-clear {
-  padding: 2px 7px;
-  font: inherit;
-  font-size: 11px;
-  color: inherit;
-  cursor: pointer;
-  opacity: 0.6;
-  background: none;
-  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
-  border-radius: 6px;
+  background: transparent;
+  color: var(--cdbx-muted);
+  font-size: var(--cds-font-size-footnote, 13px);
 }
 
-.cdbx-clear:hover {
-  opacity: 1;
-}
+.cdbx-sec-act { margin-inline-start: auto; }
 
-/* The batch clear in a section heading: pushed to the far end of the row, and
- * un-uppercased because it is a control, not part of the heading. */
-.cdbx-sec-act {
-  margin-left: auto;
-  letter-spacing: 0;
-  text-transform: none;
-}
-
-/* Armed, i.e. one more click does it. Red is the right colour here - this is the
- * one control in the panel that throws work away. */
 .cdbx-clear.cdbx-armed {
-  opacity: 1;
-  color: #e5484d;
-  border-color: color-mix(in srgb, #e5484d 60%, transparent);
-  background: color-mix(in srgb, #e5484d 12%, transparent);
+  color: var(--cds-text-danger, #c13438);
+  background: color-mix(in srgb, currentColor 10%, transparent);
 }
 
-/* --- deployment ---------------------------------------------------------- *
- * The mode card, the segmented 1P/3P switch and the form controls of the
- * managed-settings editor. Same rule as everywhere else in here: colors are
- * derived from currentColor so both light and dark mode come out right.
- */
+/* --- deployment ---------------------------------------------------------- */
 
-.cdbx-hide {
-  display: none;
-}
+.cdbx-mode { column-gap: 8px; }
+.cdbx-mode-live { margin-inline-end: auto; }
 
-.cdbx-mode {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin: 2px 0 6px;
-  padding: 12px 14px;
-  background: color-mix(in srgb, currentColor 5%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
-  border-radius: 10px;
-}
-
-.cdbx-mode-live {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.cdbx-mode-now {
-  font-weight: 600;
-}
-
-.cdbx-mode-path {
-  margin-top: 2px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  opacity: 0.55;
-  overflow-wrap: anywhere;
-}
-
-/* Two buttons that read as one control; the pressed one carries the fill. */
 .cdbx-seg {
-  flex: 0 0 auto;
+  flex: none;
   display: flex;
   padding: 2px;
-  background: color-mix(in srgb, currentColor 10%, transparent);
-  border-radius: 999px;
+  background: var(--cds-segmented-control-track, var(--cdbx-fill));
+  border-radius: var(--cdbx-radius);
 }
 
 .cdbx-seg-b {
-  min-width: 46px;
-  padding: 5px 12px;
+  min-width: 40px;
+  min-height: calc(var(--cds-h-control--sm, 28px) - 4px);
+  padding-inline: 8px;
   font: inherit;
-  font-size: 12px;
-  font-weight: 650;
+  font-weight: var(--cds-font-weight-control, 500);
   color: inherit;
   cursor: pointer;
   background: none;
   border: 0;
-  border-radius: 999px;
-  opacity: 0.6;
-  transition: background 0.14s ease, opacity 0.14s ease;
+  border-radius: calc(var(--cdbx-radius) - 2px);
 }
 
-.cdbx-seg-b:hover {
-  opacity: 0.85;
-}
-
+.cdbx-seg-b[aria-pressed="false"]:enabled:hover { background: var(--cdbx-fill); }
 .cdbx-seg-b[aria-pressed="true"] {
-  opacity: 1;
-  background: color-mix(in srgb, currentColor 22%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent);
+  background: var(--cds-segmented-control-thumb, var(--cdbx-surface, Canvas));
+  box-shadow: 0 0 0 1px var(--cds-alpha-1, var(--cdbx-ring));
 }
 
-.cdbx-seg-b[disabled] {
-  cursor: progress;
-}
+.cdbx-seg-b[disabled] { cursor: progress; }
 
 .cdbx-tools {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 12px;
-  margin: 0 0 12px;
+  margin-bottom: 12px;
 }
 
 .cdbx-search-inline {
-  flex: 1 1 auto;
+  flex: 1 1 200px;
   margin: 0;
 }
 
 .cdbx-check {
-  flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
-  opacity: 0.75;
   cursor: pointer;
 }
+
+.cdbx-check input { accent-color: var(--cdbx-accent); }
 
 .cdbx-label {
   display: flex;
   align-items: center;
-  gap: 7px;
-  font-weight: 550;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
-/* Which mode a key applies in. Sized down and outlined, never colored: it is a
- * fact about the key, not a warning. */
 .cdbx-tag {
   padding: 0 5px;
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  opacity: 0.55;
-  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
-  border-radius: 999px;
+  font-size: var(--cds-font-size-caption, 12px);
+  line-height: var(--cds-leading-caption, 17px);
+  color: var(--cdbx-muted);
+  background: var(--cdbx-fill);
+  border-radius: 5px;
 }
 
-.cdbx-input,
+.cdbx-input { width: min(100%, 260px); }
+
+/* Chromium uses the select's own surface to paint the menu in a separate
+ * window. Keep both the closed control and the options opaque. */
 .cdbx-select {
-  max-width: 260px;
-  padding: 5px 8px;
+  --cdbx-select-bg: var(--cds-surface-2, var(--cdbx-surface, Canvas));
+  appearance: none;
+  field-sizing: content;
+  max-width: min(100%, 260px);
+  min-width: 0;
+  min-height: var(--cds-h-control--sm, 28px);
+  padding: 4px 28px 4px 10px;
   font: inherit;
-  font-size: 12px;
-  color: inherit;
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  border-radius: 7px;
-  outline: none;
+  color: var(--cds-text-primary, var(--cdbx-ink, CanvasText));
+  background-color: var(--cdbx-select-bg);
+  background-image: linear-gradient(45deg, transparent 42%, var(--cdbx-muted) 43% 63%, transparent 64%),
+                    linear-gradient(-45deg, transparent 42%, var(--cdbx-muted) 43% 63%, transparent 64%);
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+  background-position: right 14px center, right 10px center;
+  border: none;
+  border-radius: var(--cdbx-radius);
+  cursor: pointer;
+  text-overflow: ellipsis;
+  text-align-last: end;
 }
 
-/* A <select> is the one control that cannot inherit its way to being correct:
- * Chromium paints the DROPDOWN POPUP with the select's own background-color and
- * color, and that popup is not composited over the page - a translucent
- * background left it white, with our inherited white text on it. So this one
- * gets an OPAQUE background, mixed from the modal surface the installer measured
- * (paintSurface() in js/extra_settings_page.js) so it still looks like the
- * inputs next to it. The fallbacks are the system colors, which follow
- * color-scheme, and the options are painted explicitly for the same reason. */
-.cdbx-select {
-  background-color: color-mix(in srgb, var(--cdbx-ink, CanvasText) 7%,
-                              var(--cdbx-surface, Canvas));
-  color: var(--cdbx-ink, CanvasText);
+.cdbx-select:enabled:hover {
+  background-color: color-mix(in srgb, var(--cdbx-ink, CanvasText) 6%, var(--cdbx-select-bg));
 }
 
 .cdbx-select option {
-  background-color: var(--cdbx-surface, Canvas);
-  color: var(--cdbx-ink, CanvasText);
+  background-color: var(--cdbx-select-bg);
+  color: var(--cds-text-primary, var(--cdbx-ink, CanvasText));
+  text-align: start;
+  text-align-last: auto;
 }
 
+.cdbx-search:focus,
 .cdbx-input:focus,
-.cdbx-select:focus,
+.cdbx-select:focus-visible,
 .cdbx-area:focus {
-  border-color: color-mix(in srgb, currentColor 40%, transparent);
+  outline: none;
+  box-shadow: var(--cdbx-focus);
 }
 
 .cdbx-jira-form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 10px; }
 .cdbx-jira-field { display: flex; flex-direction: column; gap: 4px; width: 100%; max-width: 420px; }
 .cdbx-jira-field.cdbx-jira-wide { max-width: 640px; }
-.cdbx-jira-labelrow { display: flex; align-items: center; gap: 6px; }
-.cdbx-jira-info { position: relative; display: inline-flex; }
+.cdbx-jira-labelrow { position: relative; display: flex; align-items: center; gap: 6px; }
+.cdbx-jira-info { display: inline-flex; }
 .cdbx-jira-i { box-sizing: border-box; width: 16px; height: 16px; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: transparent; color: var(--cdbx-ink, CanvasText); font: italic 600 10px/14px Georgia, serif; text-align: center; cursor: pointer; }
 .cdbx-jira-i:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
-.cdbx-jira-pop { position: absolute; left: 0; top: calc(100% + 6px); z-index: 30; width: max-content; max-width: 360px; padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--cdbx-ink, CanvasText) 22%, transparent); border-radius: 8px; background: var(--cdbx-surface, Canvas); color: var(--cdbx-ink, CanvasText); box-shadow: 0 6px 24px rgb(0 0 0 / 0.2); font-size: 12px; line-height: 1.45; user-select: text; }
+.cdbx-jira-pop {
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  width: min(100%, 360px);
+  padding: 10px 12px;
+  border: 1px solid var(--cdbx-ring);
+  border-radius: var(--cdbx-radius);
+  background: var(--cds-surface-2, var(--cdbx-surface, Canvas));
+  color: var(--cds-text-primary, var(--cdbx-ink, CanvasText));
+  box-shadow: var(--cds-shadow-md, 0 6px 24px rgb(0 0 0 / 20%));
+  font-size: var(--cds-font-size-footnote, 13px);
+  user-select: text;
+}
 .cdbx-jira-pop[hidden] { display: none; }
 .cdbx-jira-pop-lead { margin: 0 0 8px; }
 .cdbx-jira-scope-group + .cdbx-jira-scope-group { margin-top: 8px; }
@@ -803,8 +656,7 @@
 .cdbx-jira-checks { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 0; list-style: none; color: var(--cdbx-ink, CanvasText); font-size: 12px; }
 .cdbx-jira-checks li::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
 .cdbx-jira-checks li[data-state="not-checked"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
-.cdbx-jira-field .cdbx-input { width: 100%; max-width: 100%; box-sizing: border-box; border-color: color-mix(in srgb, currentColor 38%, transparent); padding: 7px 9px; }
-.cdbx-jira-field .cdbx-area { width: 100%; box-sizing: border-box; font-family: monospace; }
+.cdbx-jira-field :is(.cdbx-input, .cdbx-area) { width: 100%; }
 .cdbx-jira-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .cdbx-fold-btn { display: inline-flex; align-items: center; gap: 5px; }
@@ -813,9 +665,8 @@
 .cdbx-fold-body {
   flex: 1 1 100%;
   width: 100%;
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  padding-top: var(--cds-pad-md, 12px);
+  border-top: var(--cdbx-line);
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -828,36 +679,24 @@
 .cdbx-input[disabled],
 .cdbx-select[disabled],
 .cdbx-area[disabled] {
-  opacity: 0.45;
+  opacity: var(--cds-opacity-disabled, 0.4);
   cursor: not-allowed;
 }
 
-/* A multi-line value gets the full row width, under the label rather than
- * beside it - a list of hosts or a JSON object never fits an aside. */
-.cdbx-row-wide {
-  flex-wrap: wrap;
-}
+.cdbx-row-wide { flex-wrap: wrap; }
 
 .cdbx-areawrap {
   display: flex;
   flex: 1 1 100%;
+  min-width: 0;
   align-items: flex-start;
-  gap: 7px;
-  margin-top: 6px;
+  gap: 8px;
 }
 
 .cdbx-area {
   flex: 1 1 auto;
-  min-width: 0;
-  padding: 7px 9px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11.5px;
-  line-height: 1.45;
-  color: inherit;
-  background: color-mix(in srgb, currentColor 6%, transparent);
-  border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
-  border-radius: 7px;
-  outline: none;
+  font-family: var(--cdbx-mono);
+  font-size: var(--cds-font-size-footnote, 13px);
   resize: vertical;
 }
 
@@ -879,11 +718,13 @@
   max-width: 60vw;
   padding: 9px 14px;
   font-size: 12px;
-  color: inherit;
-  background: color-mix(in srgb, currentColor 14%, transparent);
-  backdrop-filter: blur(14px);
-  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
-  border-radius: 10px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  color: CanvasText;
+  background-color: Canvas;
+  border: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  border-radius: var(--cds-radius, 8px);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 18%);
   opacity: 0;
   transition: opacity 0.18s ease;
   pointer-events: none;
@@ -901,64 +742,72 @@
 }
 
 /* --- Custom models panel ------------------------------------------------- */
-.cdbx-models-card {
-  margin: 8px 0 14px;
-  padding: 4px 0 8px;
-  border: 1px solid color-mix(in srgb, currentColor 14%, transparent);
-  border-radius: 10px;
+.cdbx-models-card,
+.cdbx-models-form,
+.cdbx-models-fetched {
+  padding: 0 var(--cds-pad-md, 12px) var(--cds-pad-md, 12px);
+  margin-top: var(--cds-gap-sm, 12px);
+  border: 1px solid var(--cds-alpha-2, var(--cdbx-ring));
+  border-radius: var(--cds-radius-lg, 12px);
 }
-.cdbx-models-card > .cdbx-row { border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
-.cdbx-models-card .cdbx-state { overflow-wrap: anywhere; }
-.cdbx-models-locked { opacity: 0.8; }
-.cdbx-models-list { margin: 0 8px; }
-.cdbx-models-add-provider { margin: 10px 0 4px; }
-.cdbx-models-warn { color: color-mix(in srgb, #e0a030 70%, currentColor); }
-/* Off but configured: the page is kept, nothing on it is in use. */
-.cdbx-models-off { color: color-mix(in srgb, #e0a030 70%, currentColor); margin-top: 4px; }
-.cdbx-models-reload { margin: 6px 0 4px; }
-.cdbx-models-form {
-  margin: 8px 12px;
-  padding: 6px 0 8px;
-  border: 1px dashed color-mix(in srgb, currentColor 22%, transparent);
-  border-radius: 8px;
-}
-/* A fixed aside: a select with long option labels would otherwise grow to
-   its content and squeeze the label column to a few characters. */
-.cdbx-models-field .cdbx-row-aside { flex: 0 0 320px; min-width: 0; }
-.cdbx-models-field .cdbx-input, .cdbx-models-field .cdbx-select { width: 100%; max-width: 100%; }
-.cdbx-models-actions { display: flex; gap: 10px; align-items: center; padding: 6px 12px 0; }
-.cdbx-models-files { margin-top: 10px; }
+
+.cdbx-models-list:not(:empty) { border-top: var(--cdbx-line); }
+.cdbx-models-warn,
+.cdbx-models-off { color: var(--cds-text-warning, color-mix(in srgb, #e0a030 70%, currentColor)); }
+.cdbx-models-limits { margin-top: 0; }
+.cdbx-models-limits ul { list-style: disc; }
+.cdbx-models-limits li + li { margin-top: 4px; }
+.cdbx-models-limits li::marker { color: var(--cds-alpha-4, currentColor); }
+.cdbx-models-reload { margin-block: 6px 4px; }
+.cdbx-models-field .cdbx-row-aside { flex-basis: min(320px, 48%); }
+.cdbx-models-field :is(.cdbx-input, .cdbx-select) { width: 100%; max-width: 100%; }
+.cdbx-models-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 8px; }
+.cdbx-models-files { margin-top: 12px; }
 .cdbx-models-levels { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: flex-end; }
-.cdbx-models-level { font-size: 12px; white-space: nowrap; }
-.cdbx-models-card-actions { padding: 8px 12px 0; }
-.cdbx-models-fetched { margin: 8px 12px; padding: 8px 10px; border: 1px dashed color-mix(in srgb, currentColor 22%, transparent); border-radius: 8px; display: flex; flex-direction: column; gap: 4px; max-height: 360px; overflow-y: auto; }
-.cdbx-models-fetched .cdbx-models-actions { padding: 6px 0 0; }
-.cdbx-models-fetched .cdbx-models-filter { margin: 2px 0 6px; max-width: 320px; }
+.cdbx-models-level { font-size: var(--cds-font-size-footnote, 13px); }
+.cdbx-models-fetched {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 10px;
+  max-height: 360px;
+  overflow-y: auto;
+}
+.cdbx-models-fetched .cdbx-models-filter { margin-bottom: 6px; width: min(100%, 320px); }
 .cdbx-models-testline { margin-top: 4px; }
 .cdbx-models-field .cdbx-models-agent-prompt { width: 100%; max-width: 100%; min-height: 72px; }
-.cdbx-models-announce { margin-top: 6px; padding: 6px 8px; border-left: 2px solid color-mix(in srgb, currentColor 22%, transparent); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; white-space: pre-wrap; }
+.cdbx-models-announce {
+  margin-top: 8px;
+  padding: 8px;
+  background: var(--cdbx-fill);
+  border-radius: var(--cdbx-radius);
+  font-size: var(--cds-font-size-footnote, 13px);
+  white-space: pre-wrap;
+}
 
-/* --- experimental badge --------------------------------------------------- *
- * The pill after the title of a feature that works but may still change. The
- * amber is the same one the Custom models warnings use, mixed into the ink so
- * the text stays readable on a light and on a dark modal alike.
- */
-.cdbx-exp {
+.cdbx-exp,
+.cdbx-cus-st {
   display: inline-block;
-  margin-left: 7px;
-  padding: 0 6px;
+  margin-inline-start: 8px;
+  padding: 1px 6px;
   vertical-align: 1px;
-  font-family: inherit;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  line-height: 16px;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: color-mix(in srgb, #e0a030 70%, currentColor);
-  background: color-mix(in srgb, #e0a030 12%, transparent);
-  border: 1px solid color-mix(in srgb, #e0a030 45%, transparent);
-  border-radius: 999px;
+  font: inherit;
+  font-size: var(--cds-font-size-caption, 12px);
+  line-height: var(--cds-leading-caption, 17px);
+  color: var(--cdbx-muted);
+  background: var(--cdbx-fill);
+  border-radius: 6px;
+}
+
+.cdbx-exp,
+.cdbx-cus-action {
+  color: var(--cds-text-warning, color-mix(in srgb, #e0a030 65%, currentColor));
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+
+.cdbx-cus-ok {
+  color: var(--cds-text-success, color-mix(in srgb, #30a46c 70%, currentColor));
+  background: color-mix(in srgb, currentColor 9%, transparent);
 }
 
 /* --- Computer Use on a background display -------------------------------- *
@@ -971,18 +820,16 @@
 .cdbx-cubg .cdbx-row-aside { flex-wrap: wrap; }
 .cdbx-cubg .cdbx-btn:disabled { opacity: 0.5; cursor: default; }
 .cdbx-cubg-locked { margin: 0 0 10px; }
-.cdbx-cubg-cand { border-top: 1px solid color-mix(in srgb, currentColor 11%, transparent); }
-.cdbx-cubg-cand:first-child { border-top: 0; }
-.cdbx-cubg-cand > .cdbx-row { border-top: 0; }
-.cdbx-cubg-own { opacity: 0.6; }
-.cdbx-cubg-restr, .cdbx-cubg-steps {
+.cdbx-cubg-cand + .cdbx-cubg-cand { border-top: var(--cdbx-line); }
+.cdbx-cubg-own { color: var(--cdbx-muted); }
+.cdbx-cubg-restr,
+.cdbx-cubg-steps {
   margin: 0 0 8px;
-  padding-left: 18px;
-  font-size: 12px;
-  opacity: 0.75;
+  padding-inline-start: 18px;
+  color: var(--cdbx-muted);
   overflow-wrap: anywhere;
 }
-.cdbx-cubg-steps { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; }
+.cdbx-cubg-steps { font-family: var(--cdbx-mono); font-size: var(--cds-font-size-caption, 12px); }
 .cdbx-cubg-img {
   display: block;
   max-width: min(100%, 480px);
@@ -1022,10 +869,15 @@
  * line and an explanation, with only the actions that apply. Commands wrap
  * instead of widening the panel (.cdbx-cubg-code).
  */
-.cdbx-cus-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.cdbx-cus .cdbx-row { flex-wrap: wrap; }
-.cdbx-cus .cdbx-row-aside { flex-wrap: wrap; }
-.cdbx-cus .cdbx-btn:disabled { opacity: 0.5; cursor: default; }
+.cdbx-cus-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: calc((var(--cds-leading-heading, 20px) - var(--cds-h-control--sm, 28px)) / 2);
+}
+.cdbx-cus-top .cdbx-h1 { margin: 0; }
+.cdbx-cus-row { flex-wrap: wrap; }
 .cdbx-cus-wait { display: flex; align-items: center; gap: 8px; }
 .cdbx-spin {
   flex: none; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%;
@@ -1037,26 +889,20 @@
 @media (prefers-reduced-motion: reduce) {
   .cdbx-spin { animation: none; border-top-color: color-mix(in srgb, var(--cdbx-ink, CanvasText) 25%, transparent); background: color-mix(in srgb, var(--cdbx-ink, CanvasText) 55%, transparent); }
 }
-.cdbx-cus-fact { margin-top: 2px; font-size: 12px; overflow-wrap: anywhere; }
-.cdbx-cus-st {
-  display: inline-block;
-  margin-left: 7px;
-  padding: 0 6px;
-  vertical-align: 1px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 16px;
-  white-space: nowrap;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+.cdbx-cus-fact {
+  margin-top: 4px;
+  font-size: var(--cds-font-size-footnote, 13px);
+  overflow-wrap: anywhere;
 }
-.cdbx-cus-ok { color: color-mix(in srgb, #30a46c 75%, currentColor); border-color: color-mix(in srgb, #30a46c 45%, transparent); background: color-mix(in srgb, #30a46c 12%, transparent); }
-.cdbx-cus-action { color: color-mix(in srgb, #e0a030 70%, currentColor); border-color: color-mix(in srgb, #e0a030 45%, transparent); background: color-mix(in srgb, #e0a030 12%, transparent); }
-.cdbx-cus-na, .cdbx-cus-unknown { opacity: 0.75; }
 .cdbx-cus-sec { margin-top: 6px; }
 .cdbx-cus-cmd { margin-top: 6px; }
 .cdbx-cus-fail { margin-top: 6px; }
-.cdbx-cus-foot { margin-top: 12px; }
+.cdbx-cus-foot {
+  margin-top: 8px;
+  font-size: var(--cds-font-size-footnote, 13px);
+  line-height: var(--cds-leading-footnote, 18px);
+}
+.cdbx-cus-foot + .cdbx-cus-foot { margin-top: 4px; }
 /* A section of the page; a deep link scrolls it into view (scroll-margin keeps
  * its heading clear of the dialog's top edge). */
 .cdbx-cus-section { scroll-margin-top: 12px; }
@@ -1064,52 +910,47 @@
 .cdbx-cus-old { margin-top: 6px; }
 /* "How Cowork chooses where a task runs": closed by default, above the sections. */
 .cdbx-cus-help { margin: 8px 0 4px; }
-.cdbx-cus-help-link { color: inherit; text-decoration: underline; }
 /* "What this does" under an Enable/Disable command: closed by default. */
 .cdbx-cus-what { margin-top: 6px; }
 .cdbx-cus-what > summary { cursor: pointer; user-select: none; }
 .cdbx-cus-what > .cdbx-note { margin-top: 6px; }
+.cdbx-setting-details > summary {
+  width: fit-content;
+  color: var(--cdbx-muted);
+  font-size: var(--cds-font-size-caption, 12px);
+}
+.cdbx-setting-details > summary:is(:hover, :focus-visible) { color: var(--cds-text-primary, inherit); }
+.cdbx-row:has(.cdbx-setting-details[open]) { align-items: flex-start; }
 /* Custom Shortcuts panel (Settings -> Extra -> Custom Shortcuts). */
 .cdbx-sc-controls {
-  display: flex;
-  align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
   flex-shrink: 0;
 }
-.cdbx-sc-scope {
-  width: auto;
-  min-width: 92px;
-  font-size: 12px;
-  padding: 4px 8px;
-}
+.cdbx-sc-scope { width: auto; }
 .cdbx-sc-pill {
   display: inline-flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-width: 176px;
-  max-width: 240px;
-  padding: 5px 10px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--cdbx-ink, CanvasText) 22%, transparent);
-  background: color-mix(in srgb, var(--cdbx-ink, CanvasText) 4%, var(--cdbx-surface, Canvas));
+  width: 220px;
+  max-width: 100%;
+  min-height: var(--cds-h-control--sm, 28px);
+  padding: 3px 8px;
+  border-radius: var(--cdbx-radius);
+  border: 1px solid var(--cds-border-strong, var(--cdbx-ring));
+  background: var(--cds-surface-0, var(--cdbx-fill));
   color: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1.35;
+  font: inherit;
   cursor: pointer;
-  outline: none;
   user-select: none;
-  transition: border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
 }
 .cdbx-sc-pill:hover:not(.cdbx-sc-locked) {
-  border-color: color-mix(in srgb, var(--cdbx-ink, CanvasText) 38%, transparent);
+  border-color: var(--cds-alpha-4, currentColor);
 }
 .cdbx-sc-pill:focus-visible,
 .cdbx-sc-pill.cdbx-sc-recording {
-  border-color: var(--accent-brand, #c15f3c);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-brand, #c15f3c) 26%, transparent);
+  border-color: var(--cdbx-accent);
+  box-shadow: var(--cdbx-focus);
 }
 .cdbx-sc-pill.cdbx-sc-bad {
   border-color: #e5484d;
@@ -1120,14 +961,11 @@
   cursor: not-allowed;
 }
 .cdbx-sc-pill-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 1 1 auto;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
-.cdbx-sc-pill.cdbx-sc-unset .cdbx-sc-pill-text {
-  opacity: 0.68;
-  font-weight: 400;
-}
+.cdbx-sc-unset .cdbx-sc-pill-text { color: var(--cdbx-muted); }
 .cdbx-sc-clear {
   display: inline-flex;
   align-items: center;
@@ -1158,12 +996,10 @@
   color: color-mix(in srgb, #e0a030 85%, currentColor);
 }
 .cdbx-sc-sess {
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--cdbx-ink, CanvasText) 14%, transparent);
-  background: color-mix(in srgb, var(--cdbx-ink, CanvasText) 3%, transparent);
-  font-size: 12px;
-  line-height: 1.45;
+  padding: var(--cds-pad-md, 12px);
+  border-radius: var(--cdbx-radius);
+  background: var(--cdbx-fill);
+  font-size: var(--cds-font-size-footnote, 13px);
 }
 .cdbx-sc-cli {
   display: flex;
@@ -1202,6 +1038,47 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+
+/* Avoid squeezing labels into a column a few letters wide. Keep a single
+ * switch next to its label, stack editors and multi-button groups. */
+@container cdbx-pane (max-width: 34rem) {
+  .cdbx-sc-row,
+  .cdbx-models-field {
+    flex-wrap: wrap;
+  }
+  .cdbx-sc-row .cdbx-sc-controls,
+  .cdbx-models-field .cdbx-row-aside {
+    flex-basis: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .cdbx-sc-controls .cdbx-sc-pill { flex: 1 1 120px; }
+}
+
+@container cdbx-pane (max-width: 28rem) {
+  .cdbx-row, .cdbx-mode { flex-wrap: wrap; column-gap: 12px; }
+  .cdbx-row-aside:not(:has(> .cdbx-switch)),
+  .cdbx-row > .cdbx-select,
+  .cdbx-mode-live {
+    flex-basis: 100%;
+    max-width: 100%;
+    justify-content: flex-start;
+  }
+  .cdbx-row-aside :is(.cdbx-input, .cdbx-select):only-child { width: 100%; max-width: 100%; }
+  .cdbx-label + .cdbx-id { display: block; margin: 4px 0 0; }
+  .cdbx-select { text-align-last: start; }
+  .cdbx-areawrap, .cdbx-cubg-code, .cdbx-sc-cli-row { flex-wrap: wrap; }
+  .cdbx-areawrap .cdbx-area { flex-basis: 100%; }
+  .cdbx-tools { gap: 8px; }
+  .cdbx-notice:has(> .cdbx-btn) { display: block; }
+  .cdbx-notice > .cdbx-btn { margin-top: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cdbx-switch, .cdbx-switch::after, .cdbx-fold-chev, .cdbx-toast { transition: none; }
+}
+
+.cdbx-panel .cdbx-hide { display: none !important; }
 
 /* --- settings modal search results --------------------------------------- *
  * Appended inside upstream's SettingsNavSearch popover listbox so Extra

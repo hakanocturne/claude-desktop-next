@@ -178,7 +178,7 @@ const LOCK_BRANCH_RE = /else if\(([\w$]+)\.checkCuLock\)\{let ([\w$]+)=await\(\1
 // v6.28899.2 stores the app-scoped test first: `let D=Bs(d);if(D&&r.checkCuLock){`.
 const APP_BRANCH_RE = /(?:if\(|let [\w$]+=)([\w$]+)\(([\w$]+)\)(?:&&|(?:,[^;]{0,200})?;if\([\w$]+&&)([\w$]+)\.checkCuLock\)\{let ([\w$]+)=await\(\3\.checkExclusiveLock\?\.\(\)\?\?\3\.checkCuLock\(\)\);if\(\2!=="app_release"&&\4\.holder!==void 0&&!\4\.isSelf\)return\{content:\[\{type:"text",text:\3\.formatLockHeldMessage\?\.\(\4\.holder\)\?\?([\w$]+)\}\],isError:!0,telemetry:\{error_kind:"cu_lock_held"\}\}/;
 const EXEMPT_RE = /let ([\w$]+)=([\w$]+)\(([\w$]+),([\w$]+)\),([\w$]+)=([\w$]+)\(\3\)\|\|\3==="wait"\|\|\3==="switch_display"\|\|\1,/;
-const ACQUIRE_RE = /if\(([\w$]+)\)\{await\(([\w$]+)\.acquireCuLock\?\.\(\)\);let ([\w$]+)=await \2\.checkCuLock\(\);if\(!\3\.isSelf\)return [\w$]+\(\{content:\[\{type:"text",text:\(\3\.holder===void 0\?void 0:\2\.formatLockHeldMessage\?\.\(\3\.holder\)\)\?\?([\w$]+)\}\],isError:!0,telemetry:\{error_kind:"cu_lock_held"\}\},[\w$]+,"lock_lost"\)/;
+const ACQUIRE_RE = /if\(([\w$]+)\)\{await[ (]([\w$]+)\.acquireCuLock\?\.\(\)\)?;let ([\w$]+)=await \2\.checkCuLock\(\);if\(!\3\.isSelf\)return [\w$]+\(\{content:\[\{type:"text",text:\(\3\.holder===void 0\?void 0:\2\.formatLockHeldMessage\?\.\(\3\.holder\)\)\?\?([\w$]+)\}\],isError:!0,telemetry:\{error_kind:"cu_lock_held"\}\},[\w$]+,"lock_lost"\)/;
 const disp = partOf(P, (b) => LOCK_BRANCH_RE.test(b));
 ok(!!disp && countRe(disp.body, LOCK_BRANCH_RE) === 1, "the dispatcher's lock branch, once: checkExclusiveLock ?? checkCuLock, foreign holder -> cu_lock_held", disp && disp.name);
 const up = { free: null, app: null, roBatch: null, lost: undefined };
@@ -304,8 +304,8 @@ let codePart = null, coworkPart = null, cm = null, wm = null, cmNew = null, wmNe
 if (shared) {
   ok(!/acquireCuLock/.test(shared.src) && !!shared.key, "v19.28495.1 shape: the sessions' shared CU helper maps checkCuLock / checkCuExclusiveLock on upstream's lock (no acquire of its own), exported", shared.fn + " in " + shared.name + " as exports." + shared.key);
   const K = esc(shared.key || "\u0000");
-  const CODE_SITE_RE = new RegExp("\\.\\.\\.([\\w$]+)\\." + K + "\\(([\\w$]+),\\(\\(\\)=>this\\.(?:deps\\.sessions\\(\\)|sessions)\\.get\\(\\2\\)\\),(\\(([\\w$]+)=>this\\.(?:deps\\.)?emit\\([\"`]cuSelectedDisplayChanged[\"`],\\4\\)\\))\\),(acquireCuLock:\\(\\)=>([\\w$]+)\\.([\\w$]+)\\.acquire\\(\\2\\)),");
-  const COWORK_SITE_RE = new RegExp("\\.\\.\\.([\\w$]+)\\." + K + "\\(([\\w$]+),\\(\\(\\)=>([\\w$]+)\\.getActiveSession\\(\\2\\)\\),\\(([\\w$]+)=>\\3\\.emit\\([\"`]cuSelectedDisplayChanged[\"`],\\4\\)\\)\\),(acquireCuLock:\\(\\)=>\\{if\\(!([\\w$]+)\\.([\\w$]+)\\.acquire\\(\\2\\)\\)return;let ([\\w$]+)=\\3\\.getActiveSession\\(\\2\\);\\8&&\\(\\8\\.cuLockAcquiredAt=Date\\.now\\(\\)\\),\\6\\.([\\w$]+)\\(\"cu_lock_acquired\",\\{session_id:\\2,session_type:\"cowork\"\\}\\)\\}),");
+  const CODE_SITE_RE = new RegExp("\\.\\.\\.([\\w$]+)\\." + K + "\\(([\\w$]+),\\(?\\(\\)=>this\\.(?:deps\\.sessions\\(\\)|sessions)\\.get\\(\\2\\)\\)?,(\\(?([\\w$]+)=>this\\.(?:deps\\.)?emit\\([\"`]cuSelectedDisplayChanged[\"`],\\4\\)\\)?)\\),(acquireCuLock:\\(\\)=>([\\w$]+)\\.([\\w$]+)\\.acquire\\(\\2\\)),");
+  const COWORK_SITE_RE = new RegExp("\\.\\.\\.([\\w$]+)\\." + K + "\\(([\\w$]+),\\(?\\(\\)=>([\\w$]+)\\.getActiveSession\\(\\2\\)\\)?,\\(?([\\w$]+)=>\\3\\.emit\\([\"`]cuSelectedDisplayChanged[\"`],\\4\\)\\)?\\),(acquireCuLock:\\(\\)=>\\{if\\(!([\\w$]+)\\.([\\w$]+)\\.acquire\\(\\2\\)\\)return;let ([\\w$]+)=\\3\\.getActiveSession\\(\\2\\);\\8&&\\(\\8\\.cuLockAcquiredAt=Date\\.now\\(\\)\\),\\6\\.([\\w$]+)\\(\"cu_lock_acquired\",\\{session_id:\\2,session_type:\"cowork\"\\}\\)\\}),");
   // The spread's module var is the helper's chunk; its own acquire is on the same lock export.
   const siteOk = (b, m, nsAt, lockAt) => !!m && requireOf(b, m[1]) === shared.name && m[lockAt] === shared.lock && requireOf(b, m[nsAt]) === requireOf(shared.body, shared.ns);
   codePart = partOf(P, (b) => /releaseTurnScopedState\([\w$]+\)\{/.test(b) && siteOk(b, CODE_SITE_RE.exec(b), 6, 7));
@@ -887,7 +887,7 @@ console.log("\n[14] Code tab: the dock before the first hit test, the glide befo
 // Upstream's click (pristine bundle): the glide, its back-to-back / unattended
 // rule and its abort text. Upstream glides BEFORE its hit test; the block
 // glides after its refusal checks, so a refused click never animates.
-const TRAVEL_RE = /if\(!([\w$]+)\.pointerActionsBackToBack&&!\1\.isUnattended&&await\(([\w$]+)\.executor\.showPointerTravel\?\.\(([\w$]+),([\w$]+),\1\.isAborted\)\)&&\1\.isAborted\?\.\(\)\)return [\w$]+\("((?:[^"\\]|\\.)*)"\);let [\w$]+=!0,\[[\w$]+,[\w$]+\]=await Promise\.all\(\[[\w$]+\(\2,\3,\4\)/;
+const TRAVEL_RE = /if\(!([\w$]+)\.pointerActionsBackToBack&&!\1\.isUnattended&&await[ (]([\w$]+)\.executor\.showPointerTravel\?\.\(([\w$]+),([\w$]+),\1\.isAborted\)\)?&&\1\.isAborted\?\.\(\)\)return [\w$]+\("((?:[^"\\]|\\.)*)"\);let [\w$]+=!0,\[[\w$]+,[\w$]+\]=await Promise\.all\(\[[\w$]+\(\2,\3,\4\)/;
 const travelPart = partOf(P, (b) => TRAVEL_RE.test(b));
 const tm = travelPart && TRAVEL_RE.exec(travelPart.body);
 ok(!!tm && countRe(travelPart.body, /\.showPointerTravel\?\.\(/) === 1, "upstream's dispatcher glides once: !pointerActionsBackToBack && !isUnattended && showPointerTravel(x, y, isAborted) && isAborted() -> abort, then its hit test", travelPart && travelPart.name);

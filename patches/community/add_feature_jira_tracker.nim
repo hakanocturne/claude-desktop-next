@@ -31,6 +31,14 @@ let sessionsDefRe =
 let attachKeyRe = re2"""onNativeViewAttached:\(\)=>([\w$]+)"""
 let attachDefRe =
   re2"""function ([\w$]+)\(([\w$]+)\)\{return ([\w$]+)\.add\(([\w$]+)\),\(\)=>\{([\w$]+)\.delete\(([\w$]+)\)\}\}"""
+# Since v20.10192.0 the registry delegates to a shared add/remove helper of its
+# own chunk: `function qkn(e){return gs(Kkn,e)}` with
+# `function gs(e,t){return e.add(t),()=>{e.delete(t)}}`. Same behavior; the
+# helper is located in the registry's chunk and its shape is checked.
+let attachDelegRe =
+  re2"""function ([\w$]+)\(([\w$]+)\)\{return ([\w$]+)\(([\w$]+),([\w$]+)\)\}"""
+let attachHelperRe =
+  re2"""function ([\w$]+)\(([\w$]+),([\w$]+)\)\{return ([\w$]+)\.add\(([\w$]+)\),\(\)=>\{([\w$]+)\.delete\(([\w$]+)\)\}\}"""
 let endStateRe = re2"""globalThis\.__cdbJira(Sessions|OnNativeViewAttached)=[\w$]+;"""
 
 proc fail(msg: string) {.noreturn.} =
@@ -70,12 +78,8 @@ proc partOf(s: string, at: int): Slice[int] =
   let after = s.find(SPLIT, at)
   first .. (if after < 0: s.high else: after - 1)
 
-proc locate(s: string, keyRe: Regex2, prefix, suffix, what: string): (string, int) =
-  let keys = s.findAll(keyRe)
-  if keys.len != 1:
-    fail(what & " export found " & $keys.len & " times; re-audit")
-  let name = s[keys[0].group(0)]
-  let part = partOf(s, keys[0].boundaries.a)
+proc definitionInPart(s: string, at: int, name, prefix, suffix, what: string): int =
+  let part = partOf(s, at)
   let text = s[part]
   let head = prefix & name & suffix
   if text.count(head) != 1:
@@ -83,7 +87,14 @@ proc locate(s: string, keyRe: Regex2, prefix, suffix, what: string): (string, in
       what & " " & name & " is defined " & $text.count(head) &
         " times in its chunk; re-audit"
     )
-  (name, part.a + text.find(head))
+  part.a + text.find(head)
+
+proc locate(s: string, keyRe: Regex2, prefix, suffix, what: string): (string, int) =
+  let keys = s.findAll(keyRe)
+  if keys.len != 1:
+    fail(what & " export found " & $keys.len & " times; re-audit")
+  let name = s[keys[0].group(0)]
+  (name, definitionInPart(s, keys[0].boundaries.a, name, prefix, suffix, what))
 
 proc groupsAt(
     s: string, at, span, n: int, pattern: Regex2, what: string
@@ -134,12 +145,29 @@ proc patchB(s: var string): bool =
   s = s[0 ..< at] & stmt & s[at .. ^1]
   echo "  [OK] B session-manager accessor captured"
 
+proc registrySize(s: string, at: int, name: string): int =
+  let tail = s[at ..< min(s.len, at + 200)]
+  let inline = tail.findAll(attachDefRe)
+  if inline.len > 0 and inline[0].boundaries.a == 0:
+    let (g, size) = groupsAt(s, at, 200, 6, attachDefRe, "C: registry " & name)
+    if g[0] != name or g[1] != g[3] or g[1] != g[5] or g[2] != g[4]:
+      fail("C: registry " & name & " changed shape; re-audit")
+    return size
+
+  let (g, size) = groupsAt(s, at, 200, 5, attachDelegRe, "C: registry " & name)
+  let helper = g[2]
+  if g[0] != name or g[1] != g[4] or g[1] == g[3] or helper in [name, g[1], g[3]]:
+    fail("C: registry " & name & " changed shape; re-audit")
+  let pos = definitionInPart(s, at, helper, "function ", "(", "C: registry helper")
+  let (h, _) = groupsAt(s, pos, 200, 7, attachHelperRe, "C: registry helper " & helper)
+  if h[0] != helper or h[1] != h[3] or h[1] != h[5] or h[2] != h[4] or h[2] != h[6] or
+      h[1] == h[2]:
+    fail("C: registry helper " & helper & " changed shape; re-audit")
+  size
+
 proc patchC(s: var string): bool =
   let (name, at) = locate(s, attachKeyRe, "function ", "(", "C: onNativeViewAttached")
-  let (g, size) = groupsAt(s, at, 200, 6, attachDefRe, "C: registry " & name)
-  if g[0] != name or g[1] != g[3] or g[1] != g[5] or g[2] != g[4]:
-    fail("C: registry " & name & " changed shape; re-audit")
-  let stop = at + size
+  let stop = at + registrySize(s, at, name)
   let stmt = ATTACHED & name & ";"
   let n = s.count(ATTACHED)
   if n == 1 and s.continuesWith(stmt, stop):

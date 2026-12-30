@@ -148,7 +148,7 @@ function run(br,args,text,ms){
 }
 
 // ── accessibility features of the bridge (ax-features) ───────────────────────
-// docs/computer-use-bridge-contract.md, "Accessibility feature negotiation":
+// docs/en/computer-use-bridge-contract.md, "Accessibility feature negotiation":
 // `<bridge> ax-features` prints {"ax_features":[...]}. A bridge without the
 // subcommand exits 2; that, any other failure and any other shape mean the
 // empty list: only the baseline commands and flags, used exactly as before.

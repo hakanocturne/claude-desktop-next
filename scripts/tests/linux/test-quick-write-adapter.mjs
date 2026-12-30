@@ -16,6 +16,7 @@
 //  [7b] setup steps for the user, recheck
 //  [7c] running a setup step by its id
 //  [7d] caps events: paste permission, a key watcher that dies and returns
+//   [N] niri: function key defaults, disabled modes and custom key conflicts
 //   [H] hold keys of the user's own
 //   [8] clipboard shapes
 //   [9] HUD window
@@ -167,7 +168,7 @@ function close(w) {
   w.server.close(); w.hostServer?.close();
 }
 // One app process: the module in its own global, its own fake desktop.
-async function world({ env = {}, fake = {}, globals = {}, start = true, platform = "linux", times = {}, nixos = false, sway = true, niri = false, resources = join(scratch, "none"), doctor = "{}", own, menus, shortcuts, gnome = "48.4", program = null, bar = null, route } = {}) {
+async function world({ env = {}, fake = {}, globals = {}, start = true, platform = "linux", times = {}, nixos = false, sway = true, niri = true, resources = join(scratch, "none"), doctor = "{}", own, menus, shortcuts, gnome = "48.4", program = null, bar = null, route } = {}) {
   // gnome: what claude-native says GNOME Shell's version is (or a function).
   // program: what the installed gnome-shell says.
   // route: the user's stored choice as js/extra_settings_main.js reads it.
@@ -271,7 +272,7 @@ async function world({ env = {}, fake = {}, globals = {}, start = true, platform
   const proc = { platform, env: w.env, pid: process.pid, getuid: () => process.getuid(), resourcesPath: resources, execPath: bar?.exec || APP, once: (e, f) => { w["process." + e] = f; } };
   const req = (n) => (n === "electron" ? w.electron : n === "@ant/claude-native" ? { sableOtterGnomeVersion: async () => { w.shell++; return typeof gnome === "function" ? gnome() : gnome; } } : n === "child_process" ? { ...cp, spawn: spawnFor(w), execFile: (f, a, o, cb) => { if (a[0] === "doctor") { w.doctor = [f, a]; setTimeout(cb, 1, null, doctor); return; } w.program = (w.program || 0) + 1; setTimeout(cb, 1, program ? null : new Error("ENOENT"), program ? "GNOME Shell " + program + "\n" : ""); } } : n === "fs" && nixos ? { ...require("fs"), existsSync: (f) => f === "/etc/NIXOS" || existsSync(f) } : require(n));
   if (shortcuts) realShortcuts(w, shortcuts, req, proc);
-  new Function("require", "process", "globalThis", Object.entries(times).reduce((t, [k, v]) => t.replace(new RegExp("\\b" + k + ": \\d+"), k + ": " + v), (sway ? source : source.replace("var SWAY = true;", "var SWAY = false;")).replace("var NIRI = false;", "var NIRI = " + niri + ";")))(req, proc, w.global);
+  new Function("require", "process", "globalThis", Object.entries(times).reduce((t, [k, v]) => t.replace(new RegExp("\\b" + k + ": \\d+"), k + ": " + v), (sway ? source : source.replace("var SWAY = true;", "var SWAY = false;")).replace("var NIRI = true;", "var NIRI = " + niri + ";")))(req, proc, w.global);
   w.qw = w.global.__cdbQuickWrite;
   w.limits = (o) => Object.assign(w.global.__cdbQwTimes, o); // from now on; world({ times }) from the start
   // The user's own hold keys, as js/custom_shortcuts_main.js has them.
@@ -347,14 +348,14 @@ async function main() {
     ok(w.qw.isWayland() && Object.isFrozen(w.qw), "Wayland session, frozen interface");
     // Served: sway, Hyprland, KDE Plasma 6.6+ and GNOME 48+. Everything else is refused
     // before any process starts, bridges installed or not, and says why unasked.
-    const all = { __cuWlrootsBridgeBin: BRIDGE, __cuGnomeBridgeBin: BRIDGE }, old = /^Quick write needs KDE Plasma 6\.6 or newer$/, nix = /^gnome-portal-bridge cannot run \(exec failed\)\. On NixOS, install Claude Desktop Extra from its own flake: that package makes the helper run there$/;
+    const all = { __cuWlrootsBridgeBin: BRIDGE, __cuGnomeBridgeBin: BRIDGE }, old = /^Quick write needs KDE Plasma 6\.6 or newer$/, nix = /^gnome-portal-bridge cannot run \(exec failed\)\. On NixOS, install Claude Desktop Next from its own flake: that package makes the helper run there$/;
     for (const [label, env, globals, why, more] of [
-      ["GNOME 47", { XDG_CURRENT_DESKTOP: "ubuntu:GNOME" }, all, /^Claude Desktop Extra's Quick write needs GNOME 48 or newer, this is 47\.2$/, { gnome: "47.2" }],
+      ["GNOME 47", { XDG_CURRENT_DESKTOP: "ubuntu:GNOME" }, all, /^Claude Desktop Next's Quick write needs GNOME 48 or newer, this is 47\.2$/, { gnome: "47.2" }],
       ["GNOME without the bridge file", { XDG_CURRENT_DESKTOP: "GNOME" }, {}, /^gnome-portal-bridge not found$/],
       ["GNOME, bridge cannot run", { XDG_CURRENT_DESKTOP: "GNOME", GNOME_PORTAL_BRIDGE_BIN: BRIDGE }, { __cuBridgeFail: { "gnome-portal-bridge": { cause: "GLIBC_2.39 not found" } } }, /^gnome-portal-bridge cannot run \(GLIBC_2\.39 not found\)$/],
       ["GNOME on NixOS, a build that is not from the flake", { XDG_CURRENT_DESKTOP: "GNOME", GNOME_PORTAL_BRIDGE_BIN: BRIDGE }, { __cuBridgeFail: { "gnome-portal-bridge": { cause: "exec failed" } } }, nix, { nixos: true }],
       ["GNOME on NixOS without the bridge file", { XDG_CURRENT_DESKTOP: "GNOME" }, {}, /^gnome-portal-bridge not found$/, { nixos: true }],
-      ["niri", { XDG_CURRENT_DESKTOP: "niri", NIRI_SOCKET: "/x" }, all, /^Quick write on niri is not switched on in this build yet$/],
+      ["niri, the switch off", { XDG_CURRENT_DESKTOP: "niri", NIRI_SOCKET: "/x" }, all, /^Quick write on niri is not switched on in this build yet$/, { niri: false }],
       ["COSMIC", { XDG_CURRENT_DESKTOP: "COSMIC" }, all, /^Quick write has no support for this Wayland desktop \(cosmic\)$/],
       ["river", { XDG_CURRENT_DESKTOP: "river" }, all, /no support for this Wayland desktop \(river\)$/],
       ["a desktop without a name", {}, all, /^Quick write has no support for this Wayland desktop$/],
@@ -372,7 +373,7 @@ async function main() {
     }
     // The release switch for sway, both ways (the default serves it: everything below).
     const off = await world({ start: false, sway: false });
-    eq("SWAY = false: refused before any process, not in the list", [off.qw.native(off.native), await off.qw.available(), off.kids.length, off.qw.status().provided, off.qw.status().supported], [null, false, 0, false, ["KDE Plasma", "Hyprland", "Umbriel", "Wayfire", "GNOME"]]);
+    eq("SWAY = false: refused before any process, not in the list", [off.qw.native(off.native), await off.qw.available(), off.kids.length, off.qw.status().provided, off.qw.status().supported], [null, false, 0, false, ["KDE Plasma", "Hyprland", "Umbriel", "Wayfire", "niri", "GNOME"]]);
     eq("... with its reason", off.qw.status().reason, "Quick write is not available on sway yet: a fault in sway can end the session when its configuration is reloaded while a Quick write key is held");
     const hy = await world({ start: false, sway: false, env: { SWAYSOCK: "", HYPRLAND_INSTANCE_SIGNATURE: "x" } });
     ok(hy.qw.native(hy.native) !== null && (await hy.qw.available()) === true, "... Hyprland stays served");
@@ -417,13 +418,17 @@ async function main() {
     ]) eq(label, await served(await at(env, { fake: { hello: { ev: "ready", proto: 1, desktop, caps: { keys: "modifier", stray: true, swallow: true, clipboard: true, hud: "managed", window: true, field: true, setup: [], notes: [] } } } })), ["wlroots-bridge", desktop, true, "extra", false, true]);
     const off = /^Quick write on niri is not switched on in this build yet$/;
     for (const [label, env] of [["niri", { NIRI_SOCKET: niri, XDG_CURRENT_DESKTOP: "niri" }], ["niri from a sway terminal", { NIRI_SOCKET: niri, SWAYSOCK: "/x" }]]) {
-      const w = await at(env);
+      const w = await at(env, { niri: false });
       eq(label + ", the switch off: refused, nothing started", [w.qw.native(w.native), await w.qw.available(), w.kids.length, off.test(w.qw.status().reason), w.qw.status().supported.includes("niri")], [null, false, 0, true, false]);
-      const o = await at(env, { niri: true });
+      const o = await at(env);
       eq("... the switch on: served", [o.qw.native(o.native) !== null, o.qw.status().backend, o.qw.status().supported.includes("niri"), await o.qw.available()], [true, "wlroots-bridge", true, true]);
     }
-    ok(source.split("var NIRI = false;").length === 2 && !/env\.\w*NIRI(?!_SOCKET)/.test(source), "niri is off by one constant, not reachable from the environment");
-    const net2 = await at({ SWAYSOCK: "/x" }, { fake: { hello: { ev: "ready", proto: 1, desktop: "niri", caps: { keys: "modifier" } } } });
+    ok(source.split("var NIRI = true;").length === 2 && !/env\.\w*NIRI(?!_SOCKET)/.test(source), "niri is switched by one constant, not reachable from the environment");
+    const oldNiri = "Quick write needs a newer niri than this one (26.04): up to version 26.04 niri cannot tell when a key is released";
+    const old = await at({ NIRI_SOCKET: niri }, { fake: { hello: { ev: "unavailable", reason: oldNiri } } });
+    old.qw.native(old.native);
+    eq("niri 26.04: the running compositor lacks key releases", [await old.qw.available(), old.qw.status().reason, old.ops().includes("activate")], [false, oldNiri, false]);
+    const net2 = await at({ SWAYSOCK: "/x" }, { fake: { hello: { ev: "ready", proto: 1, desktop: "niri", caps: { keys: "modifier" } } }, niri: false });
     net2.begin(net2.qw.native(net2.native));
     ok(await until(() => off.test(net2.qw.status().reason)) && !net2.ops().includes("activate"), "a helper that finds niri itself is ended before activate, same reason", net2.ops());
     // Wayfire's plugins: the helper is gone, its step stays; Check again starts a new one.
@@ -1155,7 +1160,7 @@ async function main() {
     const hello = (caps) => ({ hello: { ev: "ready", proto: 1, desktop: "kde", caps } });
     const w = await world({ fake: { ...hello({ ...good, setup }), recheck: good } }), from = w.since();
     eq("steps in status() as they came", w.qw.status().caps.setup, setup);
-    eq("desktops this build serves", w.qw.status().supported, ["KDE Plasma", "sway", "Hyprland", "Umbriel", "Wayfire", "GNOME"]);
+    eq("desktops this build serves", w.qw.status().supported, ["KDE Plasma", "sway", "Hyprland", "Umbriel", "Wayfire", "niri", "GNOME"]);
     for (const bad of ["by-hand", "nope", setup[0].command, "Kwin-Keys", "-x", "", "kwin-keys\n", "a".repeat(65), null, 7, ["kwin-keys"], { id: "kwin-keys" }]) {
       const r = await w.qw.runSetup(bad);
       ok(r.done === false && !!r.message && r.status.running === true, "refused: " + JSON.stringify(bad).slice(0, 40), r);
@@ -1207,6 +1212,24 @@ async function main() {
       ok(await until(() => q.kid.closed) && q.kids.length === 1, "... and ends after it");
       eq("... active for the step only", q.ops().filter((x) => /activate|setup|set-keys/.test(x)), ["activate", "setup-run", "deactivate"]);
     });
+  });
+
+  part("[N] niri: the helper's own function keys count instead of the menu's", async () => {
+    const F9 = { name: "f9", cls: "function", label: "F9" }, RC = { name: "right-control", cls: "right-modifier", label: "Right Ctrl" };
+    const HK = { classes: { "right-modifier": "shared", function: "taken" }, defaults: { dictate: "f8", talk: "f9", card: "f7" }, confirm: false };
+    const hello = { hello: { ev: "ready", proto: 1, desktop: "niri", caps: { keys: "modifier", stray: true, swallow: true, clipboard: true, hud: "managed", window: true, field: true, setup: [], notes: [], holdKeys: HK } } };
+    const sets = (w) => w.reqs.filter((r) => r.op === "set-keys").map(({ id, op, ...r }) => r).at(-1);
+    const role = (w, r) => w.qw.status().holdKeys.roles[r];
+    const w = await world({ own: {}, fake: hello }); await w.sync();
+    eq("no own key: F8, F9 and F7", sets(w), { talk: "f9", card: "f7", dictate: "f8" });
+    eq("... status()", [role(w, "dictate").source, role(w, "dictate").key], ["desktop", "f8"]);
+    eq("the bar names them", [w.qw.keyHint("talk", "T"), w.qw.keyHint("card", "C")], ["F9", "F7"]);
+    w.a.sableOtterSetKeys("off", "right-option", "right-control"); await w.sync();
+    eq("Off in the menu still turns a mode off", [sets(w).talk, sets(w).card, role(w, "talk").source], ["off", "f7", "off"]);
+    const o = await world({ own: { dictate: RC }, fake: hello }); await o.sync();
+    eq("an own key wins, also a modifier", [sets(o).dictate, role(o, "dictate").source], ["right-control", "own"]);
+    const c = await world({ own: { dictate: F9 }, fake: hello }); await c.sync();
+    eq("an own key that is another mode's default: the own one keeps it", [sets(c).dictate, sets(c).talk, /your own key for Dictate/.test(c.qw.status().refused.talk)], ["f9", "off", true]);
   });
 
   part("[H] hold keys of the user's own", async () => {
@@ -2190,7 +2213,7 @@ async function realController() {
   const G = one(gate, "init gate"), M = G[1], isWl = G[2], getNative = G[5], logger = G[6];
   // Upstream's own Wayland route: the wait for its rollout flag, the desktops it serves, its chunk.
   const wait = one(new RegExp("async function " + esc(G[3]) + "\\(\\)\\{for\\(;!" + esc(M) + "\\.([\\w$]+)\\(" + esc(M) + "\\.([\\w$]+)\\);\\)\\{let [\\w$]+=Promise\\.withResolvers\\(\\),[\\w$]+=" + esc(M) + "\\.([\\w$]+)\\("), "the wait for the rollout flag");
-  const theirs = one(/else if\(await [\w$]+\.([\w$]+)\(\)&&await [\w$]+\.sableOtterAvailable\(\)\)\{let\{onWayland:[\w$]+\}=await Promise\.resolve\(\)\.then\(\(\(\)=>require\("([^"]+)"\)\)\)/, "upstream's Wayland route");
+  const theirs = one(/else if\(await [\w$]+\.([\w$]+)\(\)&&await [\w$]+\.sableOtterAvailable\(\)\)\{let\{onWayland:[\w$]+\}=await Promise\.resolve\(\)\.then\(\(?\(\)=>require\("([^"]+)"\)\)?\)/, "upstream's Wayland route");
   const main = one(new RegExp("[\\s,;]" + esc(M) + '=require\\("([^"]+)"\\)'), "main chunk")[1];
   const glue = one(/([\w$]+)\.initSableOtter\(new /, "glue")[1], gluePath = one(new RegExp("[\\s,;]" + esc(glue) + '=require\\("([^"]+)"\\)'), "glue chunk")[1];
   const name = { sleep: one(/this\.native\.focusWindow\([\w$.]+\),await [\w$]+\.([\w$]+)\(60\)/, "sleep")[1], bridge: one(/=[\w$]+\.([\w$]+)\([\w$]+,"SableOtterHud"/, "page bridge")[1], creds: one(/let ([\w$]+)=await [\w$]+\.([\w$]+)\([\w$]+\);if\([\w$]+!==[\w$]+\)return null;if\(!\1\)/, "speech credentials")[2], speech: one(/\.socket=await [\w$]+\.([\w$]+)\(\{/, "speech socket")[1], atQuit: one(new RegExp(esc(M) + '\\.([\\w$]+)\\(\\{name:"sable-otter-unmute",'), "the unmute at quit")[1] };
@@ -2206,6 +2229,13 @@ async function realController() {
   const pick = (re, text = fn) => { const m = re.exec(text); if (!m) throw new Error("not found: " + re); return m[1]; };
   const isWl2 = pick(/\(!([\w$]+)\(\)\|\|await /), desk = pick(/\|\|await ([\w$]+)\(\)\)/), account = pick(/=await [\w$]+\(([\w$]+)\)/), nativeOf = pick(/([\w$]+)\(\)\?\.sableOtterAvailable/);
   const accountFn = fnOf(account), deskFn = fnOf(desk);
+  // 20.10192 delegates controller events to a shared listener loop in the main chunk.
+  const listeners = {};
+  const delegated = /emit\([\w$]+,[\w$]+\)\{[\w$]+\.([\w$]+)\(this\.listeners\[/.exec(code);
+  if (delegated) {
+    const dispatcher = one2(mainCode, new RegExp("exports\\." + esc(delegated[1]) + "=([\\w$]+)[,;]"), "listener dispatcher");
+    listeners[delegated[1]] = new Function("return " + fnOf(dispatcher[1]))();
+  }
   const versions = pick(/&&([\w$]+)\.includes\(/, deskFn), VERSIONS = one2(mainCode, new RegExp("[ ,;]" + esc(versions) + "=(\\[[^\\]]*\\])"), "GNOME versions")[1];
   // rolledOut: is upstream's Wayland flag on for the account. pre: its older checks.
   const settings = async (w, { rolledOut = false, pre = true, gnome = null, portals = true } = {}) => {
@@ -2255,7 +2285,7 @@ async function realController() {
       eq("Settings, GNOME with a helper of ours, ours chosen, flag " + (rolledOut ? "on" : "off") + ": the helper answers", [await settings(g, { rolledOut, gnome: "48.4" }), g.kids.length, g.asked], [yes, 1, []]);
     }
     // H: "double tap to keep dictating".
-    const latch = new Function("globalThis", pick(/"sableOtterCanLatch",\(\(\)=>[^)]*\)&&([\w$]+)\("4059587315"/, mainCode), "return " + /"sableOtterCanLatch",\(\(\)=>(.*?\|\|void 0)\)/.exec(mainCode)[1]);
+    const latch = new Function("globalThis", pick(/"sableOtterCanLatch",\(?\(\)=>[^)]*\)&&([\w$]+)\("4059587315"/, mainCode), "return " + /"sableOtterCanLatch",\(?\(\)=>(.*?\|\|void 0)\)/.exec(mainCode)[1]);
     const lw = await world({ start: false }), lx = await world({ start: false, env: { XDG_SESSION_TYPE: "x11" } }), lg = await world({ start: false, env: GN });
     eq("double tap: not offered on our route, upstream's flag decides on X11 and GNOME", [lw, lx, lg].map((x) => [latch(x.global, () => true), latch(x.global, () => false)]), [[undefined, undefined], [true, undefined], [true, undefined]]);
   });
@@ -2274,6 +2304,7 @@ async function realController() {
     const loose = (fixed) => new Proxy(fixed, { get: (t, k) => (k in t ? t[k] : () => undefined) });
     const chunks = {
       [main]: loose({
+        ...listeners,
         [isWl]: w.qw.isWayland, [getNative]: () => w.native,
         [wait[1]]: () => opts.rolledOut === true, [wait[2]]: "3834698282", [wait[3]]: (id) => { w.route.push("waits for flag " + id); return () => {}; }, [theirs[1]]: async () => { w.route.push("desktop asked"); return opts.theirDesktop !== false; }, [logger]: { info: (...a) => w.log.push("up: " + a.join(" ")), warn: (...a) => w.log.push("up: " + util.format(...a)) }, [name.sleep]: sleep,
         [name.bridge]: () => ({ getDispatcher: () => loose({ dispatchRender: (c) => w.render.push(c) }), for: () => ({ setImplementation: (i) => { w.page = i; } }) }),

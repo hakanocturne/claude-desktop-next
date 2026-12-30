@@ -1,0 +1,18 @@
+{
+  "supplements": {
+    "76T7PB8DKm": "Filer som Claude bruker fra denne mappen, forlater enheten din.",
+    "Al4nN9Y3A6": "Hva inneholder sammendraget ditt?",
+    "C88I+vTsi+": "0 9 * * *",
+    "Km8fR3F5IJ": "Claude fortsetter bare hvis denne økten er åpen her og denne enheten ikke er i dvale.",
+    "L83wVdCFLR": "Denne filen forlater enheten din.",
+    "MRIIQ/MNG3": "Basert på minnet ditt",
+    "NhykhESNvX": "Siste aktiveringer",
+    "RmAUiPJlEo": "Legg til i sammendraget ditt",
+    "W4BzwdOm9F": "Utvidelser som organisasjonsmedlemmer har installert, slutter å fungere, og utvidelseskatalogen skjules. Når medlemmene har oppdatert appen, kan ikke en hook i en Code-økt lenger kontrollere handlinger via en utvidelse fra et programtillegg. Som standard blir handlingene likevel utført.",
+    "XLUhHgFBaU": "La medlemmer av organisasjonen legge til MCP-servere som kjører på datamaskinen deres, i utviklerinnstillingene i appen eller via programtillegg de installerer. Når dette er av, starter ikke disse serverne, og appen kobler seg ikke direkte til Claude in Chrome på den datamaskinen. I Code-økter kan servere fra Claude Codes egne innstillinger fortsatt starte. Det kan også servere fra programtillegg som organisasjonen din krever eller installerer for medlemmer på siden Programtillegg, med mindre utvidelser også er blokkert eller må være signert. Frem til medlemmene oppdaterer appen, kan servere fra alle programtillegg fortsatt starte i Code-økter. Når denne innstillingen er av, kan ikke en hook kontrollere handlinger via den lokale serveren til et programtillegg. Som standard blir handlingene likevel utført. Med en ekstern server, eller et programtillegg som organisasjonen din krever eller installerer for medlemmer, fungerer slike kontroller vanligvis fortsatt.",
+    "hLjLRa6oMJ": "Claude bruker dette til å avgjøre hva som er viktig i sammendraget ditt.",
+    "oN9pz8nYKU": "Filer som Claude bruker fra {count, plural, one {denne mappen} other {disse mappene}}, forlater enheten din.",
+    "uTc9kIThYo": "Kunne ikke opprette sammendraget. Prøv på nytt.",
+    "vhUlwxSdDs": "Utvidelser som allerede er installert, slutter å fungere, selv om de står på listen. Dette skjuler også utvidelseskatalogen i Claude Desktop. Når medlemmene har oppdatert appen, starter heller ikke utvidelser som følger med programtillegg i Code-økter. Dette gjelder også organisasjonens egne utvidelser. Når en utvidelse er blokkert, kan ikke en hook som kontrollerer handlinger gjennom den, kontrollere dem, og som standard blir disse handlingene utført."
+  }
+}
