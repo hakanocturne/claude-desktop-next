@@ -33,14 +33,16 @@ const groups = ["", "dynamic", "frame-shell"];
 const pathFor = (base, group, code) => join(base, group, code + ".json");
 const installed = (group, code) => pathFor(join(tree, "i18n"), group, code);
 
-function run(failure, codes) {
+function run(failure, codes, strict = false) {
   const args = ["-I", installer, tree, "--catalogs", pack];
   if (codes) {
     const path = join(scratch, "roster.txt");
     writeFileSync(path, codes.join("\n") + "\n");
     args.push("--roster", path);
   }
-  const result = spawnSync("python3", args, { encoding: "utf8" });
+  const result = spawnSync("python3", args, {
+    encoding: "utf8", env: { ...process.env, CLAUDE_DESKTOP_STRICT_LOCALES: strict ? "1" : "0" }
+  });
   assert.equal(result.status, failure ? 1 : 0, result.error?.message || result.stderr || result.stdout);
   if (failure) assert.match(result.stderr, failure);
 }
@@ -286,6 +288,7 @@ try {
   rejects(last, '{"dynamic0":"test"}', /insufficient coverage/);
   rejects(last, '{"unknown":"test"}', /unknown message IDs/);
   rejects(last, '{"dynamic0":42}', /non-text translation/);
+  run(/missing Desktop IDs \(1\): 19/, undefined, true);
   assert.equal(read(resolver), pristine, "failed preflight left the language list untouched");
   assert.throws(() => read(installed("", added[0])), { code: "ENOENT" });
 
