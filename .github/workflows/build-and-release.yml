@@ -46,7 +46,7 @@ jobs:
   lint-scripts:
     needs: check-version
     if: needs.check-version.outputs.should_build == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -173,9 +173,11 @@ jobs:
           [ "$rc" = 5 ] && [ -z "$out" ] || { echo "::error::cdb-kvm-access enable from the source tree exited $rc (stdout '$out'), expected 5 and no stdout"; exit 1; }
           echo "KVM access rule, modules-load file, helper and polkit action OK"
 
-      - name: Verify Nim patches compile
+      - name: Compile Nim patches and install their test runtime
         run: |
-          echo "=== Checking Nim patch syntax (compile check) ==="
+          # The harnesses run the Docker-built fix_computer_use_linux on the host.
+          # Nim's std/nre loads PCRE 1 at runtime, so ldd cannot check for it.
+          sudo apt-get install -y --no-install-recommends libpcre3
           bash scripts/compile-nim-patches.sh
 
       - uses: actions/download-artifact@v8
