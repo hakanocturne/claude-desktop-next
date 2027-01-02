@@ -147,7 +147,7 @@ install -m755 "$WORK_DIR/tarball/launcher/claude-desktop" "$DEB_ROOT/usr/bin/cla
 # Content mirrors the official Claude Desktop .deb.
 cat > "$DEB_ROOT/usr/share/applications/com.anthropic.Claude.desktop" << 'EOF'
 [Desktop Entry]
-Name=Claude Desktop Next
+Name=Claude
 Comment=Desktop application for Claude.ai
 GenericName=AI Assistant
 Keywords=AI;Chat;Assistant;Code;LLM;

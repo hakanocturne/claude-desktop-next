@@ -192,7 +192,7 @@ install -Dm644 tarball/copyright %{buildroot}/usr/share/licenses/%{name}/copyrig
 mkdir -p %{buildroot}/usr/share/applications
 cat > %{buildroot}/usr/share/applications/com.anthropic.Claude.desktop << 'DESKTOP'
 [Desktop Entry]
-Name=Claude Desktop Next
+Name=Claude
 Comment=Desktop application for Claude.ai
 GenericName=AI Assistant
 Keywords=AI;Chat;Assistant;Code;LLM;

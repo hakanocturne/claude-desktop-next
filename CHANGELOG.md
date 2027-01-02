@@ -2,6 +2,8 @@
 
 ## 未发布 · <sub>Unreleased</sub>
 
+- 应用菜单中显示为 Claude，命名配置仍会附带配置名。<br>
+  <sub>The launcher now shows Claude. Named profiles keep their suffix.</sub>
 - 修复「部署」中模型列表、逐行列表和 JSON 编辑框挤压标题的问题。<br>
   <sub>Fixed squeezed labels above multiline fields in Deployment.</sub>
 - 修复查看 PR 更改时，文件列表里误显示扩展设置的问题。<br>

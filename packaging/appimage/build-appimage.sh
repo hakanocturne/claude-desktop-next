@@ -196,7 +196,7 @@ log_info "Creating desktop file..."
 mkdir -p "$APPDIR/usr/share/applications"
 cat > "$APPDIR/com.anthropic.Claude.desktop" << EOF
 [Desktop Entry]
-Name=Claude Desktop Next
+Name=Claude
 Comment=Desktop application for Claude.ai
 GenericName=AI Assistant
 Keywords=AI;Chat;Assistant;Code;LLM;

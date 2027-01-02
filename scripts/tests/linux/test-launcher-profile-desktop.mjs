@@ -10,8 +10,8 @@
 //     never creates one
 //   - the AppImage entry for a named profile starts THAT profile, does not
 //     claim claude:// and never runs `xdg-mime default`
-//   - with no profile, every written file and message is byte-identical to the
-//     launcher at HEAD (compared against `git show HEAD:...`)
+//   - the default profile uses the upstream display name and leaves custom
+//     names and actions intact when updating a previous Next entry
 //
 // Exit codes: 0 = PASS, 3 = SKIP, other = FAIL.
 
@@ -257,7 +257,7 @@ console.log("T5: AppImage integration for a named profile");
     `Exec=${w.appimage} --profile=work %u|`);
 }
 
-console.log("T6: default profile uses the Next label and preserves the desktop integration");
+console.log("T6: default profile uses Claude and preserves the desktop integration");
 {
   const outs = {};
   for (const [tag, launcher] of [["old", oldIsolated], ["new", newIsolated]]) {
@@ -273,8 +273,8 @@ console.log("T6: default profile uses the Next label and preserves the desktop i
       xdgMime: strip(w.calls()),
     });
   }
-  check("Next display name", outs.new.includes("Name=Claude Desktop Next\\n"), true);
-  const expected = outs.old.replace("Name=Claude\\n", "Name=Claude Desktop Next\\n");
+  check("default display name", outs.new.includes("Name=Claude\\n"), true);
+  const expected = outs.old.replace("Name=Claude Desktop Next\\n", "Name=Claude\\n");
   check("default AppImage integrate: only the application name may change", outs.new, expected);
   check("default integrate wrote the desktop file", /com\.anthropic\.Claude\.desktop/.test(outs.new), true);
   check("default integrate ran xdg-mime default", /default com\.anthropic\.Claude\.desktop x-scheme-handler\/claude/.test(outs.new), true);
@@ -289,6 +289,23 @@ console.log("T6: default profile uses the Next label and preserves the desktop i
   }
   check("default launch leaves a default .desktop untouched, same as HEAD", outs2.new, outs2.old);
   check("default .desktop keeps the shared class", /StartupWMClass=com\.anthropic\.Claude\\n/.test(outs2.new), true);
+}
+
+console.log("T6a: migrate an existing AppImage label once, without replacing local changes");
+{
+  const w = world();
+  const env = { CLAUDE_APPIMAGE_PATH: w.appimage };
+  const integrate = () => w.run(newIsolated, ["--integrate"], env);
+  check("AppImage integration succeeds", integrate().status, 0);
+  const file = join(w.apps, "com.anthropic.Claude.desktop");
+  const custom = readFileSync(file, "utf8").replace("Icon=claude-desktop", "Icon=custom-icon");
+  writeFileSync(file, custom.replace("Name=Claude\n", "Name=Claude Desktop Next\n"));
+  check("existing entry can be updated", integrate().status, 0);
+  check("only the old label changes", readFileSync(file, "utf8"), custom);
+  const renamed = custom.replace("Name=Claude\n", "Name=My assistant\n");
+  writeFileSync(file, renamed);
+  check("repeat integration succeeds", integrate().status, 0);
+  check("a custom name survives", readFileSync(file, "utf8"), renamed);
 }
 
 console.log("T6b: default AppImage entry with an older class is left as at HEAD");

@@ -321,7 +321,7 @@ stdenvNoCC.mkDerivation {
   desktopItems = [
     (makeDesktopItem {
       name = "com.anthropic.Claude";
-      desktopName = "Claude Desktop Next";
+      desktopName = "Claude";
       genericName = "AI Assistant";
       comment = "Desktop application for Claude.ai";
       keywords = [ "AI" "Chat" "Assistant" "Claude" "Code" "LLM" ];

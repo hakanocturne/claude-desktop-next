@@ -940,6 +940,11 @@ _appimage_integrate() {
         if [[ "$current_exec" == "$desired_exec" && "$current_mime" == "$desired_mime" ]] \
             && { [[ -z "$profile_suffix" ]] || [[ "$current_wmclass" == "StartupWMClass=${desired_wmclass}" ]]; } \
             && { [[ -z "$mime_src" ]] || _appimage_mime_current "$mime_src"; }; then
+            # Update only the old default label. Keep custom names, icons and actions.
+            if [[ -z "$profile_suffix" && ! -L "$_APPIMAGE_DESKTOP_FILE" ]] &&
+                grep -Fxq 'Name=Claude Desktop Next' "$_APPIMAGE_DESKTOP_FILE"; then
+                sed -i '0,/^Name=/s/^Name=Claude Desktop Next$/Name=Claude/' "$_APPIMAGE_DESKTOP_FILE" || return 1
+            fi
             log "AppImage integrate: .desktop up to date ($appimage_path)"
             if [[ "$quiet" != "quiet" ]]; then
                 echo "Desktop integration already up to date."
@@ -979,7 +984,7 @@ DESKTOP_EOF
     else
     cat > "$_APPIMAGE_DESKTOP_FILE" <<DESKTOP_EOF
 [Desktop Entry]
-Name=Claude Desktop Next
+Name=Claude
 Comment=Desktop application for Claude.ai
 GenericName=AI Assistant
 Keywords=AI;Chat;Assistant;Code;LLM;
