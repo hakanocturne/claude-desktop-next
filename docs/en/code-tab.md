@@ -4,7 +4,7 @@
 
 A switch in Settings → Extra → **Community** makes the Code tab work more like VS Code. It is off by default, applies live, and switching it off leaves the Code tab exactly as Anthropic ships it.
 
-![Ctrl+P quick open over the Files panel](../code-tab/quick-open-and-panel-tabs.png)
+![Ctrl+P quick open over the Files panel](../images/code-tab/quick-open-and-panel-tabs.png)
 
 ## Files quick open
 

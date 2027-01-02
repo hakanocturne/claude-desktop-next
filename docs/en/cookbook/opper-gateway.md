@@ -4,7 +4,7 @@
 
 Run open-weight models such as GLM, Kimi, Qwen, DeepSeek and gpt-oss inside Claude Desktop's Chat, Cowork and Code tabs, routed through [Opper](https://opper.ai), an EU-hosted AI gateway with an Anthropic-compatible Messages API.
 
-![Cowork model picker listing GLM-5.3, Kimi K2.7 Code, Qwen3.8 2.4T, DeepSeek V4.1 Flash and gpt-oss-120b with EU region labels](../../cookbook/img/opper-model-picker.png)
+![Cowork model picker listing GLM-5.3, Kimi K2.7 Code, Qwen3.8 2.4T, DeepSeek V4.1 Flash and gpt-oss-120b with EU region labels](../../images/cookbook/img/opper-model-picker.png)
 
 ## Which route?
 
@@ -137,7 +137,7 @@ Both files are `0600` in a `0700` directory because they hold the key.
 
 Open **Settings -> Extra -> Community Features**, scroll to the **Models and 3P** group (next to the *Custom models* row, which belongs to the separate **Extra -> Models** page: that page adds providers next to a claude.ai subscription and does not add models to the 3P picker, so it is not needed here) and turn on **Allow non-Anthropic models**, then fully quit and restart Claude Desktop. The model list is built at startup, so the switch has no effect until the restart.
 
-![Settings -> Extra -> Community Features, Models and 3P group, with "Allow non-Anthropic models" switched on](../../cookbook/img/allow-non-anthropic-models-switch.png)
+![Settings -> Extra -> Community Features, Models and 3P group, with "Allow non-Anthropic models" switched on](../../images/cookbook/img/allow-non-anthropic-models-switch.png)
 
 The switch stores `"allowNonAnthropicModels": true` in `~/.config/Claude-3p/claude-desktop-extra.json`. To set it by hand instead, put the same key in `~/.config/Claude-3p/claude-desktop-extra.jsonc`; the `.jsonc` file wins, and the switch then shows as locked. Patch source: [`add_feature_allow_non_anthropic_models.nim`](../../../patches/community/add_feature_allow_non_anthropic_models.nim).
 

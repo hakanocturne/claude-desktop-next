@@ -4,7 +4,7 @@
 
 [TrustedRouter](https://trustedrouter.com) 是提供 Anthropic 兼容 Messages API 的模型网关。一个密钥即可调用 Claude、GPT、DeepSeek、GLM、Kimi、Qwen 及其他数百个模型，模型 ID 采用 `vendor/model` 格式。TrustedRouter 表示，其网关运行在经过证明的机密计算环境中（见[信任说明](https://trustedrouter.com/trust)）。这项保障涵盖网关本身，路由背后的模型服务商仍会收到提示词（见[谁可以查看你的数据](https://trustedrouter.com/who-can-see-your-data)）。本文介绍在 Linux 版 Claude Desktop 中接入 TrustedRouter 的三种方式。
 
-![Code 标签页的模型选择器中，TrustedRouter 模型列在 Claude 模型之后](../../cookbook/img/trustedrouter-code-picker.png)
+![Code 标签页的模型选择器中，TrustedRouter 模型列在 Claude 模型之后](../../images/cookbook/img/trustedrouter-code-picker.png)
 
 ## 该选哪种方式？
 
@@ -40,7 +40,7 @@ curl -s https://api.trustedrouter.com/v1/messages \
 3. 点击卡片上的 **测试**，应用会使用已保存的密钥发送一个小型测试请求。
 4. 开启页面顶部的 **自定义模型**，再点击 **重新加载 Code 标签页**。新模型会出现在模型选择器中，排在 Claude 模型之后。
 
-![设置 → 扩展 → 模型，显示 TrustedRouter 服务商卡片及其模型](../../cookbook/img/trustedrouter-provider-card.png)
+![设置 → 扩展 → 模型，显示 TrustedRouter 服务商卡片及其模型](../../images/cookbook/img/trustedrouter-provider-card.png)
 
 使用时有几点值得留意。
 
@@ -88,7 +88,7 @@ curl -s https://api.trustedrouter.com/v1/messages \
 
 **使用 OpenAI 模型需要设置 `behavesAs`。** 在 3P 模式下，应用直接发出请求，其中包含推理设置。OpenAI 的 GPT-4o 和 GPT-5.4 模型会拒绝同时带有此设置和工具的请求，报错为 “function tools conflict with the requested 'reasoning_effort'” 或 “Unrecognized request argument supplied: reasoning_effort”。`behavesAs` 指定应用构造该条目的请求时应参照哪个 Claude 模型。填入 `claude-3-7-sonnet` 或 `claude-3-5-haiku` 后，应用就不会发送推理设置，聊天、Code 和子智能体均可正常使用。在「部署」页面的模型列表中，每个此类条目写成一行 JSON 对象。
 
-![3P 模式下的聊天界面，模型选择器列出了模型列表中的 TrustedRouter 模型](../../cookbook/img/trustedrouter-3p-picker.png)
+![3P 模式下的聊天界面，模型选择器列出了模型列表中的 TrustedRouter 模型](../../images/cookbook/img/trustedrouter-3p-picker.png)
 
 要切回 claude.ai 账号，可使用同一个模式开关，或运行 `claude-desktop --1p`。详情见[第三方推理](../third-party-inference.md)和 TrustedRouter 的 [Claude Desktop 指南](https://trustedrouter.com/docs/claude-desktop)。
 

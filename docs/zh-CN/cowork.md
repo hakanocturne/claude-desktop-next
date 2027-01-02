@@ -90,7 +90,7 @@ Cowork 和 Dispatch 调用的 Claude Code CLI 由应用管理。要固定使用�
 - **Cowork 里没有「run on your computer」**。应用判断本地虚拟机不可用，因而只提供云端 Cowork。检查 `/dev/kvm` 和 `/dev/vhost-vsock` 的访问权限，以及 QEMU、固件、virtiofsd 是否齐全。根据「设置 → 扩展 → Cowork（Linux）」的「本地 Cowork 虚拟机」一栏或 `--diagnose` 指出的项目修复，再重启应用。检测只在启动时进行一次。
 - **Dispatch 没有响应或行为异常**。Dispatch 对话在重启后仍会保留状态，包括之前的错误。打开 Dispatch 标题旁的 **⋮** 菜单，点击「**Delete conversation**」，在新对话里重新发送请求。
 
-  ![重置 Dispatch，打开 ⋮ 菜单并选择 Delete conversation](../dispatch/reset-dispatch-conversation.png)
+  ![重置 Dispatch，打开 ⋮ 菜单并选择 Delete conversation](../images/dispatch/reset-dispatch-conversation.png)
 
 检测程序会搜索各发行版的固件和 virtiofsd 默认位置，包括 Arch 的 `/usr/share/edk2/x64/OVMF_CODE.4m.fd`、Gentoo 的 `/usr/share/edk2/OvmfX64/OVMF_CODE.fd` 和 `/usr/lib/virtiofsd` 等，一般无需创建符号链接或手动指定路径。自定义位置可用上文的 `CLAUDE_OVMF_CODE_PATH` 和 `CLAUDE_VIRTIOFSD_PATH` 设置。
 

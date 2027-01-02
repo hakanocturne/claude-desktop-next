@@ -4,7 +4,7 @@
 
 用 [Ollama](https://ollama.com) 在自己的电脑上运行模型，就能在 Code 标签页中像选择 Claude 模型一样选择它。这些会话的提示词和回复都留在本机，无需 API 密钥。聊天标签页、Claude 模型和登录状态等照常使用。如果也想在聊天中使用本地模型，还可以选择另一种方式，见[该选哪种方式？](#该选哪种方式)。
 
-![服务商表单中已选择「Ollama (local)」预设，并勾选「此端点无需 API 密钥」](../../cookbook/img/ollama-preset.png)
+![服务商表单中已选择「Ollama (local)」预设，并勾选「此端点无需 API 密钥」](../../images/cookbook/img/ollama-preset.png)
 
 ## 该选哪种方式？
 
@@ -98,7 +98,7 @@ ollama ps
 
 应用会显示实际使用的上下文大小。通过 Code 标签页接入时，服务商卡片上的 **测试**（第 4 步）会在结果中给出该值，例如 “Provider ollama answered (qwen3-coder, HTTP 200). Ollama runs it with a context of 131,072 tokens.”。当上下文不超过 48,000 个 token 时，结果会显示为警告。3P 模式下，如果 Ollama 运行在本机，**设置 → 扩展 → 部署** 会在 **网关基础 URL** 下方显示实际上下文。
 
-![模型页面上两个 Ollama 服务商的测试结果，4,096 个 token 的上下文显示警告，49,152 个 token 的上下文显示与声明值 128k 的差异](../../cookbook/img/ollama-models-test-context.png)
+![模型页面上两个 Ollama 服务商的测试结果，4,096 个 token 的上下文显示警告，49,152 个 token 的上下文显示与声明值 128k 的差异](../../images/cookbook/img/ollama-models-test-context.png)
 
 ## 3. 拉取支持工具调用的模型
 
@@ -116,14 +116,14 @@ ollama pull qwen3.5:4b
 2. 选择 **Ollama (local)** 预设。它会填入基础 URL `http://localhost:11434`，勾选 **此端点无需 API 密钥**，并在密钥字段显示「无需密钥，仅在端点要求时填写」。点击 **添加服务商**。请勿在基础 URL 后添加 `/v1`，应用会自行追加路径。如果将基础 URL 改为 `http://127.0.0.1:11434`，也要将模型列表 URL 改为同一主机。两者主机不同时，应用会拒绝该模型列表 URL。
 3. 在服务商卡片上点击 **获取模型**。应用会读取 Ollama 的模型列表（`/v1/models`），勾选已经拉取的模型即可。也可以点击 **添加模型**，严格按 `ollama list` 显示的名称输入，例如 `qwen3.5:4b`。
 
-   ![已开启「自定义模型」的模型页面，包含转发说明、四项限制，以及标有「无需 API 密钥」并列出一个已获取模型的 Ollama 服务商卡片](../../cookbook/img/ollama-provider-card.png)
+   ![已开启「自定义模型」的模型页面，包含转发说明、四项限制，以及标有「无需 API 密钥」并列出一个已获取模型的 Ollama 服务商卡片](../../images/cookbook/img/ollama-provider-card.png)
 
    卡片上会显示「无需 API 密钥」。
 4. 点击卡片上的 **测试**。应用会发送一个最简请求，方便在开始会话前发现地址错误或 Ollama 未运行等问题。
 5. 开启页面顶部的 **自定义模型** 开关。
 6. 点击 **重新加载 Code 标签页**。本地模型会出现在选择器中，排在 Claude 模型之后。
 
-   ![Code 标签页的模型选择器中，本地模型列在 Claude 模型之后](../../cookbook/img/ollama-model-picker.png)
+   ![Code 标签页的模型选择器中，本地模型列在 Claude 模型之后](../../images/cookbook/img/ollama-model-picker.png)
 
 7. 新建 Code 会话，在模型选择器中选择模型并发送消息。请先阅读[准备工作](#准备工作)。如果硬件处理提示词的速度太慢，会话会因连接问题中止，收不到回复。
 
@@ -148,13 +148,13 @@ ollama pull qwen3.5:4b
 
 在[第三方推理](../third-party-inference.md)模式下，应用会将模型请求全部发往指定网关，Ollama 就可以充当这个网关。启动页随后会显示 “Claude is set up to run through a custom gateway using the configuration saved on this device. No Claude.ai account needed.”，即 Claude 将按设备上保存的配置使用自定义网关，无需 Claude.ai 账号。模型请求只会发送给 Ollama。首次使用时，应用本身仍会从 Anthropic 下载 Claude Code。使用默认首页时还会下载 Cowork 虚拟机包。
 
-![3P 模式中由 qwen3:1.7b 回复的聊天，输入框下方显示模型名称](../../cookbook/img/ollama-3p-chat.png)
+![3P 模式中由 qwen3:1.7b 回复的聊天，输入框下方显示模型名称](../../images/cookbook/img/ollama-3p-chat.png)
 
 **首先给 Ollama 分配至少 32k（使用 `no-vm` 的聊天）或 48k（默认首页、Code）的上下文。** Ollama 默认的窗口较小。上下文不足时，本轮对话可能以 “Couldn't complete this reply.” 和 400 错误结束，也可能得到与问题完全无关的回答。设置方法见[第 2 步](#2-以-128k-上下文启动-ollama)。
 
 发出一条消息后，**设置 → 扩展 → 部署** 会在 **网关基础 URL** 下方显示 Ollama 为已加载模型实际分配的上下文，例如 “Ollama 0.40.22 answers at this address. Loaded now: qwen2.5-32k with a context of 32,768 tokens.”。上下文小于 32,000 个 token 时会显示警告。点击 **重新检查** 可再次查询。
 
-![设置 → 扩展 → 部署，网关基础 URL 下方显示警告，当前加载的模型只分配到 4,096 个 token 的上下文](../../cookbook/img/ollama-deployment-context.png)
+![设置 → 扩展 → 部署，网关基础 URL 下方显示警告，当前加载的模型只分配到 4,096 个 token 的上下文](../../images/cookbook/img/ollama-deployment-context.png)
 
 在 3P 模式中，聊天的每一轮都和 Code 会话一样，会发出包含工具列表的 Claude Code 请求，比普通聊天请求复杂。因此能否正常使用仍取决于两个条件：模型支持工具调用（第 3 步），硬件能快速处理长提示词。具体数据见 [3P 模式下的实际表现](#3p-模式下的实际表现)。
 
@@ -170,7 +170,7 @@ ollama pull qwen3.5:4b
 | 桌面应用首页 | `desktopHome` | `no-vm`，聊天无需启动 Cowork 虚拟机，请求大小也会减少约一半。推荐本地模型使用 |
 | 流式响应空闲超时时间（秒） | `inferenceStreamIdleTimeoutSec` | 较慢的硬件上设为 `1800`。使用默认值时，请求约 6 分钟没有返回任何数据就会被中断并重发 |
 
-![3P 模式下的设置 → 扩展 → 部署页面，显示 1P / 3P 开关和设为 http://localhost:11434 的网关基础 URL](../../cookbook/img/ollama-3p-deployment.png)
+![3P 模式下的设置 → 扩展 → 部署页面，显示 1P / 3P 开关和设为 http://localhost:11434 的网关基础 URL](../../images/cookbook/img/ollama-3p-deployment.png)
 
 还需开启 **设置 → 扩展 → 社区 → 允许使用非 Anthropic 模型**。否则，应用会移除名称不像 Claude 的所有模型，Ollama 模型会全部被移除。
 
@@ -201,7 +201,7 @@ claude-desktop --profile=$P
 
 上述命令使用 `qwen3:1.7b`，即下文测量所用的小模型（通过 `ollama pull qwen3:1.7b` 拉取）。可以改成你要使用的模型。应用打开后会显示 “Welcome to Claude”，点击 **继续**，输入框的模型选择器中就会出现该模型。
 
-![3P 模式的首页，已展开的模型选择器中列出了 Ollama 模型](../../cookbook/img/ollama-3p-picker.png)
+![3P 模式的首页，已展开的模型选择器中列出了 Ollama 模型](../../images/cookbook/img/ollama-3p-picker.png)
 
 - 配置文件必须以 UUID 命名，且 `_meta.json` 必须指向这个 ID。如果缺少 `_meta.json`，或文件名使用了其他格式，应用会按个人模式启动，显示 “Claude for Linux” 和 **开始使用**。
 - `claude-desktop-extra.json` 用于设置 **允许使用非 Anthropic 模型** 开关。首次启动前已写入该设置，无需再重启。
@@ -230,7 +230,7 @@ claude-desktop --profile=$P
 - **速度。** 使用 `no-vm` 并将流式响应空闲超时设为 1800 秒后，一次测试约 7 分钟收到首条回复（367 秒后收到首字节），另一次约 10 分钟。使用默认超时时间时，请求在约 6 分钟后中断，重试后收到了回复，距最初发送约 8 分钟。使用默认首页时，首条回复耗时约 23 分钟，同一次聊天中的第二轮耗时 231 秒。新建聊天又要冷启动，两次聊天之间仅复用了约 6,400 个提示词 token。纯 CPU 设备可以用来试验，实际工作时速度太慢。
 - **使用 GPU。** Claude Desktop 19.9903.1-3 通过本地端口转发连接到局域网中的另一台电脑（见本节最后一项），后者运行 Ollama 0.40.22，显卡配备 11 GB 显存。聊天中使用 `no-vm` 和 `qwen2.5:7b` 的 32k 副本时，第一条回复耗时 5.2 秒（提示词 13,939 个 token），同一聊天的第二轮耗时 1.3 秒，回答均合理。相同聊天改用 Ollama 默认上下文时，6.5 秒后给出了答非所问的回复。使用 `no-vm` 和 `llama3.1:8b` 的 48k 副本时，4.5 秒后收到回复，开头多了一个 “assistant”，还拒绝了一个无害请求。3P 模式的 Code 会话使用 `llama3.1:8b`（48k 副本）时，6.9 秒后收到回复。模型只描述了命令，没有调用工具，文件也没有改动。通过 Code 标签页（模型页面）使用 `llama3.1:8b`（48k 副本）时，提示词共 44,607 个 token，36 秒后收到首字节，40 秒后完成。模型把工具调用写成了普通文本，也没有修改任何文件。使用 GPU 后，速度足以应付聊天，也能用于 Code，实际效果取决于模型的工具调用能力。Llama 3.1 系列的 8B 模型应付不了 Claude Code 的 37 至 56 个工具。`qwen2.5:7b` 在 3P 模式下聊天效果不错，但其最大上下文只有 32,768 个 token，无法满足通过 Code 标签页接入的需要。
 
-  ![在 3P 模式中使用局域网显卡运行 qwen2.5:7b 的 32k 副本并回复聊天](../../cookbook/img/ollama-3p-chat-gpu.png)
+  ![在 3P 模式中使用局域网显卡运行 qwen2.5:7b 的 32k 副本并回复聊天](../../images/cookbook/img/ollama-3p-chat-gpu.png)
 
 - **模型。** 第 3 步有关工具调用的建议在此同样适用。在较慢的硬件上还有一个问题，部分模型在请求中断后会让 Ollama 重新读取整段提示词。`qwen3.5:4b`（上下文 32768）和 `qwen3.5:0.8b` 都有这种表现。在这台 CPU 设备上使用默认首页和默认超时时间时，两个模型始终没能回复。尚未用 `no-vm` 测试这两个模型。`qwen3:1.7b` 会保留已读取的内容，因此重试时可以续读。此规模的模型适合验证配置，很难用于实际工作。有一次它把工具调用直接当作文本输出了。
 - **无法关闭思考。** 选择器中只列出模型。将 **模型默认推理强度** 设为 `low` 后，该值确实随请求发出，但模型仍会在回复前思考。通过 Code 标签页接入时，可以使用模型的 **思考** 复选框关闭此功能。
@@ -243,10 +243,10 @@ claude-desktop --profile=$P
 - **模型选择器中没有本地模型。** 可能是 **自定义模型** 开关未开启、卡片上没有勾选模型、Code 标签页尚未重新加载，或已配置其他网关。「模型」页面会显示原因，参见[故障排查](../troubleshooting.md#模型选择器中缺少自定义模型)。
 - **出现 “Couldn't complete this reply.” 及 “API Error: 400 the prompt is longer than the context length currently available to the model”。** Ollama 的上下文小于本次请求。提示中的 “context length in settings” 需要在 Ollama 设置中调整。最快的解决办法是创建上下文更大的模型副本（使用 `PARAMETER num_ctx`，见[第 2 步](#2-以-128k-上下文启动-ollama)），然后在应用中填写副本名称。用 `ollama ps` 检查 CONTEXT 列。只有当提示词超过模型声明的窗口大小（预设为 128k）时，应用才会将服务商的上下文错误转换为 Claude Code 的压缩并重试信号。未超过此值时，会话会直接收到 Ollama 的错误。
 
-  ![聊天以 “Couldn't complete this reply” 和 Ollama 的上下文错误结束](../../cookbook/img/ollama-context-error.png)
+  ![聊天以 “Couldn't complete this reply” 和 Ollama 的上下文错误结束](../../images/cookbook/img/ollama-context-error.png)
 - **回答与问题毫无关系。** 在较早的模型系列中（实测包括 `qwen2.5:7b`、`llama3.1:8b`、`qwen3:1.7b`），上下文太小时不会报错。Ollama 会将提示词截断到窗口能容纳的长度，模型只根据剩下的内容回答。解决方法相同，增大上下文（见[第 2 步](#2-以-128k-上下文启动-ollama)），再检查 `ollama ps`。
 
-  ![qwen2.5:7b 在 Ollama 默认上下文下的聊天，模型却在回答用户从未问过的图表问题](../../cookbook/img/ollama-context-cut.png)
+  ![qwen2.5:7b 在 Ollama 默认上下文下的聊天，模型却在回答用户从未问过的图表问题](../../images/cookbook/img/ollama-context-cut.png)
 - **模型回复 “the provided functions are insufficient”、重复 “assistant”，或将工具调用写成文本。** 模型或 Ollama 为它提供的模板无法使用 Claude Code 的工具。Llama 4 是已知案例。只要请求中带有工具，Ollama 的模板就会替换调用方的系统提示词，使模型不再知道该做什么。Llama 3.1（实测 `llama3.1:8b`）可能在回复开头加上 “assistant”、只描述命令而不调用工具，或直接输出工具调用文本（“To best answer the prompt, I will use the following function call: ...”）。请改用第 3 步中的模型（`qwen3-coder`、`gpt-oss:20b`、`glm-4.7-flash`）。
 - **出现 “Connection problem - Check your internet connection, VPN, or proxy and try again” 及 “No response from API (waited 3m, then 15m on the retry)”。** 本地模型无法在 Claude Code 规定的时间内读完会话请求（43,000 至 48,000 个 token）。首字节等待时间约 3 分钟，超时后会重试，每个请求最多等待 15 分钟。请使用 GPU 或内存充足的 Apple 芯片设备（每秒处理数百个或更多 token），并取消勾选 **思考**。纯 CPU 设备即便使用 0.8B 模型也达不到要求。
 - **一轮对话结束后看不到任何回答。** 请求规模超出了小模型的处理能力，模型没有生成可用内容。请改用更大且支持工具调用的模型。对部分模型来说，点击「重试」会让 Ollama 从头读取整个请求，等待自动重试通常更好。

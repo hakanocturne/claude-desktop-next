@@ -4,7 +4,7 @@
 
 [Opper](https://opper.ai) 是托管在欧盟的 AI 网关，提供与 Anthropic 兼容的 Messages API。接入后，便可在 Claude Desktop 的聊天、Cowork 和 Code 标签页使用 GLM、Kimi、Qwen、DeepSeek 和 gpt-oss 等开放权重模型。
 
-![Cowork 的模型选择器中列出了 GLM-5.3、Kimi K2.7 Code、Qwen3.8 2.4T、DeepSeek V4.1 Flash 和 gpt-oss-120b，并标注了欧盟地区](../../cookbook/img/opper-model-picker.png)
+![Cowork 的模型选择器中列出了 GLM-5.3、Kimi K2.7 Code、Qwen3.8 2.4T、DeepSeek V4.1 Flash 和 gpt-oss-120b，并标注了欧盟地区](../../images/cookbook/img/opper-model-picker.png)
 
 ## 该选哪种方式？
 
@@ -137,7 +137,7 @@ Opper 文档还将 `https://api.opper.ai/v3/compat` 列为兼容 Anthropic API �
 
 打开 **设置 → 扩展 → 社区功能**，向下滚动到 **模型与第三方推理** 分组，开启 **允许使用非 Anthropic 模型**，然后完全退出并重新启动 Claude Desktop。客户端在启动时构建模型列表，因此只有重启后开关才会生效。旁边的 *自定义模型* 对应单独的 **扩展 → 模型** 页面，用于在 claude.ai 订阅之外添加服务商。该页面不会向 3P 选择器添加模型，此处无需配置。
 
-![设置 → 扩展 → 社区功能，「模型与第三方推理」分组中已开启「允许使用非 Anthropic 模型」](../../cookbook/img/allow-non-anthropic-models-switch.png)
+![设置 → 扩展 → 社区功能，「模型与第三方推理」分组中已开启「允许使用非 Anthropic 模型」](../../images/cookbook/img/allow-non-anthropic-models-switch.png)
 
 此开关会将 `"allowNonAnthropicModels": true` 写入 `~/.config/Claude-3p/claude-desktop-extra.json`。如需手动设置，可将同一配置项写入 `~/.config/Claude-3p/claude-desktop-extra.jsonc`。`.jsonc` 文件优先级更高，此时开关会显示为已锁定。补丁源码见 [`add_feature_allow_non_anthropic_models.nim`](../../../patches/community/add_feature_allow_non_anthropic_models.nim)。
 

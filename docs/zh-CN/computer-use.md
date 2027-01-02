@@ -230,6 +230,10 @@ window "notes.txt - Mousepad"
 
 选择「独立显示器（Sway）」可使用本机安装的应用，需要宿主提供 `sway`、`swaymsg`、`dbus-daemon` 和 Python 3。剪贴板另需 `wl-clipboard`。选择[隔离虚拟机（KVM）](kvm-desktop.md)时，应用运行在单独的来宾系统中，宿主无需安装 Sway。两种模式都能在 niri 下使用。
 
+**适用范围**仅控制 Sway 桌面的访问。默认「所有会话」允许当前配置下有电脑操控权限的会话共用桌面。选择「仅当前会话」时，先进入目标本地 Code 会话再打开设置，点击「启动并查看」。其他会话无法查看或操控这张桌面。停止后才能更换范围或从另一个会话启动。此模式不随 Claude 自动启动。
+
+Sway 的临时主目录在停止时删除，应用仍以你的本机用户身份运行。需要按会话长期保留文件时，使用 [KVM 会话盘](storage.md)。
+
 - **暂停**会拦住 Claude 的后续操作。**接管**会等待当前输入结束，然后将控制权交给你。点击画面即可输入。按 F6 可将焦点移回工具栏，按 F11 切换全屏。
 - **归还控制权**后，Claude 需要先获取新截图再发送键鼠操作。调整分辨率也会使旧画面失效。接管时关闭查看器，Claude 会保持暂停。
 - **停止桌面**会关闭桌面及其中的应用。再次启动或明确选择「切回本机桌面」之前，电脑操控会保持停止。切回后，原先手动选择的显示器会保留为关闭状态。
@@ -248,7 +252,7 @@ window "notes.txt - Mousepad"
 
 ### 启动显示器 2
 
-手动管理显示器时，任选以下一种方式。打开「设置 → 扩展 → 电脑操控」并进入相应行的配置页面，面板会自动为这些命令填入空闲的显示器编号，还会提示如何安装本机缺少的工具。
+使用内置 Sway 或 KVM 桌面时无需手动启动第二块显示器。要连接自己启动的显示器，请在「后台显示器」中展开「手动连接显示器」，再按需展开「显示器启动与 VNC 命令」。安装提示只针对对应的手动方案。niri 的受限套接字与主桌面属于同一会话，不会列为第二块显示器。
 
 **Xvfb 加窗口管理器**（不可见，窗口管理器使 Claude 能够切换窗口）：
 
@@ -303,11 +307,11 @@ env -u WAYLAND_DISPLAY -u DISPLAY WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_
 
 ### 查看 Claude 的操作
 
-用 VNC 查看器连接显示器 2（面板提供以下两种命令）：
+使用 VNC 查看第二块显示器时，将下方的 `wayland-N` 换成独立显示器的实际套接字名称。不要填写主桌面的 `WAYLAND_DISPLAY`。
 
 ```bash
 x11vnc -display :99 -localhost -nopw -forever &                 # X display, then connect to localhost:5900
-WAYLAND_DISPLAY=wayland-1 wayvnc 127.0.0.1 5901 &               # Wayland display, then connect to localhost:5901
+WAYLAND_DISPLAY=wayland-N wayvnc 127.0.0.1 5901 &               # Wayland display, then connect to localhost:5901
 ```
 
 如果使用 Xephyr，直接观察窗口即可。

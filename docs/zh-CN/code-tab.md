@@ -4,7 +4,7 @@
 
 在「设置 → 扩展 → 社区」中开启「**快速打开文件**」，即可像在 VS Code 中一样查找文件。开关默认关闭，切换后立即生效。关闭后恢复 Anthropic 原有的 Code 标签页。
 
-![按 Ctrl+P 在文件面板上方打开搜索框](../code-tab/quick-open-and-panel-tabs.png)
+![按 Ctrl+P 在文件面板上方打开搜索框](../images/code-tab/quick-open-and-panel-tabs.png)
 
 ## 快速打开文件
 

@@ -28,7 +28,7 @@ Select a theme directly in **Settings → Extra → Themes**. For the shortcut b
 
 Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> anywhere in the app. A searchable picker opens with every theme available to you, each card showing a dark and a light row of swatches; click one and it applies immediately in every open window, no restart and no config file. Your choice is saved to `claude-desktop-extra.jsonc` with any comments in it left intact. The same list is also in the app's Settings dialog under **Extra → Themes**, next to an **Extra → Anthropic Features** panel that exposes the [feature flags](feature-flags.md) as switches. Both places also show an **Overlay** bar when a [`themeOverlay`](#6-dynamic-themes-from-your-wallpaper-matugen-pywal-wallust) is merged over your theme: it names the overlay, marks the active card with an `overlay` badge, and has a **Turn off** button; when none is active you can pick one of your own themes there and apply it, no config file needed.
 
-![Settings → Extra → Themes: the Overlay bar, your own themes, then Linux, Scenes, Gaming and Common sections](../extra/themes.png)
+![Settings → Extra → Themes: the Overlay bar, your own themes, then Linux, Scenes, Gaming and Common sections](../images/extra/themes.png)
 
 ## 2. Set it in the config file
 
@@ -63,7 +63,7 @@ The Mario theme ships a **light "overworld"** and a **dark "underground"** varia
 
 **13 gaming palettes** form the **Gaming** section with Mario joining them (14 total, each paired with a bespoke dual-mode animated SVG backdrop): `gta-i` (top-down neon pager grid), `gta-ii` (dusk Zaibatsu respect meters), `gta-iii` (Liberty City pager & radar rain), `gta-iv` (Broker Bridge fog & bowling pins), `gta-v` (Los Santos sunset palms & HUD wheel), `gta-vi` (Vice City sunset sun, skyline & palms), `ark-hangar` (Rhodes Island terminal HUD & hazard stripe), `playstation` (PS1 console gray / charcoal, button-symbol status colors, floating △○✕□ symbols), `gameboy` (DMG shell / pea-green LCD, d-pad), `final-fantasy` (parchment / menu blue, spinning crystal & Lifestream motes), `zelda` (forest green and gold, Triforce & Lost Woods fairies), `warcraft` (parchment gold / dark brown, arcane runes & forge embers) and `dragonball` (sky and white / deep blue, flying Nimbus, Shenron & 7 Dragon Balls). All resolve at built-in rank, so `"activeTheme": "cachyos"` or `"activeTheme": "gta-vi"` works out of the box.
 
-![GTA I theme with live animated police-and-taxi chase, pager and wanted HUD](../extra/themes-gta-i.gif)
+![GTA I theme with live animated police-and-taxi chase, pager and wanted HUD](../images/extra/themes-gta-i.gif)
 
 *`gta-i` dark mode: yellow pager, top-right cop-head wanted bar and `$` cash HUD, Police Cruiser spinner, frosted message input, and looping Police Cruiser vs. Taxi chase.*
 

@@ -16,10 +16,10 @@ Claude Desktop gates many features behind server-side GrowthBook flags with no b
 
 The file is re-read on every flag load (startup and each periodic refresh) and overrides win over the server rollout; active overrides are logged to `logs/claude-patches.log`. `true`/`false` for switches, numbers/strings/objects for value flags. Most gated features are wired up while the app starts, so restart after changing a flag.
 
-**Full flag catalog:** the auto-created template lists *every* GrowthBook flag the app reads from its feature store, each commented out with a short description - browse it here: **[docs/claude-desktop-extra.jsonc](../claude-desktop-extra.jsonc)**. It reflects the version noted in the file header; CI verifies it stays in sync with the shipped template.
+**Full flag catalog:** the auto-created template lists *every* GrowthBook flag the app reads from its feature store, each commented out with a short description - browse it here: **[docs/en/claude-desktop-extra.jsonc](claude-desktop-extra.jsonc)**. It reflects the version noted in the file header; CI verifies it stays in sync with the shipped template.
 
 **Or flip them in the app:** Settings → **Extra** → **Anthropic Features** renders the same catalog as switches, pre-set to what your account actually gets, and writes your changes to `growthbookOverrides` in `claude-desktop-extra.json` (it offers a Restart now button, for the reason above). Value-carrying flags are shown read-only, and a flag you set by hand in the `.jsonc` stays owned by that file - hand edits win per flag ID and the panel will not overwrite them.
 
-![Settings → Extra → Anthropic: each flag with its ID, a description and whether it is on for your account](../extra/anthropic-features.png)
+![Settings → Extra → Anthropic: each flag with its ID, a description and whether it is on for your account](../images/extra/anthropic-features.png)
 
 **Scope and caveats:** flag IDs are Anthropic-internal and can vanish or change meaning in any release; this is unsupported expert territory - if the app misbehaves, empty the file first. The Computer Use patch forces its own enable gate directly and doesn't consult this file, and server-side account capabilities can't be overridden locally at all. Hardware Buddy (`2358734848`) follows the server by default. Launch with `CLAUDE_ENABLE_HARDWARE_BUDDY=1` to force it on and enable Web Bluetooth. An explicit flag value still takes priority.

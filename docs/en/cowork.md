@@ -83,7 +83,7 @@ Run **`claude-desktop --diagnose`** first - the "Local Cowork VM" section is a f
 - **No "run on your computer" option in Cowork** - the app found the local VM unsupported (no `/dev/kvm` or `/dev/vhost-vsock` access, or QEMU, firmware or virtiofsd missing) and offers cloud Cowork only. Fix the item the Local Cowork VM section of Settings -> Extra -> Cowork (Linux) or `--diagnose` names, then restart the app: it probes once at start.
 - **Dispatch stops responding or behaves oddly** - the Dispatch conversation keeps its state (including past errors) across restarts, so a broken session stays broken. Reset it: open the **⋮** menu next to the Dispatch title and click **Delete conversation**, then send your request again in the fresh conversation.
 
-  ![Reset Dispatch: ⋮ menu, then Delete conversation](../dispatch/reset-dispatch-conversation.png)
+  ![Reset Dispatch: ⋮ menu, then Delete conversation](../images/dispatch/reset-dispatch-conversation.png)
 
 No symlinks or manual path configuration are needed: the capability probe searches the distro-native firmware and virtiofsd locations (`/usr/share/edk2/x64/OVMF_CODE.4m.fd` on Arch, `/usr/share/edk2/OvmfX64/OVMF_CODE.fd` on Gentoo, `/usr/lib/virtiofsd`, …) out of the box. Custom locations can be set via `CLAUDE_OVMF_CODE_PATH` / `CLAUDE_VIRTIOFSD_PATH` (see above).
 

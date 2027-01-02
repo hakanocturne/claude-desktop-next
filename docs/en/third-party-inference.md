@@ -23,7 +23,7 @@ To build offline, point `CLAUDE_DESKTOP_LOCALE_SOURCE` at a complete snapshot co
 | Route | When to use |
 |---|---|
 | **Settings → Extra → Deployment** *(this package)* | Any single-user install, and the only route that also switches **back** to 1P. One switch for the mode, every config key as a toggle or field, no root. Written to your own profile dir, so each [profile](../../README.md#multiple-profiles) has its own. |
-| **Developer → Configure Third-Party Inference** *(upstream wizard)* | Provider-guided setup with credential probing and sign-in flows (Bedrock SSO, Vertex OAuth, Entra ID). Writes to the same store as the panel above, so the two show each other's values. |
+| **File → Configure Third-Party Inference** *(upstream wizard)* | Provider-guided setup with credential probing and sign-in flows (Bedrock SSO, Vertex OAuth, Entra ID). Writes to the same store as the panel above, so the two show each other's values. |
 | **`/etc/claude-desktop/managed-settings.json`** | Fleet/MDM rollouts, headless servers, scripted provisioning. Needs root, and while it is valid it replaces everything local. |
 
 All three write the same underlying schema; only the location and who may write it differ.
@@ -32,7 +32,7 @@ All three write the same underlying schema; only the location and who may write 
 
 **Settings → Extra → Deployment** (added by this package - see [The "Extra" Settings](../../README.md#the-extra-settings)).
 
-![Settings → Extra → Deployment: the 1P/3P switch, the active configuration and the third-party config keys](../extra/deployment.png)
+![Settings → Extra → Deployment: the 1P/3P switch, the active configuration and the third-party config keys](../images/extra/deployment.png)
 
 1. **The mode switch** at the top shows what the running session is and what the next start will use. `1P` persists upstream's `deploymentMode` key, which is what lets a machine that already has a 3P config boot personal again; `3P` switches back. The mode is chosen in the bootstrap before any window exists, so the panel asks for a restart when the two disagree.
 2. **Pick a provider** under *Inference & connection*. The provider-specific fields (gateway URL and key, Vertex project and region, Bedrock region and profile, Foundry resource, …) appear once the provider is selected; "Show keys for every provider" reveals the rest.
@@ -58,11 +58,11 @@ sudo install -m 644 ~/.config/Claude-3p/configLibrary/*.json /etc/claude-desktop
 
 ## Route B: upstream's in-app wizard
 
-1. **Enable Developer Mode** (the menu item is hidden otherwise):
-   - Click your avatar (bottom-left) → **Settings** → toggle **Developer Mode** on.
-   - Restart Claude Desktop.
-2. New top-level menu **Developer** appears. Click **Developer → Configure Third-Party Inference**.
-3. Pick your provider, fill credentials, save. The wizard writes the same JSON as Route C, into the same store as Route A.
+1. From the sign-in screen choose **File → Configure Third-Party Inference…**. Press `Alt+F` if the menu bar is hidden. A new profile can open the wizard before signing in to Claude.ai or Console, with Developer Mode off.
+2. Under **Connection**, choose **Gateway**. Select the credential type required by your provider, enter the gateway URL and check the model list. Click **Apply Changes**.
+3. Follow the wizard to restart this profile. Other profiles and their signed-in accounts stay unchanged.
+
+The File menu uses the official setup window and its organization and sign-in checks. An organization can restrict access to other providers. With Developer Mode enabled, the original Developer menu entry is also available.
 
 If the menu item opens an empty window, the wizard's pages are missing: they ship as `resources/ion-dist.asar` in the install directory (e.g. `/usr/lib/claude-desktop/resources/ion-dist.asar`), which must be a regular file; `main.log` then reports `the app's bundled web pages (ion-dist.asar) are missing or are not a regular file`. Reinstall the package (builds before v1.6259 did not ship the wizard at all), or use Route A.
 
@@ -121,7 +121,7 @@ nohup claude-desktop >/dev/null 2>&1 &
 Same shape as Vertex but with provider-specific keys. The full validator schema lives in `app.asar` - these keys are surfaced in the in-app wizard form, so the path of least resistance is:
 
 1. Set `inferenceProvider: "bedrock"` (or `"foundry"`) plus the bare-minimum required keys.
-2. Restart, open **Developer → Configure Third-Party Inference**, fill in the rest interactively.
+2. Restart, open **File → Configure Third-Party Inference**, fill in the rest interactively.
 3. Optionally export the resulting config and redeploy via `managed-settings.json`.
 
 Bedrock keys: `inferenceBedrockRegion`, `inferenceBedrockBearerToken`, `inferenceBedrockProfile`, `inferenceBedrockSso{StartUrl,Region,AccountId,RoleName}`, `inferenceBedrockServiceTier`.

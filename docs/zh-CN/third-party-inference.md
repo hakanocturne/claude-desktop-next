@@ -23,7 +23,7 @@
 | 方式 | 适用场景 |
 |---|---|
 | **设置 → 扩展 → 部署** *（本软件包提供）* | 适用于所有单用户安装，也是三种方式中唯一可直接 **切回** 1P 的方式。用一个开关切换模式，每个配置项都有相应的开关或输入框，无需 root 权限。设置写入当前用户配置的目录，各个[配置](../../README.md#multiple-profiles)互相独立。 |
-| **开发者 → 配置第三方推理** *（上游向导）* | 按服务商引导配置，支持检测凭据和交互式登录（Bedrock SSO、Vertex OAuth、Entra ID）。与上方面板共用存储，两边都能看到对方保存的值。 |
+| **文件 → 配置第三方推理** *（上游向导）* | 按服务商引导配置，支持检测凭据和交互式登录（Bedrock SSO、Vertex OAuth、Entra ID）。与上方面板共用存储，两边都能看到对方保存的值。 |
 | **`/etc/claude-desktop/managed-settings.json`** | 适用于批量部署、MDM 管理、无图形界面的服务器和脚本化配置。需要 root 权限。文件有效时会取代全部本地配置。 |
 
 三种方式使用相同的配置结构，区别在于写入位置和写入权限。
@@ -32,7 +32,7 @@
 
 打开 **设置 → 扩展 → 部署**。这是本软件包提供的功能，参见[「扩展」设置](../../README.md#the-extra-settings)。
 
-![设置 → 扩展 → 部署，显示 1P/3P 开关、当前生效的配置和第三方配置项](../extra/deployment.png)
+![设置 → 扩展 → 部署，显示 1P/3P 开关、当前生效的配置和第三方配置项](../images/extra/deployment.png)
 
 1. 顶部的 **模式开关** 显示当前会话使用的模式和下次启动时将使用的模式。选择 `1P` 会保存上游的 `deploymentMode` 配置项，让已有 3P 配置的电脑也能重新以个人模式启动。选择 `3P` 即可切回。应用在启动初始化阶段、创建任何窗口之前确定模式，因此两者不一致时面板会提示重启。
 2. 在 *推理与连接* 中 **选择服务商**。选中后会显示服务商专属的字段，例如网关 URL 和密钥、Vertex 项目和区域、Bedrock 区域和配置、Foundry 资源等。要查看其他字段，可以勾选「显示所有服务商的配置项」。
@@ -58,11 +58,11 @@ sudo install -m 644 ~/.config/Claude-3p/configLibrary/*.json /etc/claude-desktop
 
 ## 方式 B：上游的应用内向导
 
-1. **开启开发者模式**，否则菜单项会隐藏。
-   - 点击左下角的头像，打开 **设置**，开启 **开发者模式**。
-   - 重启 Claude Desktop。
-2. 顶部菜单栏会出现 **开发者** 菜单。点击 **开发者 → 配置第三方推理**。
-3. 选择服务商，填写凭据并保存。向导使用与方式 C 相同的 JSON 格式，写入位置与方式 A 相同。
+1. 在登录界面打开 **文件 → 配置第三方推理…**。菜单栏隐藏时可以按 `Alt+F`。新配置无需先登录 claude.ai 或 Console，也无需开启开发者模式。
+2. 在「连接」中选择 **Gateway**，按服务商要求选择凭据类型并填写网关地址。检查模型列表后，点击「应用更改」。
+3. 按向导提示重启当前配置。其他命名配置和订阅登录不受影响。
+
+此入口调用官方向导，保留原有的组织和登录策略。若组织禁用了其他推理服务，菜单项可能不可用。已开启开发者模式时，仍可从原来的开发者菜单进入。
 
 如果点击菜单项后只打开一个空窗口，说明缺少向导页面。安装目录中的 `resources/ion-dist.asar`（例如 `/usr/lib/claude-desktop/resources/ion-dist.asar`）应当是一个普通文件。缺失时，`main.log` 会报告 `the app's bundled web pages (ion-dist.asar) are missing or are not a regular file`。请重新安装软件包（v1.6259 之前的版本未附带向导），或改用方式 A。
 
@@ -121,7 +121,7 @@ nohup claude-desktop >/dev/null 2>&1 &
 配置结构与 Vertex 相同，具体键名因服务商而异。完整的校验规则位于 `app.asar`，应用内向导的表单会显示相关字段，按以下步骤配置最方便。
 
 1. 设置 `inferenceProvider: "bedrock"`（或 `"foundry"`）并填写最基本的必填项。
-2. 重启后，打开 **开发者 → 配置第三方推理**，在向导中填完其余设置。
+2. 重启后，打开 **文件 → 配置第三方推理**，在向导中填完其余设置。
 3. 如有需要，可导出配置，通过 `managed-settings.json` 重新部署。
 
 Bedrock 的配置键包括 `inferenceBedrockRegion`、`inferenceBedrockBearerToken`、`inferenceBedrockProfile`、`inferenceBedrockSso{StartUrl,Region,AccountId,RoleName}` 和 `inferenceBedrockServiceTier`。

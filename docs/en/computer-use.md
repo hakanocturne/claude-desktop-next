@@ -230,6 +230,10 @@ Under **Settings → Extra → Computer Use**, click **Set up** beside **Compute
 
 Choose **Separate display (Sway)** to run host apps. This mode needs `sway`, `swaymsg`, `dbus-daemon` and Python 3. Clipboard tools need `wl-clipboard`. [Isolated VM (KVM)](kvm-desktop.md) runs its own apps without host Sway. Both modes work with a niri login session.
 
+**Session access** controls who can use the Sway desktop. **All sessions** shares it with authorized sessions in this profile. For **Current session only**, open Settings from the intended local Code session and click **Start and view**. Other sessions cannot view or control that desktop. Stop it before changing scope or starting it from another session. Session-only desktops do not start automatically.
+
+Sway removes the temporary home folder at shutdown. Its applications still run as your local user. Use [KVM session disks](storage.md) to keep separate files across launches.
+
 - **Pause** blocks further Claude actions. **Take over** waits for outstanding input to finish before handing you control. Click the view to type. F6 moves focus to the toolbar and F11 toggles full screen.
 - After **Return to Claude** or a resolution change, Claude needs a fresh screenshot before sending input. Closing the viewer during manual control leaves Claude paused.
 - **Stop** closes the desktop and its apps. Computer Use stays blocked until you start a new desktop or choose **Use my desktop**. A previously selected external display is restored in the off state.
@@ -248,7 +252,7 @@ Both desktops run native Wayland apps and use a separate clipboard and D-Bus ses
 
 ### Start display 2
 
-For a manually managed display, pick one of the following options. The setup panel (Settings -> Extra -> Computer Use -> the row's setup page) shows these recipes with a free display number filled in and installation hints for missing tools.
+Next starts its own Sway or KVM display without these tools. To manage a separate display yourself, expand **Connect to a display manually** and then **Display setup and VNC commands**. The package suggestions apply only to the corresponding manual option. The restricted socket of the current niri session is another connection to the same desktop and is excluded from the list.
 
 **Xvfb plus a window manager** (invisible; the window manager lets Claude switch between windows):
 
@@ -303,11 +307,11 @@ The same setting is the `computerUseBackgroundDisplay` key in `claude-desktop-ex
 
 ### Watch what Claude does
 
-Attach a VNC viewer to display 2 (the panel has both recipes):
+For a manual VNC connection, replace `wayland-N` with the actual socket for the second display. Do not use your login session’s `WAYLAND_DISPLAY`.
 
 ```bash
 x11vnc -display :99 -localhost -nopw -forever &                 # X display, then connect to localhost:5900
-WAYLAND_DISPLAY=wayland-1 wayvnc 127.0.0.1 5901 &               # Wayland display, then connect to localhost:5901
+WAYLAND_DISPLAY=wayland-N wayvnc 127.0.0.1 5901 &               # Wayland display, then connect to localhost:5901
 ```
 
 With Xephyr the window itself is the view.

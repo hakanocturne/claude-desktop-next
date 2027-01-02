@@ -1020,12 +1020,12 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
     </div>
   </div>
 
-  <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/extra/extra-settings.png" alt="The Extra section in Claude's Settings" width="1026" height="802" loading="lazy">
+  <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/images/extra/extra-settings.png" alt="The Extra section in Claude's Settings" width="1026" height="802" loading="lazy">
   <div class="shot-caption">The Extra section in Claude's Settings</div>
 
   <details style="margin-top: 1.25rem;">
     <summary style="cursor: pointer; color: var(--text-dim); font-size: 0.9rem;">Demo: Extra features walkthrough (GIF)</summary>
-    <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/extra/extra-features-demo.gif" alt="Extra features walkthrough demo" width="1587" height="1023" loading="lazy">
+    <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/images/extra/extra-features-demo.gif" alt="Extra features walkthrough demo" width="1587" height="1023" loading="lazy">
     <div class="shot-caption">Walkthrough of Settings &rarr; Extra features on Linux</div>
   </details>
 </section>
@@ -1067,7 +1067,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
     </div>
   </div>
 
-  <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/code-tab/quick-open-and-panel-tabs.png" alt="Ctrl+P quick open over the Files panel" width="1368" height="860" loading="lazy">
+  <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/images/code-tab/quick-open-and-panel-tabs.png" alt="Ctrl+P quick open over the Files panel" width="1368" height="860" loading="lazy">
   <div class="shot-caption">Ctrl+P quick open over the Files panel. <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/code-tab.md">docs/en/code-tab.md</a></div>
 </section>
 
@@ -1180,13 +1180,13 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
     </div>
   </div>
 
-  <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/artifact-apps/install-as-app-menu.png" alt="Install as app menu option on an artifact in Claude Desktop on Linux" width="1323" height="903" loading="lazy">
+  <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/images/artifact-apps/install-as-app-menu.png" alt="Install as app menu option on an artifact in Claude Desktop on Linux" width="1323" height="903" loading="lazy">
   <div class="shot-caption">1. Open the artifact menu and choose <strong>Install as app</strong></div>
 
-  <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/artifact-apps/install-as-app-dialog.png" alt="Install Hello World as an app confirmation dialog" width="1293" height="878" loading="lazy">
+  <img class="shot" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/images/artifact-apps/install-as-app-dialog.png" alt="Install Hello World as an app confirmation dialog" width="1293" height="878" loading="lazy">
   <div class="shot-caption">2. Confirm installation across your chosen permission tier</div>
 
-  <img class="shot" style="max-width: 448px; margin-left: auto; margin-right: auto;" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/artifact-apps/install-as-app-launcher.png" alt="Installed artifact app listed in desktop launcher" width="448" height="169" loading="lazy">
+  <img class="shot" style="max-width: 448px; margin-left: auto; margin-right: auto;" src="https://raw.githubusercontent.com/hakanocturne/claude-desktop-next/master/docs/images/artifact-apps/install-as-app-launcher.png" alt="Installed artifact app listed in desktop launcher" width="448" height="169" loading="lazy">
   <div class="shot-caption">3. Launches straight from your desktop launcher as a standalone app</div>
 </section>
 
@@ -1519,7 +1519,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_extra_settings" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/core/add_feature_extra_settings.nim">add_feature_extra_settings.nim</a> <span class="cf-hint badge-core">Core: plumbing</span></div>
-          <div class="cf-note">The <strong>Extra</strong> group in the app&#x27;s own Settings dialog - Themes, Community Features, Cowork (Linux) (device key, TPM access and KVM access), Computer Use (its status and switches), Models (the custom models editor), Custom Shortcuts, Anthropic Features and <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/README.md#third-party--enterprise-inference">Deployment</a> - and the main-process half that reads and writes what those panels show. Also captures the app&#x27;s own relaunch primitive, so the restart these panels ask for runs the full quit-cleanup pass instead of killing the process. Also emits the shared IPC sender guard <code>js/sender_guard.js</code>, which every main-side IPC handler of ours consults Maintenance opens the local <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/storage.md">Data and storage</a> window, which handles disk, cache, CLI and preference operations.</div>
+          <div class="cf-note">The <strong>Extra</strong> group in the app&#x27;s own Settings dialog - Themes, Community Features, Cowork (Linux) (device key, TPM access and KVM access), Computer Use (its status and switches), Models (the custom models editor), Custom Shortcuts, Anthropic Features and <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/README.md#third-party--enterprise-inference">Deployment</a> - and the main-process half that reads and writes what those panels show. Also captures the app&#x27;s own relaunch primitive, so the restart these panels ask for runs the full quit-cleanup pass instead of killing the process. Also emits the shared IPC sender guard <code>js/sender_guard.js</code>, which every main-side IPC handler of ours consults. Maintenance opens the local <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/storage.md">Data and storage</a> window, which handles disk, cache, CLI and preference operations. The File menu opens <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/third-party-inference.md">third-party setup</a> before sign-in.</div>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_extra_settings_bridge" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/core/add_feature_extra_settings_bridge.nim">add_feature_extra_settings_bridge.nim</a> <span class="cf-hint badge-core">Core: plumbing</span></div>

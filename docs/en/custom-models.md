@@ -6,7 +6,7 @@ Use models from other providers in the Code tab, next to Anthropic's. Any endpoi
 
 This is not [third-party inference](third-party-inference.md), which replaces the subscription with a single gateway. Here the login, the Chat tab and the Claude models stay as they are. To run Chat and Cowork on your own models, third-party inference is the route; for a local model see [Chat, Cowork and Code on Ollama](cookbook/ollama.md#chat-cowork-and-code-on-ollama-3p-mode).
 
-![The Code tab's model picker, custom models listed after the Claude models](../custom-models/picker.png)
+![The Code tab's model picker, custom models listed after the Claude models](../images/custom-models/picker.png)
 
 Step-by-step guides for single gateways and for a local model server are in [the cookbook](cookbook/README.md).
 
@@ -21,7 +21,7 @@ If the provider has several saved models, select one on its card. Clicking **tes
 
 For a provider that needs no key or runs on this computer, a test that succeeded also asks Ollama's `/api/ps` (no key sent) which context the tested model runs with and adds it to the line, for example "Provider ollama answered (qwen3-coder, HTTP 200). Ollama runs it with a context of 131,072 tokens." At 48,000 tokens or less the line is a warning: a Code session's own request is about 47,000 tokens, so raise the context in Ollama (`OLLAMA_CONTEXT_LENGTH=64000` or more, or a model copy made with `PARAMETER num_ctx`); below the model's declared size here it warns that a long session reaches Ollama's limit before the app compacts. When part of the model runs on the CPU the line says how much. A server that is not Ollama leaves the line as it was.
 
-![Settings → Extra → Models: a provider with one model, the switch at the top, and the web search and small / fast model settings below](../extra/models.png)
+![Settings → Extra → Models: a provider with one model, the switch at the top, and the web search and small / fast model settings below](../images/extra/models.png)
 
 Custom models are off by default. New Code processes then skip the local forwarder. Processes started while it was enabled keep their forwarding address until they exit.
 

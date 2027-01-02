@@ -1,9 +1,9 @@
-# 文档 · <sub>Documentation</sub>
+# 文档 <sub>Documentation</sub>
 
 [Claude Desktop Next](../README.md) 的使用和开发文档。初次安装请先看[安装步骤](../README.md#quick-install)。<br>
 <sub>Guides and reference for [Claude Desktop Next](../README.md). To install it for the first time, start with the [installation steps](../README.md#quick-install).</sub>
 
-## 日常使用 · <sub>Getting started</sub>
+## 日常使用 <sub>Getting started</sub>
 
 - [多配置](zh-CN/profiles.md) · 同时登录多个账号，分开保存聊天记录、设置和 CLI 数据。<br>
   <sub>[Multiple profiles](en/profiles.md) · Sign in to several accounts with separate chat history, settings and CLI data.</sub>
@@ -18,7 +18,7 @@
 - [侧边栏会话入口](zh-CN/sidebar-sessions.md) · 在聊天和 Code 里查看活跃及已归档的会话。<br>
   <sub>[Sessions in the sidebar](en/sidebar-sessions.md) · Open active and archived sessions in Chat and Code.</sub>
 
-## 模型与网关 · <sub>Models and gateways</sub>
+## 模型与网关 <sub>Models and gateways</sub>
 
 - [自定义模型](zh-CN/custom-models.md) · 在 Code 中同时使用订阅模型和自己的 API 密钥。<br>
   <sub>[Custom models](en/custom-models.md) · Use your own API keys alongside subscription models in Code.</sub>
@@ -33,7 +33,7 @@
   - [TrustedRouter](zh-CN/cookbook/trustedrouter.md) · 用同一把密钥访问 Claude 和开放模型。<br>
     <sub>[TrustedRouter](en/cookbook/trustedrouter.md) · Access Claude and open models with a single key.</sub>
 
-## Cowork 与电脑操控 · <sub>Cowork and Computer Use</sub>
+## Cowork 与电脑操控 <sub>Cowork and Computer Use</sub>
 
 - [Linux 上的 Cowork](zh-CN/cowork.md) · 了解云端任务和本地虚拟机的选择条件，配置 TPM 或 KVM。<br>
   <sub>[Cowork on Linux](en/cowork.md) · Check when Cowork uses the cloud or a local VM and set up TPM or KVM.</sub>
@@ -50,7 +50,7 @@
 - [NixOS 后台显示器](zh-CN/nixos-background-display.md) · 为 Claude 单独启动一个图形会话。<br>
   <sub>[Background display on NixOS](en/nixos-background-display.md) · Run a separate graphical session for Claude.</sub>
 
-## Code 与项目协作 · <sub>Code and project workflows</sub>
+## Code 与项目协作 <sub>Code and project workflows</sub>
 
 - [Code 标签页](zh-CN/code-tab.md) · 用 Ctrl+P 查找文件并跳到指定行。<br>
   <sub>[The Code tab](en/code-tab.md) · Find a file with Ctrl+P and jump to a line.</sub>
@@ -69,7 +69,7 @@
 - [延迟自动归档](zh-CN/auto-archive-grace.md) · PR 合并或关闭后，让会话在侧边栏多留一段时间。<br>
   <sub>[Auto-archive delay](en/auto-archive-grace.md) · Keep a session in the sidebar after its PR merges or closes.</sub>
 
-## 配置与排错 · <sub>Configuration and troubleshooting</sub>
+## 配置与排错 <sub>Configuration and troubleshooting</sub>
 
 - [隐私与数据传输](zh-CN/privacy.md) · 区分模型请求、使用统计、错误报告和桌面网页，核对本地安装包。<br>
   <sub>[Privacy and data transfers](en/privacy.md) · Review model traffic, metrics, error reports and desktop web content in local packages.</sub>
@@ -79,12 +79,12 @@
   <sub>[Command-line flags](en/command-line.md) · Launch a profile, switch deployment modes or run diagnostics.</sub>
 - [环境变量](zh-CN/environment-variables.md) · 调整启动器、Electron 和桌面集成的行为。<br>
   <sub>[Environment variables](en/environment-variables.md) · Configure the launcher, Electron and desktop integration.</sub>
-- [功能开关](zh-CN/feature-flags.md) · 查看可覆盖的设置和[配置文件模板](claude-desktop-extra.jsonc)。<br>
-  <sub>[Feature flags](en/feature-flags.md) · Review available overrides and the [configuration template](claude-desktop-extra.jsonc).</sub>
+- [功能开关](zh-CN/feature-flags.md) · 查看可覆盖的设置和[配置文件模板](en/claude-desktop-extra.jsonc)。<br>
+  <sub>[Feature flags](en/feature-flags.md) · Review available overrides and the [configuration template](en/claude-desktop-extra.jsonc).</sub>
 - [故障排查](zh-CN/troubleshooting.md) · 查日志，排查启动、登录、快捷键和模型问题。<br>
   <sub>[Troubleshooting](en/troubleshooting.md) · Find logs and diagnose startup, sign-in, shortcut and model issues.</sub>
 
-## 开发 · <sub>Development</sub>
+## 开发 <sub>Development</sub>
 
 - [补丁目录](zh-CN/patches.md) · 按功能查找补丁源码、应用顺序和新增补丁的步骤。<br>
   <sub>[Patch catalog](en/patches.md) · Browse patch sources, application order and instructions for adding a feature.</sub>

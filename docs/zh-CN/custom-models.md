@@ -6,7 +6,7 @@
 
 使用自定义模型时，可以继续使用现有的登录、聊天标签页和 Claude 模型。[第三方推理](third-party-inference.md)则通过一个网关取代订阅。如果想在聊天和 Cowork 中使用自己的模型，请选择第三方推理。使用本地模型的具体步骤见[聊天、Cowork 和 Code 都使用 Ollama](cookbook/ollama.md#聊天cowork-和-code-都使用-ollama3p-模式)。
 
-![Code 标签页的模型选择器，自定义模型列在 Claude 模型之后](../custom-models/picker.png)
+![Code 标签页的模型选择器，自定义模型列在 Claude 模型之后](../images/custom-models/picker.png)
 
 [配置实例](cookbook/README.md) 中有针对各个网关和本地模型服务器的分步配置指南。
 
@@ -21,7 +21,7 @@
 
 如果服务商无需密钥或在本机运行，测试成功后应用还会查询 Ollama 的 `/api/ps`（不发送密钥），在结果中显示被测模型实际使用的上下文长度，例如 “Provider ollama answered (qwen3-coder, HTTP 200). Ollama runs it with a context of 131,072 tokens.”。上下文不超过 48,000 个 token 时会显示警告，因为 Code 会话自身的请求就有约 47,000 个 token。此时应增大 Ollama 的上下文（设置 `OLLAMA_CONTEXT_LENGTH=64000` 或更高的值，或用 `PARAMETER num_ctx` 创建模型副本）。若实际窗口小于此处声明的大小，应用会提醒你：长会话可能在应用压缩对话前就达到 Ollama 的上限。模型有部分在 CPU 上运行时，这里还会显示所占比例。使用其他服务器时，只显示常规测试结果。
 
-![设置 → 扩展 → 模型，显示一个已添加模型的服务商、顶部开关和下方的联网搜索及轻量快速模型设置](../extra/models.png)
+![设置 → 扩展 → 模型，显示一个已添加模型的服务商、顶部开关和下方的联网搜索及轻量快速模型设置](../images/extra/models.png)
 
 自定义模型默认关闭。未启用时，新建的 Code 进程不接入本地转发器。关闭前已经启动的进程会保留转发地址，直到进程退出。
 

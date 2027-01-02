@@ -4,7 +4,7 @@
 
 [TrustedRouter](https://trustedrouter.com) is a model gateway with an Anthropic-compatible Messages API: one key reaches Claude, GPT, DeepSeek, GLM, Kimi, Qwen and several hundred other models, addressed as `vendor/model`. TrustedRouter states that its gateways run in attested confidential-computing environments ([trust page](https://trustedrouter.com/trust)). That covers the gateway: the model provider behind a route still receives the prompt ([who can see your data](https://trustedrouter.com/who-can-see-your-data)). This recipe sets it up in Claude Desktop on Linux in three ways.
 
-![Code tab model picker with TrustedRouter models listed after Claude's](../../cookbook/img/trustedrouter-code-picker.png)
+![Code tab model picker with TrustedRouter models listed after Claude's](../../images/cookbook/img/trustedrouter-code-picker.png)
 
 ## Which route?
 
@@ -40,7 +40,7 @@ Your claude.ai login, Chat and the Claude models stay as they are. Only a Code s
 3. Click **test** on the card: it sends one small request with the stored key.
 4. Turn on **Custom models** at the top of the page and click **Reload the Code tab**. The models are in the picker after Claude's.
 
-![Settings -> Extra -> Models: the TrustedRouter provider card with its models](../../cookbook/img/trustedrouter-provider-card.png)
+![Settings -> Extra -> Models: the TrustedRouter provider card with its models](../../images/cookbook/img/trustedrouter-provider-card.png)
 
 Good to know:
 
@@ -88,7 +88,7 @@ A model list that works, as the config file holds it (`~/.config/Claude-3p/confi
 
 **OpenAI models need `behavesAs`.** In 3P mode the app sends its requests itself, with a reasoning setting that OpenAI's GPT-4o and GPT-5.4 models refuse next to tools ("function tools conflict with the requested 'reasoning_effort'", "Unrecognized request argument supplied: reasoning_effort"). `behavesAs` names the Claude model whose request profile the app uses for that entry; with `claude-3-7-sonnet` or `claude-3-5-haiku` it sends no reasoning setting, and Chat, Code and sub-agents work. In the Deployment page's model list, write such an entry as one JSON object per line.
 
-![Chat in 3P mode: the model picker lists the TrustedRouter models from the model list](../../cookbook/img/trustedrouter-3p-picker.png)
+![Chat in 3P mode: the model picker lists the TrustedRouter models from the model list](../../images/cookbook/img/trustedrouter-3p-picker.png)
 
 Back to your claude.ai account: the same mode switch, or `claude-desktop --1p`. Details: [third-party inference](../third-party-inference.md), TrustedRouter's own [Claude Desktop guide](https://trustedrouter.com/docs/claude-desktop).
 
