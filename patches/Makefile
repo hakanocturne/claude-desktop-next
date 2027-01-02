@@ -167,7 +167,7 @@ core/add_feature_extra_settings: \
   ../js/extra_settings_zh.json \
   ../js/extra_settings_page.css
 
-core/add_feature_extra_settings_bridge: ../js/extra_settings_bridge.js
+core/add_feature_extra_settings_bridge: ../js/extra_settings_bridge.js ../js/virtual_desktop/pane_preload.js
 
 core/add_feature_about_extra: \
   ../js/about_extra_main.js \

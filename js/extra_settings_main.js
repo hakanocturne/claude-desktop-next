@@ -1615,11 +1615,11 @@
       label: "Content capture categories", note: "JSON array, e.g. [\"prompt\", \"completion\"]." },
     { key: "otlpTracesEnabled", kind: "bool", group: "telemetry", scope: "3p", label: "Export traces (beta)" },
     { key: "disableEssentialTelemetry", kind: "bool", group: "telemetry", scope: "3p",
-      label: "Block essential telemetry", dflt: true },
+      label: "Block essential telemetry", dflt: false },
     { key: "disableNonessentialTelemetry", kind: "bool", group: "telemetry", scope: "3p",
-      label: "Block nonessential telemetry", dflt: true },
+      label: "Block nonessential telemetry", dflt: false },
     { key: "disableNonessentialServices", kind: "bool", group: "telemetry", scope: "3p",
-      label: "Block nonessential services" },
+      label: "Block nonessential services", dflt: false },
     { key: "disableLocalConfigCache", kind: "bool", group: "telemetry", scope: "3p",
       label: "Keep only the organization ID and restrictions on disk",
       note: "Does not keep the organization's name or any permissive setting on disk between launches (available since v2.7032.0)." },
@@ -2297,6 +2297,15 @@
       return { ok: false, error: __cdbEx_CUBG_KEY + " must be an object" };
     }
     if (typeof v.enabled !== "boolean") return { ok: false, error: "enabled must be true or false" };
+    if (v.kind === "managed") {
+      if (!__cdbEx_virtualModule || !__cdbEx_virtualModule.validSize(v) ||
+          v.display !== undefined || v.env !== undefined || v.network !== undefined) {
+        return { ok: false, error: "Invalid virtual desktop configuration." };
+      }
+      var managed = { kind: "managed", enabled: v.enabled, width: v.width, height: v.height, autoStart: v.autoStart === true };
+      if (v.isolation === "kvm") managed.isolation = "kvm";
+      return { ok: true, value: managed };
+    }
     if (v.kind !== "x11" && v.kind !== "wlroots") return { ok: false, error: "kind must be \"x11\" or \"wlroots\"" };
     if (!__cdbEx_cubgDisplayOk(v.kind, v.display)) {
       return { ok: false, error: v.kind === "x11"
@@ -2376,6 +2385,19 @@
   // capable unless CLAUDE_CU_MODE pins another mode (it may be KDE < 6.6,
   // where the restart is merely unneeded).
   var __cdbEx_cubgStartP = null;
+  function __cdbEx_initialBackground() {
+    if (!__cdbEx_cubgStartP) {
+      __cdbEx_cubgStartP = __cdbEx_cubgStored().then(async function (stored) {
+        if (__cdbEx_virtual && stored.check && stored.check.ok) {
+          try { await __cdbEx_virtual.restore(stored.check.value); }
+          catch (e) { __cdbEx_log("Virtual desktop startup failed: " + e.message); }
+        }
+        return stored;
+      }, function () { return null; });
+    }
+    return __cdbEx_cubgStartP;
+  }
+
   function __cdbEx_cubgStartedWith() {
     return (__cdbEx_cubgStartP || Promise.resolve(null)).then(function (s) {
       var desk = (process.env.XDG_CURRENT_DESKTOP || "").toLowerCase();
@@ -2424,6 +2446,7 @@
   // resolve against the env map's XDG_RUNTIME_DIR, then the host's. Resolves
   // the reason, or null.
   function __cdbEx_cubgConfigIdentity(v) {
+    if (v.kind === "managed") return Promise.resolve(null); // Checked against the private socket at launch.
     var env = v.env || {};
     var rt = env.XDG_RUNTIME_DIR || process.env.XDG_RUNTIME_DIR || "";
     var own = __cdbEx_cubgOwn();
@@ -2619,6 +2642,332 @@
     });
   }
 
+  // Desktop addresses and child environments are private to the controller.
+  // Expose only the size and control state to the settings page.
+  var __cdbEx_virtualModule = null;
+  var __cdbEx_virtual = null;
+  var __cdbEx_volume = null;
+  var __cdbEx_sessionRoute = null;
+  var __cdbEx_storage = null;
+  var __cdbEx_displayBusy = false;
+  var __cdbEx_virtualTools = ["sway", "swaymsg", "dbus-daemon", "python3"];
+
+  async function __cdbEx_virtualTool(name) {
+    if (!__cdbEx_virtualTools.includes(name) && name !== "qemu-system-x86_64" && name !== "qemu-system-aarch64") return null;
+    var resolver = globalThis.__cdbToolPath;
+    var dirs = ["/usr/bin", "/bin", "/run/current-system/sw/bin"];
+    if (resolver && resolver.trusted) {
+      for (var dir of resolver.toolPath().split(":")) {
+        var trusted = resolver.trusted(dir);
+        if (trusted && !dirs.includes(trusted)) dirs.push(trusted);
+      }
+    }
+    for (var folder of dirs) {
+      var candidate = _path.join(folder, name);
+      if (await __cdbEx_cubgExecutable(candidate)) return candidate;
+    }
+    return null;
+  }
+
+  async function __cdbEx_virtualMissing(isolation, saved) {
+    if (isolation === "kvm" || (!isolation && __cdbEx_virtual.getState().isolation === "kvm")) {
+      var kvm = require(_path.join(_app.getAppPath(), "next-virtual-desktop", "kvm.js"));
+      return kvm.missing(__cdbEx_virtualTool, undefined, saved === true);
+    }
+    var tools = await Promise.all(__cdbEx_virtualTools.map(__cdbEx_virtualTool));
+    var missing = __cdbEx_virtualTools.filter(function (_, i) { return !tools[i]; });
+    if (!await __cdbEx_cubgExecutable(__cdbEx_virtual.bridge())) missing.push("wlroots-bridge");
+    return missing;
+  }
+
+  async function __cdbEx_virtualSave(size) {
+    var stored = await __cdbEx_cubgStored();
+    if (stored.locked) {
+      var value = stored.check && stored.check.value;
+      if (size && value && value.kind === "managed" && value.enabled &&
+          size.width === value.width && size.height === value.height && size.autoStart === value.autoStart &&
+          __cdbEx_virtualModule.isolation(size) === __cdbEx_virtualModule.isolation(value)) return;
+      throw new Error("The background display is locked in claude-desktop-extra.jsonc.");
+    }
+    var result = __cdbEx_writeCfg(function (cfg) {
+      var current = cfg[__cdbEx_CUBG_KEY];
+      var managed = current && current.kind === "managed";
+      if (!size) {
+        if (!managed) return;
+        // Retain a manually configured target and its private env map. A user
+        // must explicitly turn it on again before it receives any actions.
+        var previous = current.previous;
+        if (previous && (previous.kind === "x11" || previous.kind === "wlroots")) {
+          cfg[__cdbEx_CUBG_KEY] = Object.assign({}, previous, { enabled: false });
+        } else delete cfg[__cdbEx_CUBG_KEY];
+        return;
+      }
+      var next = { enabled: true, kind: "managed", width: size.width, height: size.height, autoStart: size.autoStart };
+      // Network access is approved at launch only. Even an explicitly
+      // auto-started guest starts offline.
+      if (size.isolation === "kvm") next.isolation = "kvm";
+      var saved = managed ? current.previous : current;
+      if (saved && (saved.kind === "x11" || saved.kind === "wlroots")) next.previous = saved;
+      cfg[__cdbEx_CUBG_KEY] = next;
+    });
+    if (!result.ok) throw new Error(result.error);
+  }
+
+  function __cdbEx_installVirtual() {
+    if (process.platform !== "linux" || !_app || typeof _app.getAppPath !== "function") return;
+    try {
+      __cdbEx_virtualModule = require(_path.join(_app.getAppPath(), "next-virtual-desktop", "controller.js"));
+      var volumes = require(_path.join(_app.getAppPath(), "next-virtual-desktop", "volume.js"));
+      __cdbEx_volume = volumes.createVolume({
+        getRoot: function () { return volumes.profileRoot(_app.getPath("userData")); },
+        findTool: __cdbEx_virtualTool
+      });
+      __cdbEx_virtual = globalThis.__cdbVirtualDesktop || __cdbEx_virtualModule.createController({
+        volume: __cdbEx_volume,
+        ready: __cdbEx_initialBackground,
+        findTool: __cdbEx_virtualTool,
+        bridge: _path.join(process.resourcesPath, "wlroots-bridge"),
+        save: __cdbEx_virtualSave,
+        checkIdentity: async function (session) {
+          var id = await __cdbEx_cubgIdentity("wlroots", session.display, session.env.XDG_RUNTIME_DIR);
+          if (id.own || id.notSocket || id.missing || id.error) throw new Error("Cannot verify the virtual desktop socket.");
+        }
+      });
+      if (!globalThis.__cdbVirtualDesktop) {
+        globalThis.__cdbVirtualDesktop = __cdbEx_virtual;
+        // Only wait for a guest with a writable disk. stop() bounds the
+        // flush/unmount handshake and falls back to terminating QEMU.
+        _app.once("will-quit", function (event) {
+          var wait = __cdbEx_virtual.holdingDisk();
+          var done = __cdbEx_virtual.shutdown();
+          if (wait && done && event) {
+            event.preventDefault();
+            Promise.resolve(done).catch(function () {}).then(function () { _app.quit(); });
+          }
+        });
+        try {
+          var pane = require(_path.join(_app.getAppPath(), "next-virtual-desktop", "pane.js"));
+          __cdbEx_sessionRoute = pane.settingsSession;
+          var dispose = pane.install({
+            ipc: _ipc, desktop: __cdbEx_virtual, senderWindow: __cdbEx_senderWindow,
+            originAllowed: __cdbEx_originAllowed, okSender: __cdbEx_okSender
+          });
+          _app.once("will-quit", dispose);
+        } catch (_) { __cdbEx_log("Virtual desktop panel unavailable. Use the separate window."); }
+      }
+    } catch (e) { __cdbEx_log("Virtual desktop unavailable: " + e.message); }
+  }
+
+  function __cdbEx_installStorage() {
+    if (!_app || typeof _app.getAppPath !== "function") return;
+    try {
+      var mod = require(_path.join(_app.getAppPath(), "next-maintenance", "storage.js"));
+      __cdbEx_storage = mod.createStorage({
+        electron: _electron, desktop: __cdbEx_virtual, volume: __cdbEx_volume,
+        withDisplayLock: __cdbEx_displayChange, stripComments: __cdbEx_strip
+      });
+      _app.once("will-quit", __cdbEx_storage.close);
+      if (_app.isReady()) __cdbEx_storage.schedule();
+      else _app.once("ready", __cdbEx_storage.schedule);
+    } catch (_) { __cdbEx_log("Storage management unavailable."); }
+  }
+
+  function __cdbEx_virtualPrompt(action, language, choice, persistent, sessionTag, fresh) {
+    var autoStart = choice && choice.autoStart === true;
+    var start = action === "start";
+    var stop = action === "stop";
+    var label = start ? ["启动虚拟桌面", "啟動虛擬桌面", "Start virtual desktop"]
+      : stop ? ["停止虚拟桌面", "停止虛擬桌面", "Stop virtual desktop"]
+        : ["切回本机桌面", "切回本機桌面", "Use this computer’s desktop"];
+    var message = start ? ["让 Claude 在独立的 Sway 桌面上操作？", "讓 Claude 在獨立的 Sway 桌面上操作？", "Let Claude work on a separate Sway desktop?"]
+      : stop ? ["关闭虚拟桌面上的所有应用？", "關閉虛擬桌面上的所有應用程式？", "Close every app on the virtual desktop?"]
+        : ["允许 Claude 再次查看并操控你的桌面？", "允許 Claude 再次查看並操控你的桌面？", "Let Claude see and control your desktop again?"];
+    var detail = start ? ["虚拟桌面使用独立的剪贴板和临时主目录。应用以你的身份运行，仍可访问你的文件。",
+      "虛擬桌面使用獨立的剪貼簿和暫存家目錄。應用程式以你的身分執行，仍可存取你的檔案。",
+      "The virtual desktop has a separate clipboard and a temporary home folder. Apps run as you and can still access your files."]
+      : ["停止后会删除临时主目录。请先将需要保留的文件另存到其他目录。",
+        "停止後會刪除暫存家目錄。請先將需要保留的檔案另存到其他目錄。",
+        "Stopping deletes the temporary home folder. Save files you want to keep elsewhere first."];
+    if (start && choice && choice.isolation === "kvm") {
+      message = persistent
+        ? ["让 Claude 使用已保存的 KVM 桌面？", "讓 Claude 使用已儲存的 KVM 桌面？", "Let Claude use the saved KVM desktop?"]
+        : ["让 Claude 在一次性 KVM 虚拟机中操作？", "讓 Claude 在一次性 KVM 虛擬機器中操作？", "Start a disposable KVM desktop for Claude?"];
+      detail = choice.network === true
+        ? ["本次允许联网，虚拟机可能访问局域网和本机网络服务。", "本次允許連線，虛擬機器可能存取區域網路和本機網路服務。",
+           "The guest may reach services on this computer and the local network for this run. "]
+        : ["虚拟机不联网。", "虛擬機器不連網。", "The guest is offline. "];
+      detail[language] += ["不共享本机主目录和剪贴板。", "不共用本機家目錄和剪貼簿。", "No host home folder or clipboard is shared. "][language];
+      detail[language] += persistent
+        ? ["Claude 可以使用来宾主目录中的文件和已登录的应用。停止后保留主目录。", "Claude 可使用客體家目錄中的檔案和已登入的應用程式。停止後保留家目錄。",
+           "Claude can access saved guest files and signed-in apps. Stopping keeps the guest home folder."][language]
+        : ["停止后会清除本次的来宾文件。", "停止後將清除本次的客體檔案。", "Stopping discards files from this run."][language];
+      if (sessionTag) {
+        message = ["为当前 Code 会话启动虚拟桌面？", "為目前的 Code 工作階段啟動虛擬桌面？",
+          "Start the virtual desktop for this Code session?"];
+        detail[language] += "\n\n" + [
+          "会话数据盘 " + sessionTag + (fresh ? " 将首次创建，容量为 4 GiB，按实际写入占用空间。数据盘未单独加密。" : "，仅供当前会话使用。"),
+          "工作階段資料磁碟 " + sessionTag + (fresh ? " 將首次建立，容量為 4 GiB，按實際寫入配置空間。資料磁碟未單獨加密。" : "，僅供目前工作階段使用。"),
+          "Session disk " + sessionTag + (fresh ? " will be created now. The 4 GiB image allocates space as needed and is not separately encrypted." : " is private to this session.")
+        ][language];
+      }
+    } else if (!start && __cdbEx_virtual.getState().isolation === "kvm") {
+      var state = __cdbEx_virtual.getState();
+      detail = state.persistent
+        ? ["来宾主目录中的文件会保留。请先保存已打开的文档。", "客體家目錄中的檔案會保留。請先儲存開啟的文件。",
+           "Save any open documents first. Files in the guest home folder will be kept."]
+        : ["停止后会清除本次的来宾文件。请先导出要保留的文件。", "停止後將清除本次的客體檔案。請先匯出要保留的檔案。",
+           "Stopping discards files from this run. Export anything you want to keep first."];
+      if (state.phase === "stopped" || state.phase === "failed") detail = ["", "", ""];
+    }
+    var note = start && autoStart ? (choice.isolation === "kvm"
+      ? ["Claude 启动时会按数据盘设置自动启动虚拟机，默认断网。", "Claude 啟動時會依資料磁碟設定自動啟動虛擬機器，預設離線。",
+         " When Claude opens, the VM will start offline with the selected disk setting."]
+      : ["以后每次启动 Claude 时会自动新建空白桌面。", "之後每次啟動 Claude 時會自動建立空白桌面。",
+         " A new empty desktop will also start each time Claude opens."])[language] : "";
+    return { title: label[language], button: label[language], message: message[language], detail: detail[language] + note };
+  }
+
+  function __cdbEx_codeOwner(ev) {
+    if (!__cdbEx_sessionRoute || !ev.senderFrame || ev.senderFrame !== ev.sender.mainFrame || !__cdbEx_okSender(ev)) return "";
+    var id = __cdbEx_sessionRoute(ev.sender, __cdbEx_originAllowed);
+    return /^local_[A-Za-z0-9_-]{1,160}$/.test(id) ? id : "";
+  }
+
+  async function __cdbEx_chooseRetention(ev, scope, disk) {
+    if (!["temporary", "shared", "session"].includes(scope) || !ev.senderFrame || ev.senderFrame !== ev.sender.mainFrame ||
+        !__cdbEx_okSender(ev) || __cdbEx_senderHidden(ev.sender)) return { ok: false, error: "Invalid virtual desktop request." };
+    if (!["stopped", "failed"].includes(__cdbEx_virtual.getState().phase)) return { ok: false, error: "Stop the virtual desktop first." };
+    if (scope === disk.scope) return { ok: true };
+    if ((await __cdbEx_cubgStored()).locked) return { ok: false, error: "The background display is locked in claude-desktop-extra.jsonc." };
+    var expected = __cdbEx_virtual.revision();
+    var yes = await __cdbEx_confirm(ev.sender, "virtual desktop storage", function (lang) {
+      var title = ["更改 KVM 数据保留范围？", "變更 KVM 資料保留範圍？", "Change KVM data retention?"][lang];
+      var details = scope === "session"
+        ? ["每个本地 Code 会话使用独立的主目录。首次启动时会单独创建 4 GiB 稀疏数据盘。会话盘需要手动删除。此模式不会随应用自动启动。",
+           "每個本機 Code 工作階段使用獨立的家目錄。首次啟動時會各自建立 4 GiB 稀疏資料磁碟。工作階段磁碟需手動刪除。此模式不會隨應用程式自動啟動。",
+           "Each local Code session gets a separate guest home. Its first launch creates a 4 GiB sparse disk. Remove these disks manually. Automatic startup is disabled in this mode."]
+        : scope === "shared"
+          ? ["此配置下的会话将共用虚拟机中的文件、应用设置和登录状态。", "此設定檔下的工作階段會共用虛擬機器中的檔案、應用程式設定和登入狀態。",
+             "Sessions in this profile will share guest files, settings and signed-in apps."]
+          : ["停止虚拟机时清空本次来宾文件。", "停止虛擬機器時清除本次客體檔案。", "Stopping the virtual machine discards files from that run."];
+      var note = details[lang];
+      if (scope === "shared" && !disk.disk && !disk.unavailable)
+        note += ["将新建 4 GiB 稀疏数据盘。", "會建立 4 GiB 稀疏資料磁碟。", " A new 4 GiB sparse disk will be created."][lang];
+      note += ["\n\n现有数据盘和快照会保留。数据盘未单独加密。", "\n\n現有資料磁碟和快照會保留。資料磁碟未單獨加密。",
+        "\n\nExisting disks and snapshots are kept. Disk images have no separate encryption."][lang];
+      return { title: title, message: title, detail: note, button: ["更改", "變更", "Change"][lang] };
+    });
+    if (!yes) return { ok: false, cancelled: true };
+    if (!__cdbEx_okSender(ev) || __cdbEx_senderHidden(ev.sender) || expected !== __cdbEx_virtual.revision())
+      return { ok: false, error: "The virtual desktop changed." };
+    try {
+      await __cdbEx_volume.change({ action: "scope", generation: disk.generation, scope: scope });
+      return { ok: true };
+    } catch (_) { return { ok: false, error: "Check the KVM data disk in Data and storage." }; }
+  }
+
+  async function __cdbEx_virtualAction(ev, action, size) {
+    var desktop = __cdbEx_virtual;
+    if (!desktop) return { ok: false, error: "Virtual desktop unavailable in this build." };
+    if (action === "state") return { ok: true, state: desktop.getState() };
+    var disk, owner = "", sessionDisk, sessionTag = "";
+    var diskError = { ok: false, error: "Check the KVM data disk in Data and storage." };
+    var kvmStart = action === "start" && size && size.isolation === "kvm";
+    if (action === "check" || action === "retention" || kvmStart) {
+      try { disk = await __cdbEx_volume.status(); } catch (_) { disk = null; }
+      if (action === "retention") return disk ? __cdbEx_chooseRetention(ev, size && size.scope, disk) : diskError;
+      if (disk && disk.enabled && disk.unavailable) disk = null;
+    }
+    if (action === "check") {
+      var perSession = !!disk && disk.scope === "session";
+      var missing = await Promise.all([__cdbEx_virtualMissing("sway"), __cdbEx_virtualMissing("kvm", disk && (disk.enabled || perSession))]);
+      var here = __cdbEx_codeOwner(ev);
+      return { ok: true, state: desktop.getState(), missing: missing[0], kvmMissing: missing[1],
+        scope: disk && disk.scope, hasSession: !!here, otherSession: !desktop.belongsTo(here),
+        persistent: !!(disk && (disk.enabled || perSession)), diskUnavailable: !disk };
+    }
+    if (!["start", "open", "stop", "disable"].includes(action) || __cdbEx_senderHidden(ev.sender)) {
+      return { ok: false, error: "Invalid virtual desktop request." };
+    }
+    if (action === "open" && !desktop.belongsTo(__cdbEx_codeOwner(ev))) {
+      return { ok: false, error: "This virtual desktop belongs to another Code session." };
+    }
+    if (action === "start") {
+      if (!__cdbEx_virtualModule.validSize(size)) return { ok: false, error: "Unsupported virtual desktop resolution." };
+      if (size.network && (await __cdbEx_cubgStored()).locked) return { ok: false, error: "The background display is locked in claude-desktop-extra.jsonc." };
+      if (kvmStart && !disk) return diskError;
+      if (kvmStart && disk.scope === "session") {
+        owner = __cdbEx_codeOwner(ev);
+        if (!owner) return { ok: false, error: "Open settings from a local Code session to use its disk." };
+        size = Object.assign({}, size, { autoStart: false });
+        try {
+          var volumes = require(_path.join(_app.getAppPath(), "next-virtual-desktop", "volume.js"));
+          sessionTag = volumes.sessionSlot(owner).slice(0, 10);
+          sessionDisk = __cdbEx_volume.forSession(owner);
+          disk = await sessionDisk.status();
+          if (disk.scope !== "session" || disk.unavailable) return diskError;
+        } catch (_) { return diskError; }
+      }
+      if ((await __cdbEx_virtualMissing(__cdbEx_virtualModule.isolation(size), disk && (disk.enabled || !!owner))).length) return { ok: false, error: "Install the missing virtual desktop components first." };
+    }
+    if (action === "disable" && !desktop.selected()) return { ok: false, error: "The virtual desktop is not selected." };
+    var expected = desktop.revision();
+    if (action !== "open") {
+      var yes = await __cdbEx_confirm(ev.sender, "virtual desktop", function (language) {
+        return __cdbEx_virtualPrompt(action, language, size, !!owner || disk && disk.enabled, sessionTag, owner && !disk.disk);
+      });
+      if (!yes) return { ok: false, cancelled: true };
+    }
+    if (expected !== desktop.revision() || !__cdbEx_okSender(ev)) return { ok: false, error: "The virtual desktop changed." };
+    if (action === "disable") {
+      if ((await __cdbEx_cubgStored()).locked) throw new Error("The background display is locked in claude-desktop-extra.jsonc.");
+      if (["running", "paused", "manual"].includes(desktop.getState().phase)) await desktop.stop();
+      await desktop.disable();
+    } else if (action === "stop") {
+      await desktop.stop();
+    } else {
+      var locale = ["zh-Hans", "zh-Hant", "en"][await __cdbEx_dialogLanguage(ev.sender)];
+      if (__cdbEx_senderHidden(ev.sender) || expected !== desktop.revision() || !__cdbEx_okSender(ev)) {
+        return { ok: false, error: "The virtual desktop changed." };
+      }
+      if (action === "start") {
+        if (owner) {
+          if (owner !== __cdbEx_codeOwner(ev)) return { ok: false, error: "The virtual desktop changed." };
+          if (!disk.disk) {
+            try { disk = await sessionDisk.change({ action: "create", size: 4, generation: disk.generation }); }
+            catch (_) { return diskError; }
+          }
+          if (owner !== __cdbEx_codeOwner(ev) || __cdbEx_senderHidden(ev.sender) || expected !== desktop.revision())
+            return { ok: false, error: "The virtual desktop changed." };
+        }
+        var started = await desktop.start({ width: size.width, height: size.height, autoStart: size.autoStart === true, sessionId: owner,
+          isolation: __cdbEx_virtualModule.isolation(size), network: size.network === true, locale: locale,
+          volumeGeneration: disk && disk.generation });
+        if (started.phase === "stopped") return { ok: true, state: started };
+      }
+      if (!desktop.belongsTo(__cdbEx_codeOwner(ev))) {
+        if (action === "start" && desktop.getState().phase === "running") await desktop.stop();
+        return { ok: false, error: "This virtual desktop belongs to another Code session." };
+      }
+      try { await desktop.open(locale); }
+      catch (e) {
+        if (action === "start" && desktop.getState().phase === "running") await desktop.stop();
+        throw new Error("Could not open the virtual desktop viewer.");
+      }
+    }
+    return { ok: true, state: desktop.getState() };
+  }
+
+  // Serialize changes to the saved destination, including legacy display
+  // selection requests that may arrive while a native dialog is open.
+  async function __cdbEx_displayChange(fn) {
+    if (__cdbEx_displayBusy) return { ok: false, error: "The virtual desktop is busy." };
+    __cdbEx_displayBusy = true;
+    try { return await fn(); }
+    catch (err) { return { ok: false, error: err.message || String(err) }; }
+    finally { __cdbEx_displayBusy = false; }
+  }
+
   // Firefox / Chromium / Chrome processes of this user. A hint only: such an
   // app hands a new window to its running instance, wherever that instance
   // shows, so launching it for display 2 opens it on the user's desktop.
@@ -2688,6 +3037,9 @@
   // Validated target + its child env, or {error, own}. Async: the identity
   // check stats sockets and the env overlay comes from the stored config.
   function __cdbEx_cubgTarget(kind, display, stored) {
+    if (__cdbEx_virtual && __cdbEx_virtual.selected()) {
+      return Promise.resolve({ error: "Open the virtual desktop viewer instead." });
+    }
     kind = String(kind || "");
     display = String(display || "");
     if (kind !== "x11" && kind !== "wlroots") return Promise.resolve({ error: "kind must be \"x11\" or \"wlroots\"" });
@@ -2713,6 +3065,7 @@
     return __cdbEx_cubgStored().then(function (s) {
       if (!s.check) return { error: "no background display is configured" };
       if (!s.check.ok) return { error: s.check.error };
+      if (s.check.value.kind === "managed") return { error: "Open the virtual desktop viewer instead." };
       return __cdbEx_cubgTarget(s.check.value.kind, s.check.value.display, s);
     });
   }
@@ -4100,6 +4453,17 @@
   }
 
   function __cdbEx_cusDesktop() {
+    if (__cdbEx_virtual && __cdbEx_virtual.selected()) {
+      var state = __cdbEx_virtual.getState();
+      var restart = globalThis.__cuKwinMode === true;
+      var running = !restart && state.phase === "running";
+      var fact = restart ? "Restart Claude to switch from KWin to the virtual desktop."
+        : running ? "Claude controls the virtual desktop."
+          : state.phase === "manual" ? "You control the virtual desktop."
+            : state.phase === "paused" ? "Claude is paused on the virtual desktop."
+              : "Start the virtual desktop in background display settings.";
+      return Promise.resolve({ row: __cdbEx_cusRow(running ? "ok" : "action", fact, "desktop"), doctor: null });
+    }
     return __cdbEx_cusDesktopBase().then(function (res) {
       return Promise.resolve().then(function () { return __cdbEx_cusWlroots(__cdbEx_cusDecision(), res.row.fact); }).then(function (t) {
         if (t) res.row.fact += (t.indexOf("chosen by") === 0 ? " - " : ". ") + t;
@@ -4898,11 +5262,170 @@
     });
   }
 
+  // Takes {enabled, kind, display}; an empty kind/display keeps the stored
+  // one, so the Community switch can flip `enabled` alone. Never takes env.
+  // Claude's own display is never stored, not even switched off: a stored
+  // own display that is switched off is removed instead (absent = off).
+  function __cdbEx_saveBackground(input) {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, error: "expected {enabled, kind, display}" };
+    if (typeof input.enabled !== "boolean") return { ok: false, error: "enabled must be a boolean" };
+    return __cdbEx_cubgStored().then(function (s) {
+      if (s.locked) {
+        return { ok: false, lockedByJsonc: true,
+          error: s.broken ? s.broken : __cdbEx_CUBG_KEY + " is set in claude-desktop-extra.jsonc - edit that file to change it" };
+      }
+      var prev = s.raw && typeof s.raw === "object" && !Array.isArray(s.raw) ? s.raw : null;
+      var fromInput = !!((typeof input.kind === "string" && input.kind) || (typeof input.display === "string" && input.display));
+      var kind = typeof input.kind === "string" && input.kind ? input.kind : (prev ? prev.kind : undefined);
+      var display = typeof input.display === "string" && input.display ? input.display : (prev ? prev.display : undefined);
+      var any = kind !== undefined || display !== undefined;
+      // Turning it ON must name a usable second display. Turning it OFF must
+      // always work, even over a hand-broken value - it is the revert path.
+      if (input.enabled) {
+        if (kind !== "x11" && kind !== "wlroots") return { ok: false, error: "choose a display first" };
+        if (!__cdbEx_cubgDisplayOk(kind, display)) return { ok: false, error: "not a valid " + kind + " display: " + String(display).slice(0, 80) };
+      } else if (fromInput) {
+        if (!__cdbEx_cubgDisplayOk(kind, display)) return { ok: false, error: "not a valid " + kind + " display: " + String(display).slice(0, 80) };
+      }
+      // env belongs to one display: kept for the same one, dropped on a change.
+      var keepEnv = !!prev && prev.env !== undefined && prev.kind === kind && prev.display === display;
+      var envDropped = !!prev && prev.env !== undefined && !keepEnv;
+      var keptEnvOk = keepEnv && !__cdbEx_cubgEnvCheck(prev.env);
+      var rt = (keptEnvOk && prev.env.XDG_RUNTIME_DIR) || process.env.XDG_RUNTIME_DIR || "";
+      var checkable = (kind === "x11" || kind === "wlroots") && __cdbEx_cubgDisplayOk(kind, display);
+      return (checkable ? __cdbEx_cubgIdentity(kind, display, rt) : Promise.resolve({ own: false })).then(function (id) {
+        if (id.notSocket) return { ok: false, error: id.path + " is not a Wayland socket" };
+        if (id.error) return { ok: false, error: id.error };
+        var dropOwn = false;
+        if (id.own) {
+          if (input.enabled || fromInput) return { ok: false, own: true, error: display + " is your desktop - choose a second display" };
+          dropOwn = true;
+        }
+        var res = __cdbEx_writeCfg(function (cfg) {
+          if (!any || dropOwn) { delete cfg[__cdbEx_CUBG_KEY]; return null; }
+          var out = { enabled: input.enabled, kind: kind, display: display };
+          if (keepEnv) out.env = prev.env;
+          cfg[__cdbEx_CUBG_KEY] = out;
+          return out;
+        });
+        if (!res.ok) return res;
+        var check = res.extra ? __cdbEx_cubgValidate(res.extra) : null;
+        return {
+          ok: true, path: res.path,
+          config: res.extra ? { enabled: res.extra.enabled, kind: res.extra.kind, display: res.extra.display } : null,
+          valid: check ? check.ok : true, error: check && !check.ok ? check.error : null,
+          // The page says so: the hand-written env map was for the old display.
+          envDropped: envDropped && !dropOwn,
+          ownRemoved: dropOwn
+        };
+      });
+    }).then(null, function (e) { return { ok: false, error: (e && e.message) || String(e) }; });
+  }
+
+  // Maintenance stays idle until the panel opens. The directory dialog runs in
+  // Electron, so neither a save path nor an executable comes from the web view.
+  var __cdbEx_maintenance = null;
+  async function __cdbEx_downloadFolder(ev, file) {
+    var sender = ev.sender;
+    var language = await __cdbEx_dialogLanguage(sender);
+    if (__cdbEx_senderHidden(sender) || !__cdbEx_okSender(ev)) return null;
+    var win = __cdbEx_senderWindow(sender);
+    var opts = {
+      title: ["选择下载目录", "選擇下載目錄", "Choose a download folder"][language] + " · " + file.name,
+      buttonLabel: ["下载", "下載", "Download"][language],
+      defaultPath: _app.getPath("downloads"), properties: ["openDirectory", "createDirectory"]
+    };
+    var answer = await (win ? _electron.dialog.showOpenDialog(win, opts) : _electron.dialog.showOpenDialog(opts));
+    if (answer.canceled || !__cdbEx_okSender(ev) || answer.filePaths.length !== 1) return null;
+    var folder = answer.filePaths[0];
+    return _path.isAbsolute(folder) ? folder : null;
+  }
+
+  function __cdbEx_maintenanceServices() {
+    if (__cdbEx_maintenance) return __cdbEx_maintenance;
+    var base = _path.join(_app.getAppPath(), "next-maintenance");
+    var releases = require(_path.join(base, "releases.js")).createReleases({
+      electron: _electron, getUpdater: function () { return globalThis.__cdbUpdateOwn; }
+    });
+    var diagnostics = require(_path.join(base, "diagnostics.js")).createDiagnostics({
+      electron: _electron,
+      readStatus: function (_mode, sender) { return __cdbEx_cusRead(sender); },
+      quickWriteStatus: function () {
+        return Object.assign({}, __cdbEx_qwStatus(), { enabled: __cdbEx_qwDictating() });
+      },
+      virtualStatus: async function () {
+        if (!__cdbEx_virtual) return null;
+        return { state: __cdbEx_virtual.getState(), missing: await __cdbEx_virtualMissing() };
+      }
+    });
+    var downloads = require(_path.join(base, "downloads.js")).createDownloads({
+      electron: _electron, resolve: releases.resolve, chooseFolder: __cdbEx_downloadFolder
+    });
+    __cdbEx_maintenance = { releases: releases, diagnostics: diagnostics, downloads: downloads };
+    return __cdbEx_maintenance;
+  }
+
+  function __cdbEx_maintenanceHandler(action) {
+    return __cdbEx_withSender(async function (ev, value) {
+      if (process.platform !== "linux") return { ok: false, error: "Linux only" };
+      if (action !== "read" && __cdbEx_senderHidden(ev.sender)) return { ok: false, error: "Open settings to continue." };
+      try {
+        var service = __cdbEx_maintenanceServices();
+        switch (action) {
+          case "read":
+            return { ok: true, installed: service.releases.installed(), download: service.downloads.status() };
+          case "inspect":
+            return { ok: true, report: await service.diagnostics.inspect(__cdbEx_cusMode(ev.sender), ev.sender) };
+          case "check":
+            return { ok: true, versions: await service.releases.check() };
+          case "release":
+            await service.releases.open(value);
+            return { ok: true };
+          case "download":
+            return { ok: true, download: await service.downloads.start(value, ev) };
+          case "cancel":
+            return { ok: true, download: service.downloads.cancel(value) };
+          case "reveal":
+            await service.downloads.reveal(value);
+            return { ok: true };
+        }
+      } catch (e) {
+        // Never send an OS error (possibly containing the user's path) to the remote page.
+        var messages = ["Check for updates before choosing a release.", "No package for this installation.",
+          "This release has no valid SHA-256 checksum.", "Another download is in progress.",
+          "Download a package first.", "The downloaded package has moved or changed."];
+        return { ok: false, error: messages.includes(e.message) ? e.message : "Could not complete this action. Try again." };
+      }
+    });
+  }
+
   // --- handlers ------------------------------------------------------------
 
   var __cdbEx_diagSeen = {};
 
   var __cdbEx_handlers = {
+    "cdb-maintenance:storage": __cdbEx_withSender(async function (ev, tab) {
+      function allowed() {
+        if (process.platform !== "linux" || !__cdbEx_storage || !__cdbEx_okSender(ev) ||
+            !ev.senderFrame || ev.senderFrame !== ev.sender.mainFrame) return false;
+        var win = __cdbEx_senderWindow(ev.sender);
+        return !!win && win.isVisible() && !win.isMinimized();
+      }
+      try {
+        if (!["volume", "cache", "cli", "backup"].includes(tab) || !allowed()) return { ok: false };
+        var locale = ["zh-Hans", "zh-Hant", "en"][await __cdbEx_dialogLanguage(ev.sender)];
+        var owner = __cdbEx_codeOwner(ev);
+        var slot = owner ? require(_path.join(_app.getAppPath(), "next-virtual-desktop", "volume.js")).sessionSlot(owner) : "";
+        return { ok: allowed() && await __cdbEx_storage.open(tab, locale, slot) };
+      } catch (_) { return { ok: false }; }
+    }),
+    "cdb-maintenance:read": __cdbEx_maintenanceHandler("read"),
+    "cdb-maintenance:inspect": __cdbEx_maintenanceHandler("inspect"),
+    "cdb-maintenance:check": __cdbEx_maintenanceHandler("check"),
+    "cdb-maintenance:release": __cdbEx_maintenanceHandler("release"),
+    "cdb-maintenance:download": __cdbEx_maintenanceHandler("download"),
+    "cdb-maintenance:cancel": __cdbEx_maintenanceHandler("cancel"),
+    "cdb-maintenance:reveal": __cdbEx_maintenanceHandler("reveal"),
     "cdb-chat-composer:read": function () {
       var p = __cdbEx_paths();
       var jsonc = __cdbEx_readFileKey(p.jsonc, "transparentChatComposer");
@@ -5151,8 +5674,7 @@
     // itself on every press - persistence is ours because this file is the
     // single writer of the .json.
     //
-    // ON IS THE DEFAULT: the shortcut is how a fresh install finds the themes,
-    // so an absent key means enabled and only an explicit false takes it away.
+    // This key competes with Reopen Closed Session.
     "cdb-picker:read": function () {
       if (typeof globalThis.__cdbOpenThemePicker !== "function") {
         return { ok: false, error: "the theme picker patch is not installed in this build" };
@@ -5163,7 +5685,7 @@
       var value = typeof jsonc === "boolean" ? jsonc : json;
       return {
         ok: true,
-        enabled: value !== false,
+        enabled: value === true,
         // A hand-edited .jsonc wins the per-key merge, so the switch must show
         // itself as locked rather than silently disagree with the file. Reported
         // as true/null, not as the value: the page only tests truthiness, and a
@@ -5177,10 +5699,11 @@
         return { ok: false, error: "the theme picker patch is not installed in this build" };
       }
       if (typeof enabled !== "boolean") return { ok: false, error: "enabled must be a boolean" };
+      if (typeof __cdbEx_readFileKey(__cdbEx_paths().jsonc, "themePicker") === "boolean") {
+        return { ok: false, error: "themePicker is set in claude-desktop-extra.jsonc" };
+      }
       var res = __cdbEx_writeCfg(function (cfg) {
-        // On is the default, so only the off case needs a key on disk.
-        if (enabled) delete cfg.themePicker;
-        else cfg.themePicker = false;
+        cfg.themePicker = enabled;
         return enabled;
       });
       if (!res.ok) return res;
@@ -5767,6 +6290,7 @@
         var own = __cdbEx_cubgOwn();
         return {
           ok: true,
+          virtual: __cdbEx_virtual ? __cdbEx_virtual.getState() : null,
           present: raw !== undefined || !!s.broken,
           // On as written, even when the rest is invalid: that combination is
           // the fail-closed case the page has to show, not hide. An unreadable
@@ -5790,65 +6314,26 @@
       }).then(null, function (e) { return { ok: false, error: (e && e.message) || String(e) }; });
     },
 
-    // Takes {enabled, kind, display}; an empty kind/display keeps the stored
-    // one, so the Community switch can flip `enabled` alone. Never takes env.
-    // Claude's own display is never stored, not even switched off: a stored
-    // own display that is switched off is removed instead (absent = off).
-    "cdb-cubg:set": function (input) {
-      if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, error: "expected {enabled, kind, display}" };
-      if (typeof input.enabled !== "boolean") return { ok: false, error: "enabled must be a boolean" };
-      return __cdbEx_cubgStored().then(function (s) {
-        if (s.locked) {
-          return { ok: false, lockedByJsonc: true,
-            error: s.broken ? s.broken : __cdbEx_CUBG_KEY + " is set in claude-desktop-extra.jsonc - edit that file to change it" };
-        }
-        var prev = s.raw && typeof s.raw === "object" && !Array.isArray(s.raw) ? s.raw : null;
-        var fromInput = !!((typeof input.kind === "string" && input.kind) || (typeof input.display === "string" && input.display));
-        var kind = typeof input.kind === "string" && input.kind ? input.kind : (prev ? prev.kind : undefined);
-        var display = typeof input.display === "string" && input.display ? input.display : (prev ? prev.display : undefined);
-        var any = kind !== undefined || display !== undefined;
-        // Turning it ON must name a usable second display. Turning it OFF must
-        // always work, even over a hand-broken value - it is the revert path.
-        if (input.enabled) {
-          if (kind !== "x11" && kind !== "wlroots") return { ok: false, error: "choose a display first" };
-          if (!__cdbEx_cubgDisplayOk(kind, display)) return { ok: false, error: "not a valid " + kind + " display: " + String(display).slice(0, 80) };
-        } else if (fromInput) {
-          if (!__cdbEx_cubgDisplayOk(kind, display)) return { ok: false, error: "not a valid " + kind + " display: " + String(display).slice(0, 80) };
-        }
-        // env belongs to one display: kept for the same one, dropped on a change.
-        var keepEnv = !!prev && prev.env !== undefined && prev.kind === kind && prev.display === display;
-        var envDropped = !!prev && prev.env !== undefined && !keepEnv;
-        var keptEnvOk = keepEnv && !__cdbEx_cubgEnvCheck(prev.env);
-        var rt = (keptEnvOk && prev.env.XDG_RUNTIME_DIR) || process.env.XDG_RUNTIME_DIR || "";
-        var checkable = (kind === "x11" || kind === "wlroots") && __cdbEx_cubgDisplayOk(kind, display);
-        return (checkable ? __cdbEx_cubgIdentity(kind, display, rt) : Promise.resolve({ own: false })).then(function (id) {
-          if (id.notSocket) return { ok: false, error: id.path + " is not a Wayland socket" };
-          if (id.error) return { ok: false, error: id.error };
-          var dropOwn = false;
-          if (id.own) {
-            if (input.enabled || fromInput) return { ok: false, own: true, error: display + " is your desktop - choose a second display" };
-            dropOwn = true;
+    "cdb-cubg:set": __cdbEx_withSender(function (ev, input) {
+      return __cdbEx_displayChange(async function () {
+        await __cdbEx_cubgStartP;
+        if (__cdbEx_virtual && __cdbEx_virtual.selected()) {
+          if (input && input.enabled === false && !input.kind && !input.display) {
+            return __cdbEx_virtualAction(ev, "disable");
           }
-          var res = __cdbEx_writeCfg(function (cfg) {
-            if (!any || dropOwn) { delete cfg[__cdbEx_CUBG_KEY]; return null; }
-            var out = { enabled: input.enabled, kind: kind, display: display };
-            if (keepEnv) out.env = prev.env;
-            cfg[__cdbEx_CUBG_KEY] = out;
-            return out;
-          });
-          if (!res.ok) return res;
-          var check = res.extra ? __cdbEx_cubgValidate(res.extra) : null;
-          return {
-            ok: true, path: res.path,
-            config: res.extra ? { enabled: res.extra.enabled, kind: res.extra.kind, display: res.extra.display } : null,
-            valid: check ? check.ok : true, error: check && !check.ok ? check.error : null,
-            // The page says so: the hand-written env map was for the old display.
-            envDropped: envDropped && !dropOwn,
-            ownRemoved: dropOwn
-          };
-        });
-      }).then(null, function (e) { return { ok: false, error: (e && e.message) || String(e) }; });
-    },
+          return { ok: false, error: "Switch back to your desktop before selecting another display." };
+        }
+        return __cdbEx_saveBackground(input);
+      });
+    }),
+
+    "cdb-cubg:virtual": __cdbEx_withSender(function (ev, action, size) {
+      if (action === "state" || action === "check") return __cdbEx_virtualAction(ev, action);
+      return __cdbEx_displayChange(async function () {
+        await __cdbEx_cubgStartP;
+        return __cdbEx_virtualAction(ev, action, size);
+      });
+    }),
 
     "cdb-cubg:candidates": function () {
       return __cdbEx_cubgCandidates().then(null, function (e) {
@@ -5992,10 +6477,11 @@
   // The setting the executor starts with, captured on "ready" (see
   // __cdbEx_cubgStartedWith). An async read of one small file, nothing else.
   if (process.platform === "linux") {
+    __cdbEx_installVirtual();
+    __cdbEx_installStorage();
     try {
-      _app.once("ready", function () {
-        __cdbEx_cubgStartP = __cdbEx_cubgStored().then(null, function () { return null; });
-      });
+      if (typeof _app.isReady === "function" && _app.isReady()) __cdbEx_initialBackground();
+      else _app.once("ready", __cdbEx_initialBackground);
     } catch (e) {}
   }
 

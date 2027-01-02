@@ -551,6 +551,72 @@ function world(opts = {}) {
   const call = (s, name, input = {}, st) => toolObj.handleToolCall(st || state(), name, input, s);
   return { lock, events, diag, sw, watch, exec, hook, rig, stops, upCalls, call, codeSession, coworkSession, turnEnd, telem, ex };
 }
+// Run the actual patched tool object with a session-private KVM controller.
+// The stub stands in for the VM transport only. Raw calls must have no access.
+{
+  const w = world();
+  const controller = {};
+  const seen = [], saved = [];
+  const transport = {
+    alive: () => true,
+    start: async () => ({ kvm: true, persistent: true, display: "KVM" }),
+    stop: async () => {},
+    call: async (args, valid) => {
+      await Promise.resolve();
+      if (!valid()) throw new Error("stale");
+      seen.push(args.join(" "));
+      return "clipboard";
+    }
+  };
+  const dir = join(repo, "js", "virtual_desktop");
+  const localRequire = name => name === "./runtime" ? nodeRequire(join(dir, "runtime.js")) :
+    name === "./kvm" ? { createKvmRuntime: () => transport } : nodeRequire(name);
+  new Function("require", "module", readFileSync(join(dir, "controller.js"), "utf8"))(localRequire, controller);
+  const desktop = controller.exports.createController({ volume: { forSession: () => ({}) },
+    save: async prefs => saved.push(prefs) });
+  const a = w.codeSession("local_fixture_a"), b = w.codeSession("local_fixture_b");
+  const other = w.coworkSession("local_fixture_a");
+  const before = globalThis.__cdbVirtualDesktop;
+  globalThis.__cdbVirtualDesktop = desktop;
+  try {
+    await desktop.start({ width: 1280, height: 800, isolation: "kvm", sessionId: a.sessionId, autoStart: true });
+    ok(desktop.getState().sessionBound && !saved[0].autoStart &&
+      !JSON.stringify([saved[0], desktop.getState()]).includes(a.sessionId),
+      "only the controller retains a session disk's owner");
+    const rev = desktop.revision();
+    const direct = () => desktop.guestCall(["read-clipboard"], rev);
+    ok(!!desktop.enter().error && await direct().then(() => false, () => true),
+      "unscoped preview and executor paths cannot read a session disk");
+    let deferred;
+    w.ex.readClipboard = async () => {
+      await Promise.resolve();
+      deferred = new Promise(resolve => setTimeout(async () => {
+        resolve(await direct().then(() => false, () => true));
+      }, 80));
+      return direct();
+    };
+    const rejects = await Promise.all([b, other, { sessionType: "ccd" }].map(s =>
+      w.call(s, "read_clipboard", { sessionId: a.sessionId })));
+    ok(rejects.every(r => r?.isError) && !seen.length && !w.lock.currentHolder,
+      "another Code session, Cowork and a missing id cannot acquire or read the guest");
+    const accepted = await w.call(a, "read_clipboard");
+    ok(!accepted?.isError && seen.join(",") === "read-clipboard" && w.lock.currentHolder === a.sessionId,
+      "the owning dispatch keeps session identity across awaits and obtains the real CU lock", J(accepted));
+    if (deferred) ok(await deferred && seen.length === 1, "completed calls cannot reuse a captured session scope");
+    ok(!!desktop.enter().error && desktop.belongsTo(a.sessionId) && !desktop.belongsTo(b.sessionId),
+      "the owner scope does not leak to the caller");
+    w.turnEnd(a);
+    await desktop.stop();
+    const restored = controller.exports.createController({ volume: { status: async () => ({ scope: "session" }) } });
+    await restored.restore({ kind: "managed", enabled: true, isolation: "kvm", width: 1280, height: 800, autoStart: true });
+    ok(restored.selected() && restored.getState().phase === "stopped" && !restored.getState().autoStart,
+      "a restored profile cannot guess a session or fall back to the host");
+  } finally {
+    if (before === undefined) delete globalThis.__cdbVirtualDesktop;
+    else globalThis.__cdbVirtualDesktop = before;
+  }
+}
+
 const isHeldText = (r) => r && r.isError === true && r.content && r.content[0] && r.content[0].text === (upHeld || "\u0000");
 
 // ── [1] an action tool takes the lock ──────────────────────────────────────

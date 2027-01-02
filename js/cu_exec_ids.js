@@ -253,15 +253,25 @@
     return a?a.paths.concat(out):out;
   }
   function isId(id){return typeof id==="string"&&!!id.trim()&&!/[\\/]/.test(id)}
+  function guestApps(){
+    var desktop=globalThis.__cdbVirtualDesktop;
+    return desktop?.selected()&&desktop.getState?.().isolation==="kvm"?desktop.guestApps():null;
+  }
   function execIds(id){
     if(!isId(id))return[];
-    var out=[],k=key(id);
+    var out=[],k=key(id),apps=guestApps();
+    if(apps){
+      var app=apps.find(function(a){return [a.id,a.command,a.name].concat(a.aliases).some(function(n){return key(n)===k})});
+      if(!app)return [];
+      return app.id==="org.mozilla.firefox-esr"?["/usr/bin/firefox-esr","/usr/lib/firefox-esr/firefox-esr"]:["/usr/bin/"+app.command];
+    }
     function add(p){if(typeof p==="string"&&p.charAt(0)==="/"&&out.indexOf(p)<0)out.push(p)}
     try{lookup(k).forEach(add)}catch(e){}
     (seen.get(k)||[]).forEach(add);
     return out;
   }
   execIds.first=function(ids){
+    if(guestApps())return;
     var until=now()+FIRST_MS;
     ids.filter(isId).map(key).forEach(function(k){
       var a=answers.get(k),out=[];
@@ -276,6 +286,7 @@
     });
   };
   execIds.seen=function(id,pid){
+    if(guestApps())return;
     if(typeof pid!=="number"||!(pid>1)||pid===process.pid)return;
     var k=key(id);if(!k)return;
     var exe;try{exe=String(_fs.readlinkSync("/proc/"+pid+"/exe")).replace(/ \(deleted\)$/,"")}catch(e){return}

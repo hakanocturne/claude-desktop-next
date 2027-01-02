@@ -181,11 +181,22 @@ section("[2] the key catalog");
   const keys = r.keys.map((k) => k.key);
   ok(keys.length >= 90, "the catalog covers the managed-settings schema", keys.length + " keys");
   ok(new Set(keys).size === keys.length, "no key is listed twice");
+  const telemetry = ["disableEssentialTelemetry", "disableNonessentialTelemetry", "disableNonessentialServices"];
+  for (const key of telemetry) {
+    const entry = r.keys.find(x => x.key === key);
+    ok(entry?.scope === "3p" && entry.dflt === false, key + ": show the field default, not the remote-policy fallback");
+  }
   const bundle = process.env.CDB_BUNDLE_DIR || join(ROOT, "tmp", "app.asar.contents");
   const schema = join(bundle, ".vite", "build", "managedConfigSchemas.js");
   if (existsSync(schema)) {
     const fields = readFileSync(schema, "utf8").matchAll(/flatKey:["`]([A-Za-z0-9_]+)["`]/g);
     const upstream = new Set(Array.from(fields, match => match[1]));
+    const source = readFileSync(schema, "utf8");
+    for (const key of telemetry) {
+      const entry = source.split('flatKey:"' + key + '"')[1]?.split("flatKey:")[0];
+      ok(entry && entry.includes('scopes:["3p"]') && /title:[\s\S]{0,230}?,default:!1,/.test(entry),
+        key + ": upstream deployment scope and local default");
+    }
     const missing = [...upstream].filter(key => !keys.includes(key));
     const obsolete = keys.filter(key => !upstream.has(key));
     ok(!missing.length && !obsolete.length, "deployment keys match the extracted schema",

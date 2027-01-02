@@ -698,8 +698,8 @@ section("[E] Extra settings: trayIconAlwaysWhite read / write / lock");
   // Community and Models. The Computer Use page is the status block, then the
   // Options section with the switches in this order. None of them is left in Community Features.
   const navKinds = ((/var NAV_ITEMS = \[([\s\S]*?)\n {2}\];/.exec(page) || [])[1] || "").match(/kind: "(\w+)"/g) || [];
-  check("page: nav order themes, features, cowork, cu, models, shortcuts, flags, deploy", navKinds.join(","),
-    'kind: "themes",kind: "features",kind: "cowork",kind: "cu",kind: "models",kind: "shortcuts",kind: "flags",kind: "deploy"');
+  check("page: nav order themes, features, cowork, cu, models, shortcuts, flags, deploy, maintenance", navKinds.join(","),
+    'kind: "themes",kind: "features",kind: "cowork",kind: "cu",kind: "models",kind: "shortcuts",kind: "flags",kind: "deploy",kind: "maintenance"');
   check("page: the cowork and cu entries are labelled Cowork (Linux) and Computer Use and not carried on Windows",
     /\{ kind: "cowork", label: "Cowork \(Linux\)", icon: ICON_COWORK, tooltip: "Cowork on Linux" \},\s*\{ kind: "cu", label: "Computer Use", icon: ICON_CU, tooltip: "Computer Use on Linux" \}/.test(page) && /var WINDOWS_NAV = \{ models: true \};/.test(page) &&
     /cowork: renderCowork,\s*cu: renderCu,/.test(page), true);

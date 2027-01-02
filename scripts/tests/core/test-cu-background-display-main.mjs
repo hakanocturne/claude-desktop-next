@@ -26,9 +26,10 @@
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, chmodSync, existsSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import net from "node:net";
+import { EventEmitter } from "node:events";
 import vm from "node:vm";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -281,7 +282,385 @@ section("bridge wrappers");
       "every method hits its fixed channel");
     ok(calls[2][1] === "x11" && calls[2][2] === ":97" && calls[4][1] === "" && calls[4][2] === "",
       "probe/test arguments are stringified (empty = configured)");
+    calls.length = 0;
+    api.cuVirtualDesktop("start", { width: 1280, height: 800, autoStart: true, env: { DISPLAY: ":98" }, command: "shell" });
+    ok(JSON.stringify(calls) === '[["cdb-cubg:virtual","start",{"width":1280,"height":800,"autoStart":true}]]',
+      "virtual desktop start accepts a size and startup preference only");
+    calls.length = 0;
+    api.cuVirtualDesktop("start", { isolation: "kvm", network: "true", width: 1280, height: 800,
+      command: "not-a-command", disk: "/private", env: { DISPLAY: ":0" } });
+    ok(JSON.stringify(calls[0][2]) === '{"width":1280,"height":800,"autoStart":false,"isolation":"kvm","network":false}',
+       "KVM accepts no disk, command or environment, and only a literal true selects networking");
+    calls.length = 0;
+    api.cuVirtualDesktop("retention", { scope: "session", sessionId: "local_b", slot: "fake", path: "/no" });
+    api.cuVirtualDesktop("retention", { scope: "unsafe" });
+    ok(JSON.stringify(calls) === '[["cdb-cubg:virtual","retention",{"scope":"session"}]]',
+       "the renderer can request a scope but cannot name a session or disk");
   }
+}
+
+section("virtual desktop handoff");
+{
+  const dir = join(ROOT, "js", "virtual_desktop");
+  const exported = { exports: {} };
+  const calls = [];
+  let live = false, view, saved, finishInput, lost;
+  const address = join(runtime, "private", "wayland-1");
+  const env = { XDG_RUNTIME_DIR: dirname(address), WAYLAND_DISPLAY: address, HOME: join(runtime, "private", "home") };
+  const overrides = {
+    "./runtime": {
+      ...require2(join(dir, "runtime.js")),
+      createRuntime({ onExit }) {
+        lost = onExit;
+        return {
+          async start(size) { live = true; return { ...size, display: address, env }; },
+          async stop() { live = false; },
+          async resize(size) { return size; },
+          alive() { return live; }
+        };
+      }
+    },
+    "./viewer": { createViewer(options) {
+      view = options;
+      return { open() {}, update() {}, close: options.onClose };
+    } },
+    "node:child_process": { execFile(file, args, opts, cb) {
+      calls.push({ file, args, env: opts.env });
+      finishInput = () => cb(null, "{}");
+    } }
+  };
+  vm.runInNewContext(readFileSync(join(dir, "controller.js"), "utf8"), {
+    module: exported, require: name => overrides[name] || require2(name), setTimeout, clearTimeout
+  });
+  const create = () => exported.exports.createController({
+    bridge: "/resources/wlroots-bridge", save: async value => { saved = value; },
+    checkIdentity: async session => { if (session.display !== address) throw new Error("unexpected display"); }
+  });
+  const desktop = create();
+  const denied = promise => promise.then(() => false, () => true);
+  ok(await denied(desktop.start({ width: 100000, height: 10 })) && !saved, "an invalid size never reaches the compositor");
+  await desktop.start({ width: 1280, height: 800 });
+  await desktop.open("en");
+  ok(live && desktop.target().managed && !JSON.stringify(saved).includes(address), "only the controller knows the live socket");
+  const action = desktop.enter();
+  const transfer = view.command("takeover");
+  ok(!!desktop.enter().error && desktop.getState().phase === "switching", "takeover closes admission before waiting for an action");
+  action.release();
+  await transfer;
+  const revision = desktop.revision();
+  ok(!!desktop.enter().error && desktop.getState().phase === "manual", "the agent is blocked during manual control");
+  const input = view.runBridge(["pointer-move", "--x", "4", "--y", "6"], revision);
+  const resume = view.command("resume");
+  ok(!!desktop.enter().error && calls[0].env.WAYLAND_DISPLAY === address && !calls[0].env.DISPLAY && !calls[0].env.HOSTVAR,
+    "resume waits for input in the private environment");
+  finishInput();
+  await Promise.all([input, resume]);
+  ok(!desktop.refusal() && await denied(view.runBridge(["type", "--text=stale"], revision)) && calls.length === 1,
+    "an old frame cannot send input after handback");
+  await view.command("takeover");
+  view.onClose();
+  ok(desktop.getState().phase === "paused" && !!desktop.refusal(), "closing a manual viewer leaves Claude paused");
+  await desktop.open("zh-Hans");
+  await view.command("resize", { width: 1600, height: 900 });
+  ok(desktop.getState().phase === "paused" && saved.height === 900, "resize preserves pause and saves the new size");
+  lost(new Error("compositor exited"));
+  ok(desktop.selected() && !!desktop.refusal() && !!desktop.target().invalid, "a crash never selects the host desktop");
+  await desktop.start(saved);
+  await desktop.stop();
+  ok(!live && desktop.selected() && !!desktop.refusal(), "stopping keeps Computer Use blocked");
+  const restored = create();
+  await restored.restore({ kind: "managed", enabled: true, ...saved });
+  ok(restored.selected() && !live && !!restored.refusal(), "without auto-start the destination stays reserved");
+  await restored.disable();
+  ok(!restored.selected() && !restored.refusal() && saved === null, "only explicit switch-back releases the host gate");
+  const automatic = create();
+  await automatic.restore({ kind: "managed", enabled: true, width: 1280, height: 800, autoStart: true });
+  ok(live && automatic.getState().phase === "running" && saved === null, "an opted-in launch creates a fresh display without rewriting settings");
+  await automatic.stop();
+
+  section("KVM control and startup");
+  {
+    const kvm = require2(join(dir, "kvm.js"));
+    const args = kvm.qemuArgs("/bundle/next-kvm", false, "zh-Hans");
+    const disk = JSON.parse(args[args.indexOf("-blockdev") + 1]);
+    ok(args.includes("-nic") && args[args.indexOf("-nic") + 1] === "none" && !args.includes("-netdev") &&
+      !args.some(arg => /virtfs|fsdev|virtiofs|vhost-vsock|^-vnc|^-spice|^-qmp|tcg/.test(arg)),
+      "the guest defaults to no NIC, host shares, vsock, remote control server or software emulation");
+    ok(disk.driver === "raw" && disk["read-only"] && disk.file["read-only"] &&
+      disk.file.filename === "/bundle/next-kvm/root.squashfs", "one read-only guest disk with a fixed name");
+    ok(args.includes("host") && args.some(arg => arg.includes("accel=kvm")) && args[args.indexOf("-smp") + 1] === "1" &&
+      args[args.indexOf("-m") + 1] === "1536" && args.some(arg => arg.includes("free-page-reporting=on")) &&
+      args.some(arg => arg.includes("spawn=deny")), "one vCPU, bounded memory, page reporting and seccomp");
+    const connected = kvm.qemuArgs("/bundle/next-kvm", true, "en -append unsafe");
+    ok(connected.includes("-netdev") && !connected.includes("-nic") && !connected.join(" ").includes("unsafe"),
+      "explicit network access selects user networking without accepting arbitrary boot options");
+    ok(!exported.exports.validSize({ width: 1280, height: 800, isolation: "invalid" }) &&
+       !exported.exports.validSize({ width: 1280, height: 800, network: true }), "unknown isolation and Sway network overrides fail closed");
+    const sessions = [];
+    const operations = [];
+    let crash;
+    overrides["./guest_apps.json"] = require2(join(dir, "guest_apps.json"));
+    overrides["./kvm"] = {
+      createKvmRuntime({ onExit }) {
+        let up = false;
+        crash = () => { up = false; onExit(); };
+        return {
+          async start(size) {
+            sessions.push(size);
+            up = true;
+            return { kvm: true, display: "KVM", persistent: true, canTransfer: true };
+          },
+          holdingDisk: () => up,
+          async stop() { up = false; },
+          async file(args, valid) {
+            if (!valid()) throw new Error();
+            return args[0] === "file-list" ? [{ name: "example.txt", size: 12 }] : false;
+          },
+          async resize() {},
+          async call(args, valid) { if (!valid()) throw new Error(); operations.push(args[0]); return true; },
+          alive: () => up
+        };
+      }
+    };
+    const machine = create();
+    await machine.start({ width: 1280, height: 800, autoStart: true, isolation: "kvm", network: true,
+      volumeGeneration: "confirmed-disk" });
+    const stored = { kind: "managed", enabled: true, ...saved };
+    ok(machine.target().kvm && !machine.target().env && saved.isolation === "kvm" && !("network" in saved) &&
+      sessions[0].network, "a KVM session exports no host environment or persistent network preference");
+    const rev = machine.revision();
+    await machine.guestCall(["windows"], rev);
+    await machine.open("zh-Hans");
+    ok(machine.holdingDisk() && machine.getState().persistent && machine.getState().canTransfer &&
+      sessions[0].volumeGeneration === "confirmed-disk" && !JSON.stringify([stored, machine.getState()]).includes("confirmed-disk"),
+      "only the launch service receives the approved disk generation");
+    ok(typeof machine.guestFile === "undefined" && await denied(view.guestFile(["file-list"], rev)),
+      "only a local viewer can request files and only after a handoff");
+    await view.command("takeover");
+    ok(await denied(view.guestFile(["file-list"], rev)) &&
+      (await view.guestFile(["file-list"], machine.revision()))[0].name === "example.txt",
+      "manual file requests require the latest desktop revision");
+    ok(await denied(machine.guestCall(["pointer-click"], rev)) &&
+      await denied(machine.guestCall(["pointer-click"], machine.revision())), "manual takeover revokes guest operations");
+    await view.runBridge(["pointer-move"], machine.revision());
+    await view.command("resize", { width: 1600, height: 900 });
+    ok(saved.isolation === "kvm" && operations.join() === "windows,pointer-move", "resizing preserves isolation and viewer input stays in the guest");
+    crash();
+    ok(machine.selected() && machine.refusal() && machine.target().invalid, "lost KVM transport never releases the host lock");
+    const recovered = create();
+    await recovered.restore(stored);
+    ok(recovered.target().kvm && !sessions[1].network, "auto-start honors isolation and always starts offline");
+    await recovered.stop();
+    ok(!recovered.holdingDisk() && !recovered.getState().persistent && !recovered.getState().canTransfer,
+      "a stopped guest drops its disk and transfer capabilities");
+    ok(await denied(recovered.guestCall(["screens"], recovered.revision())) && recovered.refusal(), "a stopped VM blocks guest and host actions");
+    const invalid = create();
+    await invalid.restore({ ...stored, network: true });
+    ok(invalid.selected() && invalid.refusal() && sessions.length === 2, "a forged saved network choice cannot start a guest");
+  }
+
+  section("local panel and viewer isolation");
+  const { install, paneBounds, settingsSession } = require2(join(dir, "pane.js"));
+  const ipc = new EventEmitter();
+  let active, local, popup, clicked = false;
+  const views = [];
+  class Contents extends EventEmitter {
+    constructor(url) {
+      super();
+      this.mainFrame = { url, parent: null };
+      this.messages = [];
+      this.handlers = {};
+      this.ipc = { handle: (name, handle) => { this.handlers[name] = handle; } };
+    }
+    getZoomFactor() { return 1.25; }
+    getURL() { return this.mainFrame.url; }
+    isDestroyed() { return this.closed === true; }
+    isFocused() { return active === this; }
+    send(name, data) { this.messages.push({ name, data }); }
+    focus() { active = this; this.emit("focus"); }
+    close() { this.closed = true; this.emit("destroyed"); }
+    async loadFile(path) { this.mainFrame.url = pathToFileURL(path).href; }
+    setWindowOpenHandler(fn) { this.newWindow = fn; }
+    setIgnoreMenuShortcuts() {}
+    event() { return { sender: this, senderFrame: this.mainFrame }; }
+    invoke(name, ...args) { return this.handlers["next-viewer:" + name](this.event(), ...args); }
+  }
+  const code = new Contents("https://claude.ai/epitaxy/local_fixture");
+  const clip = { x: 0, y: 0, width: 1500, height: 950 };
+  const child = { getBounds: () => ({ x: 4, y: 32, width: 1250, height: 875 }), webContents: code };
+  const tree = {
+    children: [{ getBounds: () => ({ ...clip, x: 16, y: 8 }), children: [child] }],
+    addChildView(view) { this.children.push(view); },
+    removeChildView(view) { this.children = this.children.filter(item => item !== view); }
+  };
+  const host = Object.assign(new EventEmitter(), {
+    contentView: tree, getContentSize: () => [1500, 950],
+    isDestroyed: () => false, isVisible: () => true, isMinimized: () => false, isFocused: () => true
+  });
+  const rect = { x: 610, y: 40, width: 380, height: 650, vw: 1000, vh: 700 };
+  const fit = paneBounds(host, code, rect);
+  ok(fit && fit.x === 783 && fit.y === 90 && fit.width === 474 && fit.height === 812,
+    "pane uses nested view origins and the zoom factor, rounded inwards", JSON.stringify(fit));
+  for (const change of [{ width: 600 }, { height: -1 }, { x: NaN }, { y: 0 }, { x: 0, width: 1000 }, { vw: 1300 }]) {
+    ok(!paneBounds(host, code, { ...rect, ...change }), "rejects invalid or stale pane bounds", JSON.stringify(change));
+  }
+  const mockElectron = {
+    WebContentsView: class {
+      constructor(options) {
+        this.preferences = options.webPreferences;
+        this.webContents = local = new Contents("");
+        views.push(this);
+      }
+      setBounds(bounds) { this.bounds = bounds; }
+    },
+    BrowserWindow: class extends EventEmitter {
+      constructor() { super(); this.webContents = new Contents(""); popup = this; }
+      setMenu() {}
+      isMinimized() { return false; }
+      isFullScreen() { return this.fullscreen === true; }
+      setFullScreen(value) { this.fullscreen = value; }
+      isFocused() { return this.webContents.isFocused(); }
+      isDestroyed() { return this.webContents.isDestroyed(); }
+      isVisible() { return this.shown; }
+      loadFile(path) { return this.webContents.loadFile(path); }
+      show() { this.shown = true; this.emit("show"); }
+      destroy() { this.webContents.close(); this.emit("closed"); }
+    },
+    session: { fromPartition(name) {
+      return { name, setPermissionCheckHandler() {}, setPermissionRequestHandler() {}, on() {},
+        webRequest: { onBeforeRequest(fn) { this.check = fn; } } };
+    } },
+    dialog: { showMessageBox: async () => ({ response: 0 }) }
+  };
+  const viewerExports = {};
+  vm.runInNewContext(readFileSync(join(dir, "viewer.js"), "utf8"), {
+    exports: viewerExports, __dirname: dir, require: name => name === "electron" ? mockElectron :
+      name === "./files" ? require2(join(dir, "files.js")) : require2(name)
+  });
+  overrides["./viewer"] = viewerExports;
+  overrides["node:child_process"].execFile = (_file, args, opts, cb) => {
+    clicked = args[0] !== "screenshot" && opts.env.WAYLAND_DISPLAY === address;
+    cb(null, JSON.stringify({ base64: "/9j/fixture", displayWidth: 1280, displayHeight: 800, originX: 0, originY: 0 }));
+  };
+  vm.runInNewContext(readFileSync(join(dir, "controller.js"), "utf8"), {
+    module: exported, require: name => overrides[name] || require2(name), setTimeout, clearTimeout
+  });
+  const mounted = create();
+  const dispose = install({ ipc, desktop: mounted, senderWindow: s => s === code ? host : null,
+    okSender: ev => ev.sender === code, originAllowed: u => u.startsWith("https://claude.ai/") });
+  const state = () => code.messages.at(-1).data;
+  const fire = async (action, pos = rect, event = code.event(), id = state().generation) => {
+    await ipc.listeners("next-pane:layout")[0](event, id, action, pos, "zh-Hans");
+  };
+  active = code;
+  ipc.emit("next-pane:ready", code.event());
+  ok(!state().available, "no panel before choosing a running managed desktop");
+  const firstURL = code.getURL(), trusted = u => u.startsWith("https://claude.ai/");
+  const navigate = url => { code.mainFrame.url = url; code.emit("did-navigate-in-page"); };
+  navigate("https://claude.ai/settings/desktop");
+  ok(settingsSession(code, trusted) === "local_fixture", "settings reached from Code retain the same document's session");
+  navigate("https://claude.ai/chat/elsewhere");
+  navigate("https://claude.ai/settings/desktop");
+  ok(settingsSession(code, trusted) === "", "an unrelated conversation clears the last Code route");
+  navigate(firstURL);
+  navigate("https://evil.invalid/epitaxy/local_fixture");
+  ok(!settingsSession(code, trusted), "a spoofed URL cannot select a session");
+  navigate(firstURL);
+  await mounted.start({ width: 1280, height: 800 });
+  const first = state().generation;
+  await fire("open", rect, { sender: code, senderFrame: { ...code.mainFrame } });
+  await fire("fit");
+  active = null;
+  await fire("open");
+  ok(!views.length && !state().mounted, "no opening via a subframe, layout refresh or unfocused Code tab");
+  active = code;
+  await fire("open");
+  const embedded = await local.invoke("state");
+  ok(embedded.embedded && embedded.visible && embedded.focused && embedded.locale === "zh-Hans" && state().mounted,
+    "one isolated view inside the approved Code window");
+  const prefs = views[0].preferences;
+  ok(prefs.contextIsolation && prefs.sandbox && !prefs.nodeIntegration && !prefs.devTools &&
+     prefs.session.name === "next-virtual-desktop" && local.newWindow().action === "deny",
+    "the local feed stays in a nonpersistent partition with no navigation");
+  let cancelled;
+  prefs.session.webRequest.check({ url: "https://claude.ai/", resourceType: "image" }, r => { cancelled = r.cancel; });
+  ok(cancelled, "viewer cannot send a frame through a remote image URL");
+  await fire("fit", { ...rect, x: 600 });
+  ok(views.length === 1 && views[0].bounds.x === 770, "resize moves the existing view");
+  const invoke = (name, ...args) => local.invoke(name, mounted.revision(), ...args);
+  ok(await local.handlers["next-viewer:capture"](code.event(), mounted.revision()) === null, "Code cannot invoke the local capture handler");
+  ok((await local.handlers["next-viewer:files"](code.event(), mounted.revision(), "list")).error === "invalid" &&
+     (await invoke("files", "import")).error === "busy", "file IPC rejects Code and non-guest sessions");
+  const click = { kind: "click", x: 1, y: 2, button: "left", count: 1 };
+  await invoke("command", "takeover");
+  ok(!await invoke("input", click) && !clicked, "no input before a current frame");
+  const shot = await invoke("capture");
+  await new Promise(resolve => setTimeout(resolve, 110));
+  const same = await invoke("capture", shot.id);
+  ok(same.unchanged === true && !("jpeg" in same) && same.id === shot.id, "a painted repeat crosses IPC as metadata only");
+  await new Promise(resolve => setTimeout(resolve, 110));
+  const retry = await invoke("capture", 0);
+  ok(retry.jpeg === shot.jpeg && retry.id !== same.id, "an unacknowledged frame is resent, never assumed to be painted");
+  ok(shot.jpeg === "/9j/fixture" && !JSON.stringify(code.messages).includes("fixture"), "only the viewer receives the image");
+  active = code;
+  ok(!await invoke("input", click) && !clicked, "parent window focus alone never admits input");
+  active = local;
+  ok(await invoke("input", click) && clicked, "manual input uses only the private display");
+  local.emit("blur");
+  local.focus();
+  ok(!await invoke("input", click), "refocus needs a new viewer frame");
+  code.mainFrame.url = "https://claude.ai/epitaxy/local_other";
+  ok(!await invoke("input", click), "session mismatch closes admission before the navigation callback");
+  code.emit("did-navigate-in-page");
+  ok(local.closed && tree.children.length === 1 && mounted.getState().phase === "paused", "session change disposes the native view and pauses control");
+  active = code;
+  await fire("open", rect, code.event(), first);
+  ok(views.length === 1, "a stale session cannot reopen the panel");
+  await fire("open");
+  await invoke("command", "takeover");
+  const old = local;
+  await invoke("command", "fullscreen");
+  ok(old.closed && popup.isFullScreen() && tree.children.length === 1 && !state().mounted &&
+     mounted.getState().phase === "paused", "full screen uses the separate viewer and revokes manual ownership");
+  ok(!await old.invoke("input", mounted.revision(), click), "the replaced viewer cannot send input");
+  active = code;
+  await fire("open");
+  ok(popup.isDestroyed() && state().mounted, "opening the panel releases the old standalone window");
+  await invoke("command", "takeover");
+  host.emit("hide");
+  ok(local.closed && !state().mounted && mounted.getState().phase === "paused", "hiding the window leaves the managed target paused");
+  active = code;
+  await fire("open");
+  await mounted.stop();
+  ok(local.closed && !state().available && !!mounted.enter().error && tree.children.length === 1,
+     "stop detaches the panel and cannot fall back to the host");
+  dispose();
+  ok(!ipc.listenerCount("next-pane:ready") && !ipc.listenerCount("next-pane:layout") &&
+     !code.listenerCount("did-navigate-in-page") && !host.listenerCount("hide"), "all panel listeners are released");
+
+  active = code;
+  let opens = 0;
+  const privatePanel = install({
+    ipc, senderWindow: () => host, okSender: ev => ev.sender === code, originAllowed: trusted,
+    desktop: {
+      ...mounted, getState: () => ({ selected: true, phase: "running", sessionBound: true }),
+      belongsTo: id => id === "local_fixture", open: async () => { opens++; }
+    }
+  });
+  navigate(firstURL);
+  ipc.emit("next-pane:ready", code.event());
+  const generation = state().generation;
+  ok(state().available && !JSON.stringify(state()).includes("local_fixture"), "a session disk is offered only to its owner, with no ID in the state");
+  navigate("https://claude.ai/epitaxy/local_other");
+  await fire("open", rect, code.event(), generation);
+  await fire("open");
+  ok(!state().available && !opens, "a different conversation cannot open the first conversation's display");
+  navigate(firstURL);
+  await fire("open", rect, code.event(), generation);
+  ok(state().available && !opens, "returning does not reactivate stale panel requests");
+  await fire("open");
+  ok(opens === 1, "a fresh request from the original session can open the panel");
+  privatePanel();
 }
 
 section("candidates");

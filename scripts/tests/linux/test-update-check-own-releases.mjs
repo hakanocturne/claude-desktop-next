@@ -34,11 +34,16 @@
 //       composes with fix_profile_url_routing's wrapper
 //   [8] a fetcher that already targets our repo is refused (absorbed)
 //   [9] the same on the v20.10192.0 spellings (bare arrows, real newlines)
+//   [10] release history, package naming, source outages and local version discovery
+//   [11] verified downloads, cancellation and no-clobber publication
 //
 // Exit codes follow the repo convention: 0 = PASS, 3 = SKIP, other = FAIL.
 
-import { readFileSync, writeFileSync, mkdirSync, rmSync, accessSync, constants } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync, accessSync, readdirSync, statSync, constants } from "node:fs";
 import { spawnSync, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { EventEmitter } from "node:events";
+import { PassThrough } from "node:stream";
 import vm from "node:vm";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -143,7 +148,7 @@ let ctxN = 0;
 
 // Load the (patched) fixture with a stubbed electron. `remote` decides what
 // net.fetch answers: a tag string, {status}, "throw", "hang", or a function.
-function load(src, { appVersion = "3.1623.1", stamp, remote, cap } = {}) {
+function load(src, { appVersion = "3.1623.1", stamp, remote, cap, arch = "x64" } = {}) {
   const res = join(scratch, `res-${ctxN++}`);
   mkdirSync(res, { recursive: true });
   if (stamp !== undefined) {
@@ -191,7 +196,7 @@ function load(src, { appVersion = "3.1623.1", stamp, remote, cap } = {}) {
     require: (m) => (m === "electron" ? electron : nodeRequire(m)),
     process: {
       platform: "linux",
-      arch: "x64",
+      arch,
       resourcesPath: res,
       env: { XDG_RUNTIME_DIR: res },
       getuid: () => 1000,
@@ -260,7 +265,7 @@ try {
   check("upstream compare gone", patched.includes("Ll.default.gt(r,a.app.getVersion())"), false);
   check("hook call in Dti", patched.includes("globalThis.__cdbUpdateOwn.hookLinks(a),Sti()}"), true);
   check("helper defined once", patched.split("globalThis.__cdbUpdateOwn||=(").length - 1, 1);
-  check("marker injected once", patched.split("__cdb_update_own_releases_v2__").length - 1, 1);
+  check("marker injected once", patched.split("__cdb_update_own_releases_v3__").length - 1, 1);
   let syntaxOk = true;
   try {
     execFileSync("node", ["--check", file], { stdio: "pipe" });
@@ -339,6 +344,14 @@ try {
     await c.poll();
     check("autoUpdate.disabled: no fetch", c.fetches.length, 0);
     check("...and no available state", c.state().state, "idle");
+  }
+  {
+    const c = load(patched, { remote: "v3.1623.3" });
+    c.sandbox.process.env.CLAUDE_NEXT_DISABLE_UPDATE_CHECK = "1";
+    await c.start();
+    await c.poll();
+    check("Next background checks disabled: no GitHub fetch", c.fetches.length, 0);
+    check("no invented update", c.state().state, "idle");
   }
 
   console.log("\n[5] older / malformed / HTTP 403 / fetch throw / timeout -> no change, no throw");
@@ -543,6 +556,271 @@ try {
     await c.poll();
     check("v20: asks our releases/latest", (c.fetches[0] || {}).url, API);
     check("v20: remote -2 over installed -1 -> available 3.1623.1-2", `${c.state().state} ${c.state().version}`, "available 3.1623.1-2");
+  }
+
+  console.log("\n[10] maintenance: explicit checks and package selection");
+  {
+    const { createReleases } = nodeRequire(join(repo, "js/maintenance/releases.js"));
+    const historyUrl = API.replace("/latest", "?per_page=20");
+    const base = RELEASES.replace("/latest", "");
+    const apt = "https://downloads.claude.ai/claude-desktop/apt/stable/dists/stable/main/binary-";
+    const digest = "ab".repeat(32);
+    const tag = "v20.10192.1";
+    const name = "claude-desktop-next-20.10192.1-1-x86_64.pkg.tar.zst";
+    const manifest = { name: "SHA256SUMS", state: "uploaded", size: 1500 };
+    function release(tag_name, filename = name) {
+      return {
+        tag_name, draft: false, prerelease: false, published_at: "2026-12-30T23:00:00Z", body: "Release notes",
+        assets: [manifest, { name: filename, size: 1234, state: "uploaded", digest: "sha256:" + digest,
+          browser_download_url: "https://example.invalid/ignored" }]
+      };
+    }
+    const current = release(tag);
+    const rollback = release("v20.3155.2-3", "claude-desktop-next-20.3155.2-3-x86_64.pkg.tar.zst");
+    const old = release("v20.10192.0", "claude-desktop-next-20.10192.0-1-x86_64.pkg.tar.zst");
+    old.assets[1].digest = null;
+    const recent = [current, rollback, old, { ...release("v30.0.0"), draft: true },
+      { ...release("v30.0.1"), prerelease: true }, release("v30.0.2/other"), release("v30.0.3-0"),
+      release("v9007199254740992.0.0"), release("30.0.4"), release("v30.0.5\n")];
+    const packages = [
+      "Package: claude-desktop\nVersion: 20.999.1\nArchitecture: amd64",
+      "Package: claude-desktop\nVersion: 20.10192.2-1\nArchitecture: amd64",
+      "Package: other\nVersion: 90.0.0\nArchitecture: amd64",
+      "Package: claude-desktop\nVersion: 21.1.2\nArchitecture: arm64"
+    ].join("\n\n").replaceAll("\n", "\r\n");
+    const denied = async operation => {
+      try { await operation(); return false; } catch { return true; }
+    };
+    function setup({ format = "pacman", arch, remote = current, history = recent, aptText = packages } = {}) {
+      const fixture = load(patched, { appVersion: "20.10192.1", stamp: { tag: tag + "-2", format }, arch });
+      fixture.electron.net.fetch = async (url, opts) => {
+        fixture.fetches.push({ url, opts });
+        if (url === API) return new Response(JSON.stringify(remote));
+        if (url === historyUrl) return history ? new Response(JSON.stringify(history)) : new Response(null, { status: 403 });
+        if (url === apt + (arch === "arm64" ? "arm64" : "amd64") + "/Packages" && aptText) return new Response(aptText);
+        throw new Error("unexpected request");
+      };
+      const manager = createReleases({ electron: fixture.electron, getUpdater: () => fixture.sandbox.__cdbUpdateOwn });
+      return { manager, fixture };
+    }
+    const { manager, fixture } = setup();
+    check("installed revision from the stamp", manager.installed().tag, tag + "-2");
+    check("installed is offline", fixture.fetches.length, 0);
+    check("no download before an explicit check", await denied(() => manager.resolve(tag)), true);
+    const [result, same] = await Promise.all([manager.check(), manager.check()]);
+    check("concurrent requests share results", same === result && await manager.check() === result, true);
+    check("three metadata endpoints for the whole check", fixture.fetches.length, 3);
+    check("no credentials or redirects", fixture.fetches.every(({ opts }) => opts.credentials === "omit" && opts.redirect === "error" && opts.signal), true);
+    check("stable releases only, latest deduplicated", result.releases.map(r => r.tag).join(), [tag, rollback.tag_name, old.tag_name].join());
+    check("official highest numeric version on this architecture", result.upstream, "20.10192.2");
+    check("GitHub Latest is independent of APT", result.latest, tag);
+    check("an installed -2 is newer than -1", result.releases[0].relation, "older");
+    check("revision 1 in the filename", result.releases[0].asset.name, name);
+    check("fixed repo URL ignores server link", manager.resolve(tag).url, base + "/download/" + tag + "/" + name);
+    check("digest and checksum list use the selected tag", [manager.resolve(rollback.tag_name).digest, manager.resolve(rollback.tag_name).checksumURL].join(),
+      [digest, base + "/download/" + rollback.tag_name + "/SHA256SUMS"].join());
+    check("no unchecked download", !result.releases[2].asset && await denied(() => manager.resolve(old.tag_name)), true);
+    check("no arbitrary URL or unlisted tag", await denied(() => manager.open("https://example.invalid/")) && await denied(() => manager.open("v9.9.9")), true);
+    await manager.open(rollback.tag_name);
+    check("open only the validated GitHub release", fixture.opened.join(), base + "/tag/" + rollback.tag_name);
+    // All eight installable assets from v20.10192.1 share a release with
+    // two archives, PKGBUILD, checksums, sidecars and packaging metadata.
+    const packagesV20 = [
+      ["pacman", "x64", name],
+      ["pacman", "arm64", "claude-desktop-next-20.10192.1-1-aarch64.pkg.tar.zst"],
+      ["deb", "x64", "claude-desktop-next_20.10192.1-1_amd64.deb"],
+      ["deb", "arm64", "claude-desktop-next_20.10192.1-1_arm64.deb"],
+      ["rpm", "x64", "claude-desktop-next-20.10192.1-1.x86_64.rpm"],
+      ["rpm", "arm64", "claude-desktop-next-20.10192.1-1.aarch64.rpm"],
+      ["appimage", "x64", "Claude_Desktop_Next-20.10192.1-1-x86_64.AppImage"],
+      ["appimage", "arm64", "Claude_Desktop_Next-20.10192.1-1-aarch64.AppImage"]
+    ];
+    const remote = { ...current, assets: [manifest, ...packagesV20.map(([, , filename]) => release(tag, filename).assets[1])] };
+    for (const [format, arch, filename] of packagesV20) {
+      const one = setup({ format, arch, remote, history: [] }).manager;
+      const found = await one.check();
+      check(format + " selects the matching architecture", one.resolve(tag).name, filename);
+      check(format + " uses the matching APT index", found.upstream, arch === "arm64" ? "21.1.2" : "20.10192.2");
+    }
+    for (const options of [{ arch: "arm64" }, { format: "nix" }, { format: "other" },
+      { remote: { ...current, assets: [current.assets[1]] } },
+      { remote: { ...current, assets: [...current.assets, current.assets[1]] } }]) {
+      const one = setup({ ...options, history: [] }).manager;
+      const found = await one.check();
+      check("missing or ambiguous package/manifest refused", !found.releases[0].asset && await denied(() => one.resolve(tag)), true);
+    }
+    const noApt = await setup({ aptText: null }).manager.check();
+    check("APT outage keeps GitHub results", !!noApt.upstreamError && noApt.latest, tag);
+    const noGithub = await setup({ remote: null, history: null }).manager.check();
+    check("GitHub outage keeps APT results", !!noGithub.githubError && noGithub.upstream, "20.10192.2");
+    const delayed = createReleases({ electron: fixture.electron, getUpdater: () => null });
+    check("offline version while awaiting the updater", delayed.installed().tag, tag);
+
+    const savedNow = Date.now;
+    try {
+      let now = result.checkedAt;
+      Date.now = () => now;
+      const request = fixture.electron.net.fetch;
+      fixture.electron.net.fetch = (url, opts) => url.includes("api.github.com")
+        ? new Response(null, { status: 503 }) : request(url, opts);
+      now += 179999;
+      check("successful results retain the original timestamp for three minutes", await manager.check() === result, true);
+      now++;
+      const refreshing = manager.check();
+      check("refresh invalidates the old download immediately", await denied(() => manager.resolve(tag)), true);
+      const partial = await refreshing;
+      check("partial check records its completion time", partial.checkedAt, now);
+      check("failed GitHub check never leaves stale digests", !!partial.githubError && await denied(() => manager.resolve(tag)), true);
+      fixture.electron.net.fetch = request;
+      now += 19999;
+      check("partial outage has a short cooldown", await manager.check() === partial, true);
+      now++;
+      check("a retry restores release bindings", (await manager.check()).latest === tag && manager.resolve(tag).digest === digest, true);
+    } finally {
+      Date.now = savedNow;
+    }
+
+    console.log("\n[11] verified downloads through Electron's request interface");
+    const { createDownloads } = nodeRequire(join(repo, "js/maintenance/downloads.js"));
+    const bytes = Buffer.from("package fixture");
+    const sha = createHash("sha256").update(bytes).digest("hex");
+    const newer = tag + "-3";
+    const installed = tag + "-2";
+    function deb(releaseTag, revision) {
+      const row = release(releaseTag, "claude-desktop-next_20.10192.1-" + revision + "_amd64.deb");
+      Object.assign(row.assets[1], { size: bytes.length, digest: "sha256:" + sha });
+      return row;
+    }
+    const versions = setup({ format: "deb", remote: deb(newer, 3), history: [deb(installed, 2), deb(tag, 1)] }).manager;
+    await versions.check();
+    const files = [tag, installed, newer].map(versions.resolve);
+    check("install commands use the relation calculated by the release resolver",
+      files.map(file => file.relation).join(), "older,current,newer");
+
+    let directory = 0;
+    function downloadFixture(options = {}) {
+      const folder = join(scratch, "downloads-" + directory++);
+      mkdirSync(folder);
+      const requests = [], revealed = [], followed = [];
+      const app = new EventEmitter();
+      const net = { request(opts) {
+        requests.push(opts);
+        const file = files.find(entry => entry.url === opts.url || entry.checksumURL === opts.url);
+        if (!file) throw new Error("unexpected download request");
+        const request = new EventEmitter();
+        request.abort = () => request.emit("close");
+        function deliver() {
+          const body = new PassThrough();
+          body.statusCode = 200;
+          body.once("close", () => request.emit("close"));
+          request.emit("response", body);
+          if (opts.url === file.checksumURL) {
+            const line = sha + "  " + file.name + "\n";
+            body.end(options.manifest ? options.manifest(line) : line);
+          } else {
+            if (options.race) writeFileSync(join(folder, file.name), "another file");
+            const data = options.payload || bytes;
+            body.write(data.subarray(0, 4));
+            if (!options.pause) body.end(data.subarray(4));
+          }
+        }
+        request.followRedirect = () => { followed.push(opts.url); deliver(); };
+        request.end = () => request.emit("redirect", 302, "GET", options.location || "https://release-assets.githubusercontent.com/test");
+        return request;
+      } };
+      const downloads = createDownloads({
+        electron: { app, net, shell: { showItemInFolder(file) { revealed.push(file); } } },
+        resolve: versions.resolve,
+        chooseFolder: async () => options.dismiss ? null : folder
+      });
+      async function waitFor(phase) {
+        const end = Date.now() + 5000;
+        while (Date.now() < end) {
+          const status = downloads.status();
+          if (status?.phase === phase && (phase !== "receiving" || status.received > 0)) return status;
+          if (["error", "ready", "cancelled"].includes(status?.phase)) break;
+          await sleep(5);
+        }
+        throw new Error("expected " + phase + ", got " + JSON.stringify(downloads.status()));
+      }
+      return { app, downloads, requests, followed, revealed, folder, waitFor };
+    }
+
+    const good = downloadFixture();
+    for (const [i, flag] of ["--allow-downgrades ", "--reinstall ", ""].entries()) {
+      const file = files[i];
+      const started = await good.downloads.start(file.tag);
+      const done = await good.waitFor("ready");
+      check(file.relation + ": complete bytes and digest", done.id === started.id && done.received === bytes.length &&
+        done.digest === sha && readFileSync(join(good.folder, file.name)).equals(bytes), true);
+      check(file.relation + ": install in the selected folder", done.command, "sudo apt install " + flag + "./" + file.name);
+      check("native destination stays in the main process", JSON.stringify(done).includes(good.folder), false);
+    }
+    check("checksums fetched before each package", good.requests.map(o => o.url).join(), files.flatMap(f => [f.checksumURL, f.url]).join());
+    check("credential-free GET and explicit CDN redirects", good.requests.every(r => r.method === "GET" &&
+      r.redirect === "manual" && r.credentials === "omit") && good.followed.length === 6, true);
+    const ready = good.downloads.status();
+    await good.downloads.reveal(ready.id);
+    const local = join(good.folder, ready.name);
+    check("reveal the verified package", good.revealed.join(), local);
+    const inode = statSync(local).ino;
+    await good.downloads.start(newer);
+    const reused = await good.waitFor("ready");
+    check("reuse an identical package after checking the manifest", good.requests.length === 7 && statSync(local).ino === inode, true);
+    const foreign = Buffer.alloc(bytes.length, 9);
+    writeFileSync(local, foreign);
+    check("reveal notices a same-size replacement", await denied(() => good.downloads.reveal(reused.id)) &&
+      good.revealed.length === 1 && good.downloads.status().command === null, true);
+    await good.downloads.start(newer);
+    const conflict = await good.waitFor("error");
+    check("an existing file of the same size is preserved", /already exists/.test(conflict.error) && readFileSync(local).equals(foreign), true);
+    const race = downloadFixture({ race: true });
+    await race.downloads.start(tag);
+    await race.waitFor("error");
+    check("a file created during download wins the race", readFileSync(join(race.folder, files[0].name), "utf8"), "another file");
+    check("link failure leaves no partial directory", readdirSync(race.folder).length, 1);
+
+    for (const [label, options, count] of [
+      ["wrong hash with correct size", { payload: foreign }, 2],
+      ["truncated", { payload: bytes.subarray(0, 5) }, 2],
+      ["oversized", { payload: Buffer.concat([bytes, bytes]) }, 2],
+      ["wrong manifest hash", { manifest: line => line.replace(sha, digest) }, 1],
+      ["duplicate manifest row", { manifest: line => line + line }, 1],
+      ["wrong manifest filename", { manifest: line => line.replace("amd64", "arm64") }, 1]
+    ]) {
+      const bad = downloadFixture(options);
+      await bad.downloads.start(tag);
+      const status = await bad.waitFor("error");
+      check(label + ": reject and clean up", /SHA-256/.test(status.error) && status.command === null && status.digest === null &&
+        bad.requests.length === count && !readdirSync(bad.folder).length, true);
+    }
+    for (const location of ["http://objects.githubusercontent.com/a", "https://objects.githubusercontent.com.example.invalid/b",
+      "https://user@release-assets.githubusercontent.com/c", "https://objects.githubusercontent.com:9443/d", "file:///tmp/e"]) {
+      const bad = downloadFixture({ location });
+      await bad.downloads.start(tag);
+      await bad.waitFor("error");
+      check("reject unsafe redirect " + location, bad.followed.length === 0 && !readdirSync(bad.folder).length, true);
+    }
+    const controls = { pause: true };
+    const switching = downloadFixture(controls);
+    await switching.downloads.start(tag);
+    const first = await switching.waitFor("receiving");
+    check("a second version cannot displace an active job", await denied(() => switching.downloads.start(newer)), true);
+    switching.downloads.cancel(first.id);
+    await switching.waitFor("cancelled");
+    check("cancellation removes partial bytes", readdirSync(switching.folder).length, 0);
+    controls.pause = false;
+    const retry = await switching.downloads.start(newer);
+    switching.downloads.cancel(first.id);
+    const complete = await switching.waitFor("ready");
+    check("late cancellation cannot cancel a different version", complete.id === retry.id && complete.tag === newer, true);
+    check("a stale job cannot reveal another version", await denied(() => switching.downloads.reveal(first.id)), true);
+    controls.dismiss = true;
+    check("dismissing the folder picker retains the previous download", (await switching.downloads.start(tag)).id, retry.id);
+    const closing = downloadFixture();
+    const picking = closing.downloads.start(tag);
+    closing.app.emit("will-quit");
+    check("quit while choosing never starts a download", await picking === null && !closing.requests.length, true);
   }
 
   console.log("");

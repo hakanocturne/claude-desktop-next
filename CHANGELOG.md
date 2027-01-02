@@ -1,5 +1,41 @@
 # Changelog
 
+## 未发布 · <sub>Unreleased</sub>
+
+- 修复「部署」中模型列表、逐行列表和 JSON 编辑框挤压标题的问题。<br>
+  <sub>Fixed squeezed labels above multiline fields in Deployment.</sub>
+- KVM 数据可保留到虚拟机退出、在当前配置下共享，或按本地 Code 会话分别保存。管理窗口可单独维护每个会话的数据盘和快照。<br>
+  <sub>KVM supports temporary, shared and per-session storage. Manage each local Code session’s disk and snapshots separately.</sub>
+- 补齐快速写作扩展面板的简繁中文文案，包括 niri 按键和全屏限制说明。<br>
+  <sub>Added Simplified and Traditional Chinese to the Quick write panel, including the niri shortcut and fullscreen notes.</sub>
+- 扩展弹窗沿用桌面端的淡入和缩放动效，支持减少动态效果。修正下拉菜单对齐和切换页面时残留的路径栏，后台显示器设置增加返回导航。<br>
+  <sub>Extra dialogs follow Desktop’s fade and scale transitions and reduced motion settings. Dropdowns align with their controls. Background display settings have a back link, and switching to Extra hides the previous page’s breadcrumb.</sub>
+- 精简扩展设置的说明。Code 指令、受信任的 PR 作者、Jira 和自定义模型改用弹窗编辑，电脑操控的技术说明移到信息按钮中。<br>
+  <sub>Shortened Extra settings descriptions. Edit Code instructions, trusted PR authors, Jira and custom models in dialogs. Open Computer Use details from the info buttons.</sub>
+- [数据与存储](docs/zh-CN/storage.md)可以管理 KVM 数据盘、快照、扩容和迁移。查看器支持手动导入与导出文件。<br>
+  <sub>[Data and storage](docs/en/storage.md) manages KVM home disks, snapshots, capacity and moves. The viewer supports manual file transfers.</sub>
+- 增加 Next 日志与缓存清理、旧版 CLI 回收及配置备份与恢复。自动清理默认关闭。<br>
+  <sub>Added Next log and cache cleanup, old CLI version removal and preference backups with restore. Automatic cleanup is off by default.</sub>
+- 增加可选的 [KVM 隔离桌面](docs/zh-CN/kvm-desktop.md)。来宾系统单独打包，默认断网，不挂载本机主目录。默认使用一次性桌面。<br>
+  <sub>Added an optional [KVM desktop](docs/en/kvm-desktop.md) in a separate guest package. It starts offline with a temporary home and no host mounts.</sub>
+- 查看器隐藏时停止抓图，静止画面降低刷新频率并跳过重复解码。设置、文件快开和系统信息在页面隐藏时暂停相应的监听或轮询。<br>
+  <sub>The viewer stops capturing while hidden and skips decoding repeated frames. Settings, quick open and system info suspend background observation or polling on hidden pages.</sub>
+- 本地 Code 会话使用 Claude 时默认直连订阅服务。模型说明和具名子智能体改为单独开启。需要在一次会话里切换服务商时，可关闭直连后新建会话。<br>
+  <sub>Local Code sessions starting on Claude connect directly by default. Model instructions and named agents are separate opt-ins. Turn off direct routing before starting a mixed session.</sub>
+- 电脑操控保留官方的文件系统说明和参数示例。默认不再占用 Ctrl+Shift+T、压制任务栏提醒或强制启用 Web Bluetooth。<br>
+  <sub>Computer Use keeps upstream filesystem guidance and examples. The theme shortcut, attention suppression and Web Bluetooth override are now opt-in.</sub>
+- 虚拟桌面可以在本地 Code 侧面板中查看和接管，也能移到独立窗口或全屏。接管时离开面板会暂停操控，停止桌面后必须手动切回本机。<br>
+  <sub>View or take over a virtual desktop in a local Code pane, window or full screen. Leaving the pane during manual control pauses the desktop. Returning to the host requires an explicit choice.</sub>
+- 更新检查对照两种架构的官方包，列出隐私相关标记的变化。修正第三方部署的遥测默认值说明，转发器日志省略服务商错误正文。<br>
+  <sub>Upstream checks compare privacy markers on both architectures. Corrected the displayed third-party telemetry defaults and dropped provider refusal bodies from forwarder diagnostics.</sub>
+
+- 增加[补丁行为清单](docs/zh-CN/patch-behavior.md)和[隐私说明](docs/zh-CN/privacy.md)。自定义模型设置可展开查看追加给新会话的指令，并说明关闭转发对已有进程的影响。<br>
+  <sub>Added the [patch inventory](docs/en/patch-behavior.md) and [privacy guide](docs/en/privacy.md). Model settings show the added instructions and explain what happens to running processes.</sub>
+- 收窄启动、页面加载和电脑操控诊断里的参数记录。文件索引和会话读取进程只接收各自的附加参数，保留原有进程环境。<br>
+  <sub>Reduced launch, page and Computer Use logging. The file index and history workers receive only their own extra arguments with the original environment handling intact.</sub>
+- 虚拟桌面交还控制权后，侧面板刷新预览不会代替 Claude 重新截图。<br>
+  <sub>After a virtual desktop handoff, refreshing the preview no longer counts as a new model screenshot.</sub>
+
 ## 20.10192.1-1
 
 这是 Claude Desktop Next 的首个正式版。感谢 [Claude Desktop Extra](https://github.com/patrickjaja/claude-desktop-extra) 提供的打包脚本和 Linux 补丁。

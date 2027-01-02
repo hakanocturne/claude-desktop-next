@@ -277,9 +277,24 @@ async function refreshTargetSetting() {
   applyTargetSetting()
 }
 async function execBridge(command, args, opts = {}) {
-  if (command !== 'session-end' && command !== 'session-start') touchSessionCheck()
-  if (command !== 'session-end') await refreshTargetSetting()
-  if (targetRestartMessage && command !== 'session-end') throw new Error(targetRestartMessage)
+  // KWin drives the login session. A managed display selected while KWin
+  // was active uses the regular executor on the next app start.
+  if (command === 'session-end') return execBridgeOnce(command, args, opts)
+  const desktop = globalThis.__cdbVirtualDesktop
+  if (desktop?.selected()) throw new Error(TARGET_RESTART_TEXT)
+  const lease = desktop?.enter()
+  if (lease?.error) throw new Error(lease.error)
+  try {
+    return await execDesktopCommand(command, args, opts)
+  } finally {
+    lease?.release()
+  }
+}
+
+async function execDesktopCommand(command, args, opts) {
+  if (command !== 'session-start') touchSessionCheck()
+  await refreshTargetSetting()
+  if (targetRestartMessage) throw new Error(targetRestartMessage)
   // The glow overlay's debug trace (CDB_CU_DEBUG=1, js/cu_wl_glow.js): the
   // real pointer commands, on the overlay commands' clock. A flag check when off.
   if (/^(?:pointer-|left-mouse-)/.test(command)) {

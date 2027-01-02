@@ -23,7 +23,11 @@
 
 import std/[os, strutils]
 
-const BRIDGE_JS = staticRead("../../js/extra_settings_bridge.js")
+# Keep the viewer outside cdbExtra. The isolated preload reports the selected
+# pane's layout, and only a trusted click can open that view.
+const BRIDGE_JS =
+  staticRead("../../js/extra_settings_bridge.js") & "\n" &
+  staticRead("../../js/virtual_desktop/pane_preload.js")
 
 const EXPECTED_PATCHES = 1
 
@@ -34,7 +38,14 @@ const EXPECTED_PATCHES = 1
 const DIRECTIVES = ["\"use strict\";", "'use strict';"]
 
 # Positive end-state markers (Rule 6): the build tag and the exposed global.
-const MARKERS = ["__cdb_extra_bridge", "exposeInMainWorld(\"cdbExtra\""]
+const MARKERS = [
+  "__cdb_extra_bridge", "exposeInMainWorld(\"cdbExtra\"", "ipcRenderer.invoke(\"cdb-cubg:virtual\"",
+  "ipcRenderer.invoke(\"cdb-cm:direct-claude-set\"",
+  "ipcRenderer.send(\"next-pane:ready\")", "ipcRenderer.send(\"next-pane:layout\"",
+  "choice.network = size.network === true;", "{ scope: size.scope }",
+  "ipcRenderer.invoke(\"cdb-maintenance:storage\"",
+  "ipcRenderer.invoke(\"cdb-maintenance:inspect\"", "ipcRenderer.invoke(\"cdb-maintenance:download\""
+]
 
 proc markersPresent(s: string): int =
   for m in MARKERS:
@@ -46,7 +57,7 @@ proc apply*(input: string): string =
   var patchesApplied = 0
 
   let present = markersPresent(result)
-  if present == MARKERS.len:
+  if present == MARKERS.len and BRIDGE_JS in result:
     echo "  [OK] cdbExtra bridge already injected (" & $present & "/" & $MARKERS.len &
       " markers present)"
     echo "  [PASS] No changes needed (already patched)"

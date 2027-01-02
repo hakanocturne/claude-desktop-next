@@ -71,6 +71,16 @@ for (const [name, load, src] of [["resolver", loadResolver, RSRC], ["executor", 
   }
 }
 
+{
+  const src = readFileSync(EXECUTOR_JS, "utf8");
+  const host = makeHost({ files: ["/usr/bin/git", "/guest/bin/editor"] });
+  const env = { PATH: "/usr/bin" };
+  const sway = loadExecutorCopy(src, host, env, { managed: true, env: { PATH: "/guest/bin" } }).api;
+  const kvm = loadExecutorCopy(src, host, env, { managed: true, kvm: true }).api;
+  check("managed desktop lookup uses only its own PATH", sway.cmd("editor") === "/guest/bin/editor" && sway.cmd("git") === null);
+  check("a KVM target cannot resolve login desktop commands", kvm.cmd("git") === null && kvm.appWhich("git") === null);
+}
+
 // ---------------------------------------------------------------- B API
 section("B: resolver API");
 const STORE = "/nix/store/aaaa-xdg-utils-1.2/bin";

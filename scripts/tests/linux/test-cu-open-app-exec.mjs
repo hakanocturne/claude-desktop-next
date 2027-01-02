@@ -166,13 +166,14 @@ async function testArgvShapes() {
     "Flatpak entry spawns its full argv (%U dropped, @@u/@@ kept)");
   eq(l.spawn[0].opts, DEFAULT_OPTS, "options are exactly {detached, stdio:ignore} (no cwd without Path=)");
   ok(l.res && l.res.action === "opened", "return shape is unchanged: " + J(l.res));
-  ok(l.diag.some((d) => d.includes("[claude-cu] openApp: launching argv ") && d.includes(J(["setsid", "flatpak", "run"]).slice(1, -1))),
-    "the diag line carries the full argv");
+  ok(l.diag.some(d => d.includes("[claude-cu] openApp: direct launch argc=" + (l.spawn[0].argv.length - 1))) &&
+     !l.diag.some(d => d.includes("--branch=stable")), "only the argument count reaches the launch diagnostic");
 
   l = await launch({ web: HDR + 'Name=Docs App\nExec=@BIN@/chromium --app=https://docs.example/ --profile-directory="Profile 1"\n' },
     "Docs App", BASE_TOOLS);
   eq(argvs(l), [["setsid", path.join(l.bin, "chromium"), "--app=https://docs.example/", "--profile-directory=Profile 1"]],
     "Chromium web app keeps --app and the quoted profile dir as ONE argument");
+  ok(!l.diag.some(d => /docs\.example|Profile 1/.test(d)), "web app URL and profile stay out of the log");
 
   l = await launch({ envq: HDR + 'Name=Quoted\nExec=env FOO=bar "@OPT@/My App/run" --x="a b" %U\n' }, "Quoted", BASE_TOOLS);
   eq(argvs(l), [["setsid", "env", "FOO=bar", path.join(OPT, "My App", "run"), "--x=a b"]],
@@ -410,7 +411,8 @@ Exec=@OPT@/My\ App/run --x
     try {
       let err; try { await r.ex.openApp("Term App"); } catch (e) { err = e; }
       ok(err && /\$TERMINAL \(no-such-term --y\): no-such-term not found/.test(err.message), "D: the error reasons name the unusable $TERMINAL: " + (err && err.message));
-      ok(r.diag.some((d) => d.includes("$TERMINAL (no-such-term --y)")), "D: and one diag line logs it");
+      ok(r.diag.some(d => d.includes("$TERMINAL not found")) && !r.diag.some(d => d.includes("--y")),
+        "D: the log names the missing terminal setting without the configured arguments");
     } finally { r.restore(); }
   }
 

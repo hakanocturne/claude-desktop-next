@@ -35,7 +35,7 @@
 // Switch off, and kwin mode (upstream dispatches there): nothing here
 // applies - active() is false, text() and key() are "".
 //
-// Tool descriptions (fix_computer_use_linux.nim 13a/13b/13b.linux/13e/13f/13g)
+// Tool descriptions (fix_computer_use_linux.nim 13a/13b.linux/13e/13f/13g)
 // read text(k), and the tools/list cache key (15b) appends key(), so a flip of
 // the switch or of the session's capabilities rebuilds the list. The list is
 // shared by every session, which is why active() does not depend on the
@@ -87,7 +87,6 @@ function text(k){
   if(!m.consent)return"";
   switch(k){
     case"access":return"The user approves the apps you name in request_access in an approval card; each approved app can be fully controlled (clicks, typing, key presses). "+shotSentence(m)+inputSentence(m);
-    case"prefix":return"This computer is running Linux. The user approves the apps you name in request_access in an approval card. The file manager depends on the desktop environment (e.g. Nautilus on GNOME, Dolphin on KDE, Thunar on XFCE). ";
     case"input":
       if(m.hitTest==="native")return"The app under the pointer (for clicks) and the app in front (for typing and keys) must be approved for this session, or this tool returns an error and does nothing.";
       if(m.frontmost==="native")return"The app in front must be approved for this session, or this tool returns an error and does nothing; typing is refused while one of Claude's own windows has keyboard focus.";

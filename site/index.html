@@ -875,7 +875,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
         <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"/></svg>
       </div>
       <h3>Custom Themes</h3>
-      <p>141 dual light/dark palettes and 50 animated SVG backdrops (15 Linux distros, Catppuccin, Nord, Gruvbox, gaming themes, ...) or your own; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> picks one live. Theme files reload live, so <a href="https://github.com/InioX/matugen">matugen</a>, pywal or wallust can recolor the app from your wallpaper. <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/themes.md">Guide</a> - <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/themes/PALETTES.md">gallery</a></p>
+      <p>141 dual light/dark palettes and 50 animated SVG backdrops (15 Linux distros, Catppuccin, Nord, Gruvbox, gaming themes, ...) or your own. Enable the optional <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> shortcut to pick a theme live. Theme files reload live, so <a href="https://github.com/InioX/matugen">matugen</a>, pywal or wallust can recolor the app from your wallpaper. <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/themes.md">Guide</a> - <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/themes/PALETTES.md">gallery</a></p>
     </div>
 
     <div class="feature-card">
@@ -1081,7 +1081,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
     <div class="cowork-mode">
       <div class="badge badge-default">1P - keep your login</div>
       <h3>Custom models</h3>
-      <p>Use models from other providers (DeepSeek, Kimi, GLM, MiniMax, Qwen, OpenRouter, a gateway, or Anthropic's API on your API credit) in the Code tab's model picker, next to Anthropic's. Sessions on them use your own key; everything else stays on your subscription. Add a provider from a preset in Settings &rarr; Extra &rarr; Models, fetch its models and turn the switch on. Claude can also use them by itself: every custom model is a sub-agent type, and workflows can name it. Off by default. <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/custom-models.md">docs/en/custom-models.md &rarr;</a></p>
+      <p>Add providers under Settings &rarr; Extra &rarr; Models. Local Code sessions started on Claude keep the subscription connection by default. Pick a custom model before starting to use the local forwarder. You can enable model instructions and named subagents separately. <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/custom-models.md">docs/en/custom-models.md &rarr;</a></p>
     </div>
     <div class="cowork-mode">
       <div class="badge badge-exp">3P - a gateway replaces the login</div>
@@ -1194,7 +1194,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
 <section id="community" class="fade-in">
   <div class="section-label">Community features</div>
   <h2>Switch on what you need</h2>
-  <p>The optional features in Settings &rarr; Extra &rarr; Community, in the same groups the app uses. Each has its own switch; all but the Theme picker start off, and off keeps Anthropic's behavior.</p>
+  <p>The optional features in Settings &rarr; Extra &rarr; Community, in the same groups the app uses. These switches start off. Turn on the features you want to use.</p>
 
   <div class="cf-search" id="cf-search" hidden>
     <input type="search" id="cf-filter" data-count-placeholder="features" placeholder="Filter 24 features by name or description" aria-label="Filter community features" autocomplete="off">
@@ -1370,13 +1370,13 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
       <div class="badge badge-exp">Switchable</div>
       <div class="tier-count" data-count="community">27</div>
       <h3>Community patches</h3>
-      <p>Improvements and features, each behind its own switch under Settings &rarr; Extra &rarr; Community (<code>patches/community/</code>); all but the Theme picker start off. Their switches are the <a href="#community">community features</a> above.</p>
+      <p>Improvements and features, each behind its own switch under Settings &rarr; Extra &rarr; Community (<code>patches/community/</code>). They start off. Their switches are the <a href="#community">community features</a> above.</p>
     </div>
   </div>
   <div class="more-link">Catalog, one table per directory: <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/patches.md">docs/en/patches.md</a>. Release notes: <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/CHANGELOG.md">CHANGELOG.md</a>.</div>
 
   <h3 class="sub-h" id="patch-catalogue">Patch catalogue</h3>
-  <p class="pc-intro">Every patch in the current build and what it does, so you can read exactly what changes before you install. Core patches are always applied; community patches each have a switch (all but the Theme picker start off).</p>
+  <p class="pc-intro">Every patch in the current build and what it does, so you can read exactly what changes before you install. Core patches are always applied. Community features are opt-in.</p>
 <!-- patch-catalog:start -->
   <!-- Generated by scripts/gen-site-patch-catalog.py from docs/en/patches.md - do not edit by hand. -->
   <div class="pc-controls" id="pc-controls" hidden>
@@ -1397,7 +1397,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
       <div class="cf-list">
         <div class="cf-row pc-row" id="patch-add_feature_theme_picker" data-tier="community">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/community/add_feature_theme_picker.nim">add_feature_theme_picker.nim</a> <span class="cf-hint badge-exp">Community</span></div>
-          <div class="cf-note"><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> opens a <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/themes/README.md#theme-picker-ctrlshiftt">searchable gallery</a> of every bundled theme and animated SVG backdrop; one click applies it live in every open window and saves your choice. While on, the chord does not reach Anthropic&#x27;s &quot;Reopen Closed Session&quot;</div>
+          <div class="cf-note">Optionally opens the <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/themes.md">theme gallery</a> with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>. Enable it in Extra → Community Features. Claude keeps Reopen Closed Session by default.</div>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_custom_shortcuts" data-tier="community">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/community/add_feature_custom_shortcuts.nim">add_feature_custom_shortcuts.nim</a> <span class="cf-hint badge-exp">Community</span></div>
@@ -1433,7 +1433,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_files_quick_open_worker" data-tier="community">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/community/add_feature_files_quick_open_worker.nim">add_feature_files_quick_open_worker.nim</a> <span class="cf-hint badge-exp">Community</span></div>
-          <div class="cf-note">Teaches Anthropic&#x27;s fuzzy file index VS Code&#x27;s space-separated pieces - <code>user service</code> finds <code>user-service.spec.ts</code>, in any word order. Upstream treats the space as a character to find and returns nothing. Also fixes the Files panel&#x27;s own filter and the composer&#x27;s <code>@</code> picker. Gated by an env var read at worker start, so flipping the switch reaches the file index on its next start (after a restart)</div>
+          <div class="cf-note">Splits space-separated queries in the file index, so <code>user service</code> can find <code>user-service.spec.ts</code>. Files and the <code>@</code> picker share this index. The setting takes effect when the worker next starts. Off preserves the original query.</div>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_transcript_limits" data-tier="community">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/community/add_feature_transcript_limits.nim">add_feature_transcript_limits.nim</a> <span class="cf-hint badge-exp">Community</span></div>
@@ -1441,7 +1441,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_transcript_limits_worker" data-tier="community">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/community/add_feature_transcript_limits_worker.nim">add_feature_transcript_limits_worker.nim</a> <span class="cf-hint badge-exp">Community</span></div>
-          <div class="cf-note">The same limits for Anthropic&#x27;s optional heavy-work utility process, which bundles its own copy of the session manager. Gated by an env var read at worker start and set by the main half, so with the switch off the worker is stock. Relies on the worker host forwarding the environment, which the Files quick open patch arranges; the build fails if that is ever missing</div>
+          <div class="cf-note">Passes the transcript and cache limits to the heavy-work worker only. Off preserves the original limits. The build checks the worker argument hook installed by Files quick open.</div>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_window_controls" data-tier="community">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/community/add_feature_window_controls.nim">add_feature_window_controls.nim</a> <span class="cf-hint badge-exp">Community</span></div>
@@ -1497,7 +1497,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_custom_models" data-tier="community">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/community/add_feature_custom_models.nim">add_feature_custom_models.nim</a> <span class="cf-hint badge-exp">Community</span></div>
-          <div class="cf-note">Adds models from Anthropic-compatible endpoints (DeepSeek, OpenRouter, a gateway, Anthropic&#x27;s API on your API credit) to the Code tab&#x27;s model picker, next to Anthropic&#x27;s. Sessions on them go to that provider with your key; the subscription and the Claude models are untouched, unlike 3P mode. The picker entries are added to claude.ai&#x27;s <code>/api/bootstrap</code> response, and a small local forwarder inside the app routes their requests (requests for Claude models pass through unchanged, and a Code session has either custom models or Remote Control, never both: Remote Control turned on in a session on a Claude model restarts it without custom models, and the switch <strong>Prefer Remote Control in new sessions</strong> makes new sessions start that way). Providers without a key, such as Ollama, are supported. Providers and models are managed in Settings → Extra → <strong>Models</strong>. Local Code sessions only. See <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/custom-models.md">custom-models.md</a></div>
+          <div class="cf-note">Adds <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/custom-models.md">custom models</a> to local Code. Claude starts direct by default. Custom models use a local forwarder. Instructions and named agents are separate opt-ins.</div>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_github_alerts" data-tier="community">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/community/add_feature_github_alerts.nim">add_feature_github_alerts.nim</a> <span class="cf-hint badge-exp">Community</span></div>
@@ -1519,15 +1519,15 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_extra_settings" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/core/add_feature_extra_settings.nim">add_feature_extra_settings.nim</a> <span class="cf-hint badge-core">Core: plumbing</span></div>
-          <div class="cf-note">The <strong>Extra</strong> group in the app&#x27;s own Settings dialog - Themes, Community Features, Cowork (Linux) (device key, TPM access and KVM access), Computer Use (its status and switches), Models (the custom models editor), Custom Shortcuts, Anthropic Features and <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/README.md#third-party--enterprise-inference">Deployment</a> - and the main-process half that reads and writes what those panels show. Also captures the app&#x27;s own relaunch primitive, so the restart these panels ask for runs the full quit-cleanup pass instead of killing the process. Also emits the shared IPC sender guard <code>js/sender_guard.js</code>, which every main-side IPC handler of ours consults</div>
+          <div class="cf-note">The <strong>Extra</strong> group in the app&#x27;s own Settings dialog - Themes, Community Features, Cowork (Linux) (device key, TPM access and KVM access), Computer Use (its status and switches), Models (the custom models editor), Custom Shortcuts, Anthropic Features and <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/README.md#third-party--enterprise-inference">Deployment</a> - and the main-process half that reads and writes what those panels show. Also captures the app&#x27;s own relaunch primitive, so the restart these panels ask for runs the full quit-cleanup pass instead of killing the process. Also emits the shared IPC sender guard <code>js/sender_guard.js</code>, which every main-side IPC handler of ours consults Maintenance opens the local <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/storage.md">Data and storage</a> window, which handles disk, cache, CLI and preference operations.</div>
         </div>
         <div class="cf-row pc-row" id="patch-add_feature_extra_settings_bridge" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/core/add_feature_extra_settings_bridge.nim">add_feature_extra_settings_bridge.nim</a> <span class="cf-hint badge-core">Core: plumbing</span></div>
-          <div class="cf-note">The narrow preload bridge the Extra panels talk through: one fixed channel per call, because the Settings dialog is remote code</div>
+          <div class="cf-note">Provides fixed settings methods. The isolated preload adds a virtual desktop button to eligible Code panes. Web content has no access to viewer frames, input or takeover controls.</div>
         </div>
         <div class="cf-row pc-row" id="patch-add_growthbook_overrides" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/core/add_growthbook_overrides.nim">add_growthbook_overrides.nim</a> <span class="cf-hint badge-core">Core: plumbing</span></div>
-          <div class="cf-note">Lets you <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/feature-flags.md">override Anthropic&#x27;s feature flags</a> from your own config file. Upstream has no local override mechanism - the flag cache is encrypted</div>
+          <div class="cf-note">Applies local <a href="https://github.com/hakanocturne/claude-desktop-next/blob/master/docs/en/feature-flags.md">feature flag overrides</a>. Hardware Buddy follows the server by default. Set <code>CLAUDE_ENABLE_HARDWARE_BUDDY=1</code> to enable its flag and Web Bluetooth.</div>
         </div>
         <div class="cf-row pc-row" id="patch-add_tool_path_resolver" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/core/add_tool_path_resolver.nim">add_tool_path_resolver.nim</a> <span class="cf-hint badge-core">Core: plumbing</span></div>
@@ -1565,7 +1565,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
       <div class="cf-list">
         <div class="cf-row pc-row" id="patch-enable_local_agent_mode" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/linux/enable_local_agent_mode.nim">enable_local_agent_mode.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
-          <div class="cf-note">Enables Claude Code and Local Agent Mode on the host; upstream reports them unavailable unless the platform is macOS or Windows. Also reports Computer Use as supported and rolled out (<code>computerUse</code>, <code>computerUseRollout</code>) to claude.ai, which otherwise hides the tools on accounts without a web rollout (Team, Enterprise)</div>
+          <div class="cf-note">Supplies three Linux capability entries for Code and Computer Use. Leaves Cowork and plugin detection to Desktop. Session, device and organization checks still apply.</div>
         </div>
         <div class="cf-row pc-row" id="patch-fix_app_quit" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/linux/fix_app_quit.nim">fix_app_quit.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
@@ -1613,7 +1613,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
         </div>
         <div class="cf-row pc-row" id="patch-fix_dock_bounce" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/linux/fix_dock_bounce.nim">fix_dock_bounce.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
-          <div class="cf-note">Stops the app demanding attention in the taskbar on KDE and GNOME, which is what upstream&#x27;s macOS dock bounce turns into. Scoped to the attention APIs only, so bringing the window to the front still works</div>
+          <div class="cf-note">Set <code>CLAUDE_SUPPRESS_WINDOW_ATTENTION=1</code> for persistent taskbar flashing on affected desktops. The default keeps Claude’s attention preference and starts no cleanup timer.</div>
         </div>
         <div class="cf-row pc-row" id="patch-fix_host_tool_paths_linux" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/linux/fix_host_tool_paths_linux.nim">fix_host_tool_paths_linux.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
@@ -1689,7 +1689,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
         </div>
         <div class="cf-row pc-row" id="patch-fix_second_instance_diag" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/linux/fix_second_instance_diag.nim">fix_second_instance_diag.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
-          <div class="cf-note">Records what happens when you launch Claude while it is already running - the argv that arrived, whether the compositor forwarded an activation token, and whether the window actually became visible and focused. Upstream logs nothing on that path, so a window that fails to come back leaves no evidence</div>
+          <div class="cf-note">When Claude is already running, records the argument count, whether an activation token arrived, and window visibility and focus. The diagnostic omits argument values, the working directory and the event payload.</div>
         </div>
         <div class="cf-row pc-row" id="patch-fix_sensitive_dirs_linux" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/linux/fix_sensitive_dirs_linux.nim">fix_sensitive_dirs_linux.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
@@ -1713,7 +1713,7 @@ chmod +x "./$file" &amp;&amp; "./$file"</span></pre>
         </div>
         <div class="cf-row pc-row" id="patch-fix_update_check_own_releases" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/linux/fix_update_check_own_releases.nim">fix_update_check_own_releases.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>
-          <div class="cf-note">The sidebar checks the Desktop version and package revision against the <a href="https://github.com/hakanocturne/claude-desktop-next/releases/latest">latest Next release</a>. Clicking “Update available” opens that release. “Restart to update” still works after a package manager upgrade, and <code>disableAutoUpdates</code> is respected.</div>
+          <div class="cf-note">The sidebar checks the Desktop version and package revision against the <a href="https://github.com/hakanocturne/claude-desktop-next/releases/latest">latest Next release</a>. Clicking “Update available” opens that release. “Restart to update” still works after a package manager upgrade, and <code>disableAutoUpdates</code> is respected. Set <code>CLAUDE_NEXT_DISABLE_UPDATE_CHECK=1</code> to skip automatic requests and keep manual checks.</div>
         </div>
         <div class="cf-row pc-row" id="patch-fix_updater_state_linux" data-tier="core">
           <div class="cf-title"><a class="pc-name" href="https://github.com/hakanocturne/claude-desktop-next/blob/master/patches/linux/fix_updater_state_linux.nim">fix_updater_state_linux.nim</a> <span class="cf-hint badge-default">Core: Linux fix</span></div>

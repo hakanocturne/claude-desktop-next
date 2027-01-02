@@ -48,6 +48,8 @@
   scrollbar-gutter: stable;
   container: cdbx-pane / inline-size;
   padding: var(--cds-pad-lg, 16px);
+  scrollbar-width: thin;
+  scrollbar-color: var(--cds-alpha-3, var(--cdbx-ring)) transparent;
   color: var(--cds-text-primary, inherit);
   font-family: var(--cds-font-sans, inherit);
   font-size: var(--cds-font-size-body, 14px);
@@ -56,8 +58,22 @@
 }
 
 .cdbx-panel *,
+.cdbx-panel *::before,
 .cdbx-panel *::after {
   box-sizing: border-box;
+}
+
+.cdbx-panel .cdbx-sr-only {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
 }
 
 .cdbx-panel :where(button, [role="button"], summary, a):focus-visible {
@@ -75,10 +91,24 @@
 }
 
 .cdbx-sub {
-  margin: 0 0 var(--cds-gap-md, 16px);
+  margin: 4px 0 var(--cds-gap-xs, 8px);
   color: var(--cdbx-muted);
-  font-size: var(--cds-font-size-footnote, 13px);
-  line-height: var(--cds-leading-footnote, 18px);
+  text-wrap: pretty;
+}
+
+.cdbx-filter-top, .cdbx-cus-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--cds-gap-xs, 8px);
+}
+.cdbx-filter-top .cdbx-h1, .cdbx-cus-top .cdbx-h1 { margin: 0; }
+.cdbx-filter-top .cdbx-search {
+  width: min(100%, 20em);
+  min-height: var(--cds-h-control--sm, 28px);
+  padding-block: 4px;
+  margin: 0;
 }
 
 .cdbx-path,
@@ -111,25 +141,59 @@
 .cdbx-search,
 .cdbx-input,
 .cdbx-area {
+  appearance: none;
   min-width: 0;
   max-width: 100%;
   font: inherit;
-  color: inherit;
+  color: var(--cds-text-primary, inherit);
+  caret-color: var(--cdbx-accent);
   background: var(--cds-fill-field, var(--cdbx-fill));
   border: 0;
   border-radius: var(--cdbx-radius);
   box-shadow: inset 0 0 0 1px var(--cdbx-ring);
-  padding: 6px var(--cds-pad-md, 12px);
+  padding: 6px 10px;
 }
 
 .cdbx-search,
 .cdbx-input {
-  min-height: var(--cds-h-control, 32px);
+  min-height: var(--cds-h-control--sm, 28px);
+  padding-block: 4px;
+}
+
+:is(.cdbx-search, .cdbx-input, .cdbx-area)::placeholder {
+  color: var(--cds-text-placeholder, var(--cdbx-muted));
+}
+
+:is(.cdbx-search, .cdbx-input, .cdbx-area):enabled:hover:not(:focus) {
+  box-shadow: inset 0 0 0 1px var(--cds-fill-field-hover-ring, var(--cdbx-ring));
+}
+
+.cdbx-input[type="number"] {
+  font-variant-numeric: tabular-nums;
+}
+
+.cdbx-input::-webkit-inner-spin-button {
+  opacity: 0;
+}
+
+.cdbx-input:enabled:is(:hover, :focus)::-webkit-inner-spin-button {
+  opacity: 1;
 }
 
 .cdbx-search {
   width: 100%;
   margin-bottom: var(--cds-gap-sm, 12px);
+}
+
+.cdbx-search::-webkit-search-cancel-button {
+  appearance: none;
+  width: .85em;
+  height: .85em;
+  margin-inline-start: 6px;
+  background: var(--cdbx-muted);
+  clip-path: polygon(8% 0, 50% 42%, 92% 0, 100% 8%, 58% 50%, 100% 92%, 92% 100%,
+    50% 58%, 8% 100%, 0 92%, 42% 50%, 0 8%);
+  cursor: pointer;
 }
 
 .cdbx-empty {
@@ -160,12 +224,17 @@
   margin-top: var(--cds-gap-lg, 28px);
 }
 
-.cdbx-panel .cdbx-search + .cdbx-group,
+.cdbx-panel .cdbx-filter-top + .cdbx-sub + .cdbx-group,
 .cdbx-panel .cdbx-cus-status + .cdbx-cus-section {
-  margin-top: var(--cds-gap-sm, 12px);
+  margin-top: var(--cds-gap-md, 16px);
 }
 
-.cdbx-grouphdr + .cdbx-sub,
+.cdbx-panel .cdbx-cus-section + .cdbx-cus-section,
+.cdbx-panel .cdbx-group + .cdbx-group,
+.cdbx-panel .cdbx-group-sub {
+  margin-top: var(--cds-gap-xl, 40px);
+}
+
 .cdbx-h1 + .cdbx-sub:has(+ .cdbx-row) {
   margin-bottom: 4px;
 }
@@ -336,6 +405,14 @@
   max-width: 100%;
 }
 
+.cdbx-row-aside:empty { display: none; }
+.cdbx-row-main > .cdbx-id { display: block; }
+.cdbx-row-main > :is(.cdbx-id, .cdbx-label) { text-wrap: pretty; }
+.cdbx-panel .cdbx-temperature { width: auto; min-width: 9em; }
+.cdbx-delay .cdbx-btn { margin: 0; }
+.cdbx-delay .cdbx-input { width: 8em; }
+.cdbx-delay .cdbx-note:not(.cdbx-sr-only) { flex-basis: 100%; text-align: end; }
+
 .cdbx-id,
 .cdbx-label,
 .cdbx-mode-now {
@@ -403,8 +480,6 @@
   gap: 8px;
 }
 
-.cdbx-row-aside:empty { display: none; }
-
 :is(.cdbx-row-aside, .cdbx-cus-top, .cdbx-models-actions, .cdbx-jira-actions, .cdbx-sc-foot, .cdbx-sec-h) .cdbx-btn {
   margin-top: 0;
 }
@@ -440,7 +515,7 @@
   content: "";
   position: absolute;
   top: 2px;
-  left: 2px;
+  inset-inline-start: 2px;
   width: calc(var(--cdbx-track) - 4px);
   height: calc(var(--cdbx-track) - 4px);
   border-radius: 50%;
@@ -460,9 +535,21 @@
   transform: translateX(calc(.8 * var(--cdbx-track)));
 }
 
+.cdbx-switch[aria-checked="true"]:dir(rtl)::after {
+  transform: translateX(calc(-.8 * var(--cdbx-track)));
+}
+
 .cdbx-switch:disabled {
   cursor: not-allowed;
   opacity: var(--cds-opacity-disabled, 0.4);
+}
+
+@media (forced-colors: active) {
+  .cdbx-switch { border: 1px solid ButtonText; }
+  .cdbx-switch::after { background: ButtonText; }
+  .cdbx-switch[aria-checked="true"] { background: Highlight; }
+  .cdbx-switch[aria-checked="true"]::after { background: HighlightText; }
+  .cdbx-panel :is(.cdbx-switch, .cdbx-seg-b):focus-visible { outline: 2px solid Highlight; }
 }
 
 /* The window transparency slider and percentage share one row. */
@@ -482,6 +569,38 @@
   margin: 0;
   cursor: pointer;
   accent-color: var(--cdbx-accent);
+}
+
+@media (forced-colors: none) {
+  .cdbx-range-input {
+    --cdbx-thumb: calc(var(--cds-h-control--sm, 28px) - 8px);
+    --cdbx-fill-to: calc((100% - var(--cdbx-thumb)) * var(--cdbx-range-fraction, 0) + var(--cdbx-thumb) / 2);
+    --cdbx-direction: to right;
+    appearance: none;
+    height: var(--cds-h-control--sm, 28px);
+    border-radius: var(--cdbx-radius);
+    background: transparent;
+  }
+
+  .cdbx-range-input:dir(rtl) { --cdbx-direction: to left; }
+
+  .cdbx-range-input::-webkit-slider-runnable-track {
+    height: calc(100% - 4px);
+    border-radius: var(--cdbx-radius);
+    background: linear-gradient(var(--cdbx-direction),
+      var(--cds-slider-fill, var(--cdbx-accent)) var(--cdbx-fill-to),
+      var(--cds-slider-track, var(--cdbx-fill)) var(--cdbx-fill-to));
+  }
+
+  .cdbx-range-input::-webkit-slider-thumb {
+    appearance: none;
+    width: var(--cdbx-thumb);
+    height: 100%;
+    border-radius: var(--cdbx-radius);
+    background: var(--cds-slider-handle, white);
+    box-shadow: 0 0 0 1px var(--cds-slider-handle-shadow-outer, #0002),
+                0 0 12px var(--cds-slider-handle-shadow-depth, #0003);
+  }
 }
 
 .cdbx-range-input:disabled {
@@ -515,29 +634,35 @@
 .cdbx-seg {
   flex: none;
   display: flex;
+  max-width: 100%;
   padding: 2px;
   background: var(--cds-segmented-control-track, var(--cdbx-fill));
   border-radius: var(--cdbx-radius);
 }
 
 .cdbx-seg-b {
+  flex: 1 1 auto;
   min-width: 40px;
   min-height: calc(var(--cds-h-control--sm, 28px) - 4px);
   padding-inline: 8px;
   font: inherit;
   font-weight: var(--cds-font-weight-control, 500);
-  color: inherit;
+  color: var(--cdbx-muted);
   cursor: pointer;
   background: none;
   border: 0;
   border-radius: calc(var(--cdbx-radius) - 2px);
 }
 
-.cdbx-seg-b[aria-pressed="false"]:enabled:hover { background: var(--cdbx-fill); }
-.cdbx-seg-b[aria-pressed="true"] {
-  background: var(--cds-segmented-control-thumb, var(--cdbx-surface, Canvas));
-  box-shadow: 0 0 0 1px var(--cds-alpha-1, var(--cdbx-ring));
+.cdbx-seg-b[aria-pressed="false"]:enabled:hover {
+  color: inherit;
+  background: var(--cds-fill-ghost-hover, var(--cdbx-fill));
 }
+.cdbx-seg-b[aria-pressed="true"] {
+  color: inherit;
+  background: var(--cds-segmented-control-thumb, var(--cdbx-surface, Canvas));
+}
+.cdbx-seg-b[aria-pressed="true"]:not(:focus-visible) { box-shadow: var(--cds-shadow-sm, 0 1px 3px #0002); }
 
 .cdbx-seg-b[disabled] { cursor: progress; }
 
@@ -561,7 +686,46 @@
   cursor: pointer;
 }
 
-.cdbx-check input { accent-color: var(--cdbx-accent); }
+.cdbx-panel input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  vertical-align: middle;
+  cursor: pointer;
+  accent-color: var(--cdbx-accent);
+}
+
+@media (forced-colors: none) {
+  .cdbx-panel input[type="checkbox"] {
+    appearance: none;
+    width: var(--cds-checkbox, 16px);
+    height: var(--cds-checkbox, 16px);
+    border: 1px solid var(--cds-checkbox-edge, var(--cds-border-strong, color-mix(in srgb, currentColor 36%, transparent)));
+    border-radius: var(--cds-checkbox-radius, 4px);
+    background: transparent;
+  }
+
+  .cdbx-panel input[type="checkbox"]:enabled:not(:checked):hover {
+    border-color: var(--cds-checkbox-edge-hover, var(--cdbx-muted));
+  }
+
+  .cdbx-panel input[type="checkbox"]:checked {
+    background: var(--cdbx-accent);
+    border-color: transparent;
+  }
+
+  .cdbx-panel input[type="checkbox"]:checked:enabled:hover {
+    background: var(--cds-fill-accent-hover, var(--cdbx-accent));
+  }
+
+  .cdbx-panel input[type="checkbox"]:checked::after {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: var(--cds-on-accent, white);
+    clip-path: polygon(9% 51%, 19% 41%, 40% 62%, 80% 17%, 91% 26%, 41% 83%);
+  }
+}
 
 .cdbx-label {
   display: flex;
@@ -581,53 +745,192 @@
 
 .cdbx-input { width: min(100%, 260px); }
 
-/* Chromium uses the select's own surface to paint the menu in a separate
- * window. Keep both the closed control and the options opaque. */
+/* Keep a real select for keyboard navigation, option groups and live changes.
+ * Older renderers use the same opaque colours in the system picker. */
 .cdbx-select {
-  --cdbx-select-bg: var(--cds-surface-2, var(--cdbx-surface, Canvas));
-  appearance: none;
+  --cdbx-select-bg: var(--cds-surface-popover, var(--cdbx-surface, Canvas));
+  --cdbx-select-ink: var(--cds-text-primary, var(--cdbx-ink, CanvasText));
+  --cdbx-select-h: var(--cds-h-control--sm, 28px);
+  appearance: auto;
   field-sizing: content;
-  max-width: min(100%, 260px);
+  max-width: min(100%, 220px);
   min-width: 0;
-  min-height: var(--cds-h-control--sm, 28px);
-  padding: 4px 28px 4px 10px;
+  min-height: var(--cdbx-select-h);
+  padding: 4px 10px;
   font: inherit;
-  color: var(--cds-text-primary, var(--cdbx-ink, CanvasText));
-  background-color: var(--cdbx-select-bg);
-  background-image: linear-gradient(45deg, transparent 42%, var(--cdbx-muted) 43% 63%, transparent 64%),
-                    linear-gradient(-45deg, transparent 42%, var(--cdbx-muted) 43% 63%, transparent 64%);
-  background-repeat: no-repeat;
-  background-size: 5px 5px;
-  background-position: right 14px center, right 10px center;
-  border: none;
+  color: var(--cdbx-select-ink);
+  background: var(--cdbx-select-bg);
+  border: 0;
   border-radius: var(--cdbx-radius);
   cursor: pointer;
   text-overflow: ellipsis;
-  text-align-last: end;
+  text-align: start;
 }
+
+.cdbx-select:where(:only-child) { width: 220px; }
 
 .cdbx-select:enabled:hover {
   background-color: color-mix(in srgb, var(--cdbx-ink, CanvasText) 6%, var(--cdbx-select-bg));
 }
 
 .cdbx-select option {
-  background-color: var(--cdbx-select-bg);
-  color: var(--cds-text-primary, var(--cdbx-ink, CanvasText));
+  background: var(--cdbx-select-bg);
+  color: var(--cdbx-select-ink);
   text-align: start;
-  text-align-last: auto;
+}
+
+@supports (appearance: base-select) and selector(::picker(select)) {
+  @media (forced-colors: none) {
+    .cdbx-select,
+    .cdbx-select::picker(select) { appearance: base-select; }
+
+    .cdbx-select {
+      --cdbx-item-hover: var(--cds-fill-ghost-hover, var(--cdbx-fill));
+      --cdbx-item-selected: var(--cds-fill-ghost-selected, var(--cdbx-hover));
+      position: relative;
+      display: inline-block;
+      padding-inline-end: 32px;
+      overflow: hidden;
+      white-space: nowrap;
+    }
+
+    .cdbx-select, .cdbx-select:enabled:hover {
+      background-color: var(--cdbx-surface, Canvas);
+      background-image: linear-gradient(var(--cdbx-item-hover), var(--cdbx-item-hover));
+    }
+
+    .cdbx-select:enabled:hover:not(:open),
+    .cdbx-select option:checked {
+      background-image: linear-gradient(var(--cdbx-item-selected), var(--cdbx-item-selected));
+    }
+
+    .cdbx-select::picker-icon {
+      content: "";
+      position: absolute;
+      inset-inline-end: 12px;
+      top: calc(50% - 3px);
+      width: 10px;
+      height: 6px;
+      background: var(--cdbx-muted);
+      clip-path: polygon(0 16%, 10% 0, 50% 69%, 90% 0, 100% 16%, 50% 100%);
+    }
+
+    .cdbx-select::picker(select) {
+      --cdbx-inset: calc(var(--spacing, .25rem) * 1.5);
+      box-sizing: border-box;
+      width: anchor-size(width);
+      min-width: min(11rem, 95vi);
+      max-width: 95vi;
+      max-height: min(45vb, 24rem);
+      margin-block: 6px;
+      padding: var(--cdbx-inset);
+      border: 0;
+      border-radius: calc(var(--cdbx-radius) + var(--cdbx-inset));
+      background: var(--cdbx-select-bg);
+      color: var(--cdbx-select-ink);
+      box-shadow: 0 0 0 1px var(--cds-ring-color, var(--cdbx-divider)),
+                  var(--cds-shadow-popover, 0 8px 24px #0003, 0 2px 6px #0002);
+      overflow: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+      scroll-padding-block: var(--cdbx-inset);
+      text-align: start;
+      white-space: normal;
+    }
+
+    /* The menu can be wider than the current value. Keep its trailing
+     * edge on the control, and flip vertically before changing sides. */
+    :is(.cdbx-row-aside, .cdbx-row) > .cdbx-select::picker(select) {
+      position-area: block-end span-inline-start;
+      position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+    }
+
+    .cdbx-select optgroup {
+      margin-block-start: 4px;
+      padding-block-start: 4px;
+      border-top: var(--cdbx-line);
+      color: var(--cdbx-muted);
+      font-size: var(--cds-font-size-caption, 12px);
+    }
+
+    .cdbx-select option {
+      display: flex;
+      align-items: center;
+      gap: var(--cds-gap-xs, 8px);
+      min-height: var(--cdbx-select-h);
+      padding: 4px 10px;
+      border: 0;
+      border-radius: var(--cdbx-radius);
+      font-size: var(--cds-font-size-body, 14px);
+      font-weight: var(--cds-font-weight-control, 500);
+      line-height: var(--cds-leading-body, 20px);
+      white-space: normal;
+      overflow-wrap: anywhere;
+      cursor: pointer;
+    }
+
+    .cdbx-select option::checkmark {
+      content: "";
+      order: 1;
+      margin-inline-start: auto;
+      flex: none;
+      width: var(--cds-icon, 16px);
+      height: var(--cds-icon, 16px);
+      background: var(--cds-text-accent, var(--cdbx-accent));
+      clip-path: polygon(6% 51%, 12% 45%, 41% 73%, 87% 11%, 94% 16%, 42% 86%);
+    }
+
+    .cdbx-select option:not(:checked)::checkmark { visibility: hidden; }
+
+    .cdbx-select option:enabled:not(:checked):is(:hover, :focus-visible) {
+      background-image: linear-gradient(var(--cdbx-item-hover), var(--cdbx-item-hover));
+    }
+
+    .cdbx-select option:focus-visible {
+      outline: 1px solid var(--cdbx-accent);
+      outline-offset: -1px;
+    }
+  }
 }
 
 .cdbx-search:focus,
 .cdbx-input:focus,
+.cdbx-panel input[type="checkbox"]:focus-visible,
+.cdbx-range-input:focus-visible,
 .cdbx-select:focus-visible,
 .cdbx-area:focus {
-  outline: none;
+  outline: 2px solid transparent;
   box-shadow: var(--cdbx-focus);
 }
 
-.cdbx-jira-form { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; margin-top: 10px; }
-.cdbx-jira-field { display: flex; flex-direction: column; gap: 4px; width: 100%; max-width: 420px; }
-.cdbx-jira-field.cdbx-jira-wide { max-width: 640px; }
+.cdbx-jira-form { display: flex; flex-direction: column; gap: var(--dialog-gap); }
+.cdbx-jira-form .cdbx-state { flex: 1 1 180px; margin: 0; font: inherit; font-size: var(--cds-font-size-footnote, 13px); }
+.cdbx-dialog-drill {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: var(--cds-pad-md, 12px) 36px var(--cds-pad-md, 12px) var(--cds-pad-lg, 16px);
+  color: inherit;
+  background: none;
+  font: inherit;
+  border: 1px solid var(--cdbx-divider);
+  border-radius: calc(var(--cdbx-radius) + 4px);
+  cursor: pointer;
+  text-align: start;
+}
+.cdbx-dialog-drill:hover { background: var(--cdbx-fill); }
+.cdbx-dialog-drill::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 20px;
+  top: calc(50% - 3px);
+  width: 7px;
+  height: 7px;
+  border: solid var(--cdbx-muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
 .cdbx-jira-labelrow { position: relative; display: flex; align-items: center; gap: 6px; }
 .cdbx-jira-info { display: inline-flex; }
 .cdbx-jira-i { box-sizing: border-box; width: 16px; height: 16px; padding: 0; border: 1px solid currentColor; border-radius: 50%; background: transparent; color: var(--cdbx-ink, CanvasText); font: italic 600 10px/14px Georgia, serif; text-align: center; cursor: pointer; }
@@ -657,25 +960,222 @@
 .cdbx-jira-checks li::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: currentColor; vertical-align: 1px; }
 .cdbx-jira-checks li[data-state="not-checked"]::before { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
 .cdbx-jira-field :is(.cdbx-input, .cdbx-area) { width: 100%; }
-.cdbx-jira-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cdbx-jira-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.cdbx-jira-pop { max-height: min(27dvh, 180px); overflow: auto; overscroll-behavior: contain; }
 
-.cdbx-fold-btn { display: inline-flex; align-items: center; gap: 5px; }
-.cdbx-fold-chev { width: 12px; height: 12px; flex-shrink: 0; transition: transform 140ms ease; }
-.cdbx-fold-btn[aria-expanded="true"] .cdbx-fold-chev { transform: rotate(180deg); }
-.cdbx-fold-body {
-  flex: 1 1 100%;
-  width: 100%;
-  padding-top: var(--cds-pad-md, 12px);
-  border-top: var(--cdbx-line);
+/* Use the same popover surface and metrics as the settings dialog. */
+.cdbx-panel:has(.cdbx-dialog:modal) { overflow-y: hidden; }
+.cdbx-panel .cdbx-dialog:not([open]),
+.cdbx-dialog [hidden] { display: none !important; }
+.cdbx-panel .cdbx-dialog {
+  --dialog-inset: var(--cds-pad-xl, 24px);
+  --dialog-surface: var(--cds-surface-popover, light-dark(#fff, #303030));
+  --dialog-gap: var(--cds-gap-md, 16px);
+  pointer-events: auto;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
+  width: min(520px, 100% - 32px);
+  height: fit-content;
+  max-width: none;
+  max-height: calc(100dvh - max(2rem, 2 * var(--desktop-titlebar-inset, 0px)));
+  overflow: hidden;
+  font: inherit;
+  text-align: start;
+  color: var(--cds-text-primary, var(--cdbx-ink, CanvasText));
+  background: var(--dialog-surface);
+  border: 0;
+  outline: none;
+  border-radius: calc(var(--cdbx-radius) + .5rem);
+  box-shadow: inset 0 0 0 var(--cds-ring-inner, 1px) var(--cds-ring-color, var(--cdbx-divider)),
+    0 0 0 var(--cds-ring-outer, 0px) var(--cds-ring-color, var(--cdbx-divider)),
+    var(--cds-shadow-lg, 0 12px 36px rgb(0 0 0 / 20%));
+  -webkit-app-region: no-drag;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
 }
-.cdbx-fold-body[hidden] { display: none; }
-.cdbx-fold-body > .cdbx-jira-form { margin-top: 0; width: 100%; }
 
+.cdbx-dialog::backdrop { background: var(--cds-backdrop, rgb(0 0 0 / 48%)); }
+.cdbx-dialog:not([open]), .cdbx-dialog:not([open])::backdrop { pointer-events: none; }
 
+/* Keep the dialog and its backdrop in the top layer for the exit transition.
+ * Native close() still releases focus and the modal state immediately. */
+@media (prefers-reduced-motion: no-preference) {
+  .cdbx-panel .cdbx-dialog {
+    --cdbx-duration: var(--cds-dur-base, .2s);
+    --cdbx-ease-out: var(--cds-ease-out, cubic-bezier(.165, .84, .44, 1));
+    --cdbx-ease-fade: var(--cds-ease-fade, cubic-bezier(.1, 1.18, 0, 1));
+    opacity: 0;
+    scale: .98;
+    transition: opacity var(--cdbx-duration) var(--cdbx-ease-out),
+                scale var(--cdbx-duration) var(--cdbx-ease-out),
+                display var(--cdbx-duration) allow-discrete,
+                overlay var(--cdbx-duration) allow-discrete;
+  }
+  .cdbx-panel .cdbx-dialog[open] {
+    opacity: 1;
+    scale: 1;
+    transition-timing-function: var(--cdbx-ease-fade), var(--cdbx-ease-out);
+  }
+  .cdbx-panel .cdbx-dialog::backdrop {
+    opacity: 0;
+    transition: opacity var(--cdbx-duration) var(--cdbx-ease-out),
+                display var(--cdbx-duration) allow-discrete,
+                overlay var(--cdbx-duration) allow-discrete;
+  }
+  .cdbx-panel .cdbx-dialog[open]::backdrop { opacity: 1; }
+
+  @starting-style {
+    .cdbx-panel .cdbx-dialog[open] { opacity: 0; scale: .98; }
+    .cdbx-panel .cdbx-dialog[open]::backdrop { opacity: 0; }
+  }
+  .cdbx-panel .cdbx-dialog:where([data-reduce-motion="true"], [data-reduce-motion="true"] *) {
+    --cdbx-duration: 0s;
+  }
+}
+.cdbx-dialog-head,
+.cdbx-dialog-foot,
+.cdbx-dialog-labelrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--cds-gap-xs, 8px);
+}
+.cdbx-dialog-head {
+  flex: none;
+  padding: var(--cds-dialog-header-pad, 18px) var(--dialog-inset);
+}
+.cdbx-dialog-title {
+  min-width: 0;
+  margin: 0;
+  margin-inline-end: auto;
+  color: inherit;
+  font: inherit;
+  font-size: var(--cds-dialog-title-size, 20px);
+  line-height: var(--cds-dialog-title-leading, 28px);
+  font-weight: var(--cds-font-weight-header, 500);
+  outline: 0;
+  font-variation-settings: var(--cds-font-wght-header, inherit);
+}
+.cdbx-dialog-back,
+.cdbx-dialog-close {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  cursor: pointer;
+  width: var(--cds-h-control--sm, 28px);
+  aspect-ratio: 1;
+  padding: 0;
+  margin-inline-end: -6px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: var(--cdbx-radius);
+}
+.cdbx-dialog-back { margin-inline: -6px 0; }
+.cdbx-dialog-back:dir(rtl) svg { transform: scaleX(-1); }
+.cdbx-dialog-head button svg { width: 20px; height: 20px; }
+.cdbx-dialog-head button:enabled:hover { background: var(--cdbx-fill); }
+.cdbx-dialog-head button:disabled { cursor: progress; opacity: .5; }
+.cdbx-dialog-body {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--dialog-gap);
+  padding: 8px var(--dialog-inset) 5px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--cds-alpha-3, var(--cdbx-ring)) transparent;
+}
+.cdbx-dialog-body > * { flex-shrink: 0; }
+.cdbx-dialog-field, .cdbx-dialog .cdbx-jira-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--cds-gap-xs, 8px);
+  max-width: none;
+  width: 100%;
+}
+.cdbx-dialog-label, .cdbx-dialog label.cdbx-note {
+  margin: 0;
+  font: inherit;
+  color: inherit;
+}
+.cdbx-dialog-count {
+  color: var(--cdbx-muted);
+  font-size: var(--cds-font-size-caption, 12px);
+  font-variant-numeric: tabular-nums;
+}
+.cdbx-dialog :is(.cdbx-input, .cdbx-area) {
+  margin: 0;
+  width: 100%;
+  padding: 10px var(--cds-pad-md, 12px);
+  border-radius: calc(var(--cdbx-radius) + 2px);
+  font: inherit;
+}
+.cdbx-dialog .cdbx-area {
+  flex: none;
+  min-height: 6em;
+  max-height: 48dvh;
+  resize: vertical;
+  user-select: text;
+}
+.cdbx-dialog-hint {
+  color: var(--cdbx-muted);
+  font-size: var(--cds-font-size-footnote, 13px);
+  line-height: var(--cds-leading-footnote, 18px);
+}
+.cdbx-dialog-feedback {
+  flex: none;
+  color: var(--cds-text-danger, light-dark(#ad3324, #ff9b8a));
+  padding: var(--cds-gap-xs, 8px) var(--dialog-inset) 0;
+  max-height: 20dvh;
+  overflow: auto;
+  user-select: text;
+}
+.cdbx-dialog-feedback:empty { display: none; }
+.cdbx-dialog-feedback.cdbx-dialog-info { color: var(--cdbx-muted); }
+.cdbx-dialog-foot {
+  flex: none;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  padding: calc(var(--cds-dialog-footer-gap, 24px) - 5px) var(--dialog-inset) var(--dialog-inset);
+}
+.cdbx-dialog-foot .cdbx-btn { margin: 0; }
+.cdbx-dialog-foot .cdbx-primary {
+  color: var(--cds-on-primary, light-dark(white, #202020));
+  background: var(--cds-fill-primary, light-dark(#202020, #f2f2f2));
+}
+.cdbx-dialog-foot .cdbx-primary:enabled:hover {
+  background: var(--cds-fill-primary-hover, light-dark(#3d3d3d, #dedede));
+}
+.cdbx-dialog-foot .cdbx-destructive {
+  margin-inline-end: auto;
+  color: var(--cds-text-danger, light-dark(#ad3324, #ff9b8a));
+  background: var(--cds-bg-danger, color-mix(in srgb, currentColor 11%, transparent));
+}
+.cdbx-dialog-foot .cdbx-destructive:enabled:hover { background: color-mix(in srgb, currentColor 17%, transparent); }
+@media (max-height: 495px), (max-width: 479px) {
+  .cdbx-panel .cdbx-dialog {
+    --dialog-inset: var(--cds-pad-lg, 16px);
+    --dialog-gap: var(--cds-gap-sm, 12px);
+    width: min(520px, 100% - 20px);
+    max-height: calc(100dvh - 20px);
+  }
+  .cdbx-dialog-head { padding-block: 10px; }
+  .cdbx-dialog-title { font-size: var(--cds-font-size-heading, 15px); line-height: var(--cds-leading-heading, 20px); }
+  .cdbx-dialog-foot { padding-block: 10px 14px; }
+  .cdbx-dialog :is(.cdbx-input, .cdbx-area) { padding: 7px 9px; }
+  .cdbx-dialog .cdbx-area { max-height: 34dvh; }
+}
+
+.cdbx-panel input[type="checkbox"]:disabled,
+.cdbx-search:disabled,
+.cdbx-select option:disabled,
 .cdbx-input[disabled],
 .cdbx-select[disabled],
 .cdbx-area[disabled] {
@@ -683,6 +1183,9 @@
   cursor: not-allowed;
 }
 
+
+/* Multiline deployment fields share the first line with a possible Clear
+ * action. The editor needs the full width below the field description. */
 .cdbx-row-wide { flex-wrap: wrap; }
 
 .cdbx-areawrap {
@@ -690,6 +1193,7 @@
   flex: 1 1 100%;
   min-width: 0;
   align-items: flex-start;
+  justify-content: flex-end;
   gap: 8px;
 }
 
@@ -742,9 +1246,7 @@
 }
 
 /* --- Custom models panel ------------------------------------------------- */
-.cdbx-models-card,
-.cdbx-models-form,
-.cdbx-models-fetched {
+.cdbx-models-card {
   padding: 0 var(--cds-pad-md, 12px) var(--cds-pad-md, 12px);
   margin-top: var(--cds-gap-sm, 12px);
   border: 1px solid var(--cds-alpha-2, var(--cdbx-ring));
@@ -754,7 +1256,7 @@
 .cdbx-models-list:not(:empty) { border-top: var(--cdbx-line); }
 .cdbx-models-warn,
 .cdbx-models-off { color: var(--cds-text-warning, color-mix(in srgb, #e0a030 70%, currentColor)); }
-.cdbx-models-limits { margin-top: 0; }
+.cdbx-models .cdbx-models-limits { margin: 0 0 var(--cds-gap-sm, 12px); }
 .cdbx-models-limits ul { list-style: disc; }
 .cdbx-models-limits li + li { margin-top: 4px; }
 .cdbx-models-limits li::marker { color: var(--cds-alpha-4, currentColor); }
@@ -764,17 +1266,87 @@
 .cdbx-models-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding-top: 8px; }
 .cdbx-models-files { margin-top: 12px; }
 .cdbx-models-levels { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: flex-end; }
-.cdbx-models-level { font-size: var(--cds-font-size-footnote, 13px); }
-.cdbx-models-fetched {
+.cdbx-models-level {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  font-size: var(--cds-font-size-footnote, 13px);
+}
+.cdbx-dialog :is(.cdbx-models-form, .cdbx-models-fetched) { display: contents; }
+.cdbx-dialog-page {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 10px;
-  max-height: 360px;
-  overflow-y: auto;
+  gap: var(--dialog-gap);
+  min-width: 0;
 }
-.cdbx-models-fetched .cdbx-models-filter { margin-bottom: 6px; width: min(100%, 320px); }
+.cdbx-dialog .cdbx-models-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 0;
+  border: 0;
+}
+.cdbx-dialog .cdbx-models-field .cdbx-row-main { display: contents; }
+.cdbx-dialog .cdbx-models-field .cdbx-row-aside {
+  grid-row: 2;
+  max-width: 100%;
+  justify-content: flex-start;
+}
+.cdbx-dialog .cdbx-models-field .cdbx-note {
+  grid-row: 3;
+  margin-top: 0;
+  font-size: var(--cds-font-size-footnote, 13px);
+  line-height: var(--cds-leading-footnote, 18px);
+}
+.cdbx-dialog .cdbx-models-field:has(> .cdbx-row-aside > input[type="checkbox"]) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  row-gap: 4px;
+}
+.cdbx-dialog .cdbx-models-field .cdbx-row-aside:has(> input[type="checkbox"]) { grid-area: 1 / 2 / 3; }
+.cdbx-dialog .cdbx-models-field:has(> .cdbx-row-aside > input[type="checkbox"]) .cdbx-note { grid-row: 2; }
+.cdbx-dialog .cdbx-models-field .cdbx-select {
+  min-height: var(--cds-h-control, 32px);
+  background-color: var(--dialog-surface);
+  background-image: linear-gradient(var(--cds-fill-field, var(--cdbx-fill)), var(--cds-fill-field, var(--cdbx-fill)));
+  outline-offset: 1px;
+}
+.cdbx-dialog .cdbx-models-field .cdbx-select:hover {
+  background-image: linear-gradient(var(--cdbx-hover), var(--cdbx-hover));
+}
+@media (forced-colors: none) {
+  .cdbx-dialog .cdbx-models-field input[role="switch"] {
+    --track: var(--cds-switch-h, 20px);
+    width: calc(var(--track) * 1.8);
+    height: var(--track);
+    padding: 2px;
+    border: 0;
+    border-radius: 99px;
+    background: var(--cds-switch-track, color-mix(in srgb, currentColor 20%, transparent));
+  }
+  .cdbx-dialog .cdbx-models-field input[role="switch"]:checked { background: var(--cdbx-accent); }
+  .cdbx-dialog .cdbx-models-field input[role="switch"]::after {
+    content: "";
+    display: block;
+    clip-path: none;
+    width: calc(var(--track) - 4px);
+    height: calc(var(--track) - 4px);
+    background: var(--cds-switch-knob, white);
+    box-shadow: var(--cds-shadow-sm, 0 1px 3px rgb(0 0 0 / 18%));
+    border-radius: 50%;
+  }
+  .cdbx-dialog .cdbx-models-field input[role="switch"]:checked::after { margin-inline-start: auto; }
+}
+.cdbx-dialog .cdbx-models-levels { justify-content: flex-start; }
+.cdbx-dialog .cdbx-models-levels .cdbx-btn { margin: 0; }
+.cdbx-models-fetched .cdbx-dialog-page { gap: 0; }
+.cdbx-models-fetched .cdbx-models-filter { margin-block: 12px 6px; }
+.cdbx-models-fetched .cdbx-models-level { padding-block: 10px; font-size: inherit; }
+.cdbx-models-fetched .cdbx-models-level + .cdbx-models-level { border-top: var(--cdbx-line); }
+.cdbx-dialog .cdbx-models-level[hidden] { display: none; }
 .cdbx-models-testline { margin-top: 4px; }
+.cdbx-models-test-model { max-width: min(100%, 200px); }
 .cdbx-models-field .cdbx-models-agent-prompt { width: 100%; max-width: 100%; min-height: 72px; }
 .cdbx-models-announce {
   margin-top: 8px;
@@ -810,16 +1382,118 @@
   background: color-mix(in srgb, currentColor 9%, transparent);
 }
 
+/* Updates and diagnostics */
+.cdbx-maintenance .cdbx-row-aside { overflow-wrap: anywhere; }
+.cdbx-maintenance .cdbx-sec-h > .cdbx-btn { margin-inline-start: auto; }
+.cdbx-maintenance .cdbx-cus-what { padding-block: 4px; }
+.cdbx-maintenance .cdbx-cus-what > summary { color: var(--cdbx-muted); }
+.cdbx-maintenance .cdbx-release-notes {
+  max-height: 14em;
+  overflow: auto;
+  white-space: pre-wrap;
+  user-select: text;
+}
+.cdbx-transfer:not(:empty) { margin-top: 12px; border-top: var(--cdbx-line); }
+.cdbx-transfer-bar {
+  width: 100%;
+  height: 6px;
+  border: 0;
+  border-radius: 999px;
+  accent-color: var(--cdbx-accent);
+}
+@media (forced-colors: none) {
+  .cdbx-transfer-bar[value] { appearance: none; }
+  .cdbx-transfer-bar::-webkit-progress-bar { background: var(--cdbx-fill); border-radius: inherit; }
+  .cdbx-transfer-bar::-webkit-progress-value { background: var(--cdbx-accent); border-radius: inherit; }
+}
+.cdbx-transfer-size { text-align: end; font-variant-numeric: tabular-nums; }
+.cdbx-maintenance :is(.cdbx-code, .cdbx-state) { user-select: text; }
+
 /* --- Computer Use on a background display -------------------------------- *
  * The setup page in the Computer Use panel. Rows wrap their buttons
  * under the text on a narrow dialog, and commands and screenshots never
  * widen the panel: code wraps, images scale down.
  */
-.cdbx-cubg-back { margin: 0 0 8px; }
+/* The official back row can arrive after the panel is shown. Only hide
+ * its branch, never the settings title bar, close control or navigation. */
+[data-cdbx-page-stack] > :is(
+  [data-drill-in-back], [data-item-page-back], [data-testid="customize-dialog-crumb-bar"],
+  :has([data-drill-in-back], [data-item-page-back], [data-testid="customize-dialog-crumb-bar"]),
+  :has([role="group"][aria-labelledby] > :is(button, a) + [aria-hidden="true"] > .truncate[id])
+):not(.cdbx-panel, [data-cdbx-page-stack], nav, [data-testid="settings-top-row"], [data-cds-header-close],
+  :has([data-cds-header-close], [data-testid="dialog-close"], [data-testid="settings-nav-row"])) {
+  display: none !important;
+}
+
+.cdbx-panel:has(> .cdbx-trail) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+  padding: 0;
+}
+.cdbx-trail {
+  display: flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+  gap: var(--cds-gap-sm, 12px);
+  color: var(--cds-text-primary, inherit);
+}
+.cdbx-panel > .cdbx-trail {
+  padding: var(--cds-pad-lg, 16px) var(--cds-pad-lg, 16px) 0;
+}
+.cdbx-trail-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--cds-h-control--sm, 28px);
+  min-width: 0;
+  max-width: 58%;
+  margin: 0 -8px;
+  padding: 4px 8px;
+  border: none;
+  border-radius: var(--cdbx-radius);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.cdbx-trail-back:hover { background: var(--cds-fill-ghost-hover, var(--cdbx-fill)); }
+.cdbx-trail-back svg { flex: none; width: var(--cds-icon, 16px); height: var(--cds-icon, 16px); }
+.cdbx-trail-back:dir(rtl) svg { transform: scaleX(-1); }
+.cdbx-trail-separator { color: var(--cdbx-muted); }
+.cdbx-trail-back span,
+.cdbx-trail-current {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.cdbx-subpage {
+  flex: 1;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  padding: var(--cds-pad-lg, 16px);
+}
+
 .cdbx-cubg .cdbx-row { flex-wrap: wrap; }
 .cdbx-cubg .cdbx-row-aside { flex-wrap: wrap; }
 .cdbx-cubg .cdbx-btn:disabled { opacity: 0.5; cursor: default; }
 .cdbx-cubg-locked { margin: 0 0 10px; }
+.cdbx-virtual {
+  margin-block: var(--cds-gap-sm, 12px);
+  border-block: var(--cdbx-line);
+}
+.cdbx-virtual > .cdbx-note:empty { display: none; }
+.cdbx-virtual > .cdbx-note { margin: 0 0 var(--cds-gap-sm, 12px); }
+.cdbx-virtual .cdbx-select { min-width: 132px; }
+.cdbx-virtual .cdbx-row-main { flex-basis: 235px; }
+.cdbx-virtual .cdbx-check { margin-top: 8px; font-size: 13px; }
+.cdbx-virtual .cdbx-row-aside { gap: 8px; max-width: 100%; }
+.cdbx-virtual .cdbx-virtual-backend { min-width: 180px; max-width: 100%; }
 .cdbx-cubg-cand + .cdbx-cubg-cand { border-top: var(--cdbx-line); }
 .cdbx-cubg-own { color: var(--cdbx-muted); }
 .cdbx-cubg-restr,
@@ -869,15 +1543,23 @@
  * line and an explanation, with only the actions that apply. Commands wrap
  * instead of widening the panel (.cdbx-cubg-code).
  */
-.cdbx-cus-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  margin-top: calc((var(--cds-leading-heading, 20px) - var(--cds-h-control--sm, 28px)) / 2);
-}
-.cdbx-cus-top .cdbx-h1 { margin: 0; }
 .cdbx-cus-row { flex-wrap: wrap; }
+.cdbx-cus-row .cdbx-cus-st {
+  vertical-align: middle;
+  line-height: var(--cds-leading-caption, 17px);
+  white-space: nowrap;
+}
+.cdbx-access { align-items: stretch; }
+.cdbx-access > .cdbx-note { margin: 0; }
+.cdbx-access-action { min-width: 0; }
+.cdbx-access-action > .cdbx-btn { display: block; margin-inline-start: auto; }
+.cdbx-access-action > .cdbx-cus-sec {
+  padding: var(--cds-pad-md, 12px);
+  margin: 4px 0 var(--cds-gap-sm, 12px);
+  background: var(--cds-bg-warning-muted, var(--cdbx-fill));
+  border-radius: var(--cdbx-radius);
+  color: var(--cds-text-primary, inherit);
+}
 .cdbx-cus-wait { display: flex; align-items: center; gap: 8px; }
 .cdbx-spin {
   flex: none; width: 12px; height: 12px; box-sizing: border-box; border-radius: 50%;
@@ -891,10 +1573,13 @@
 }
 .cdbx-cus-fact {
   margin-top: 4px;
-  font-size: var(--cds-font-size-footnote, 13px);
+  color: var(--cdbx-muted);
   overflow-wrap: anywhere;
 }
-.cdbx-cus-sec { margin-top: 6px; }
+.cdbx-cus-fact + .cdbx-note {
+  font-size: var(--cds-font-size-footnote, 13px);
+  line-height: var(--cds-leading-footnote, 18px);
+}
 .cdbx-cus-cmd { margin-top: 6px; }
 .cdbx-cus-fail { margin-top: 6px; }
 .cdbx-cus-foot {
@@ -912,15 +1597,57 @@
 .cdbx-cus-help { margin: 8px 0 4px; }
 /* "What this does" under an Enable/Disable command: closed by default. */
 .cdbx-cus-what { margin-top: 6px; }
-.cdbx-cus-what > summary { cursor: pointer; user-select: none; }
+.cdbx-cus-what > summary {
+  display: flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  gap: 6px;
+  margin: 0;
+  border-radius: var(--cdbx-radius);
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  color: var(--cdbx-muted);
+}
+.cdbx-cus-what > summary::after {
+  content: "";
+  flex: 0 0 7px;
+  height: 7px;
+  margin: 0 4px 3px 1px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.cdbx-cus-what[open] > summary::after { transform: rotate(225deg); margin-block: 3px 0; }
+.cdbx-cus-what > summary:is(:hover, :focus-visible) { color: var(--cds-text-primary, inherit); }
+.cdbx-cus-what[open] > summary { margin-bottom: var(--cds-gap-xs, 8px); }
 .cdbx-cus-what > .cdbx-note { margin-top: 6px; }
 .cdbx-setting-details > summary {
   width: fit-content;
   color: var(--cdbx-muted);
   font-size: var(--cds-font-size-caption, 12px);
 }
-.cdbx-setting-details > summary:is(:hover, :focus-visible) { color: var(--cds-text-primary, inherit); }
 .cdbx-row:has(.cdbx-setting-details[open]) { align-items: flex-start; }
+.cdbx-info-button {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: text-bottom;
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  margin: 0 0 0 4px;
+  border-radius: 50%;
+  border: 0;
+  color: var(--cdbx-muted);
+  background: transparent;
+  cursor: pointer;
+}
+.cdbx-info-button svg { width: 16px; height: 16px; }
+.cdbx-info-button:hover { color: inherit; background: var(--cdbx-fill); }
+.cdbx-info-body .cdbx-note { margin-top: 0; color: inherit; line-height: 1.6; }
+.cdbx-panel .cdbx-dialog-title:focus { outline: none; }
+.cdbx-delay > .cdbx-btn[hidden] { display: none; }
 /* Custom Shortcuts panel (Settings -> Extra -> Custom Shortcuts). */
 .cdbx-sc-controls {
   gap: 8px;
@@ -996,10 +1723,7 @@
   color: color-mix(in srgb, #e0a030 85%, currentColor);
 }
 .cdbx-sc-sess {
-  padding: var(--cds-pad-md, 12px);
-  border-radius: var(--cdbx-radius);
-  background: var(--cdbx-fill);
-  font-size: var(--cds-font-size-footnote, 13px);
+  color: var(--cdbx-muted);
 }
 .cdbx-sc-cli {
   display: flex;
@@ -1014,6 +1738,7 @@
   gap: 8px;
   font-size: 12px;
 }
+.cdbx-sc-cli-row .cdbx-btn { margin: 0; flex-shrink: 0; }
 .cdbx-sc-cli-row code {
   font-size: 11px;
   padding: 2px 6px;
@@ -1056,6 +1781,8 @@
 }
 
 @container cdbx-pane (max-width: 28rem) {
+  .cdbx-filter-top .cdbx-search { width: 100%; }
+  .cdbx-delay .cdbx-note:not(.cdbx-sr-only) { text-align: start; }
   .cdbx-row, .cdbx-mode { flex-wrap: wrap; column-gap: 12px; }
   .cdbx-row-aside:not(:has(> .cdbx-switch)),
   .cdbx-row > .cdbx-select,
@@ -1065,6 +1792,10 @@
     justify-content: flex-start;
   }
   .cdbx-row-aside :is(.cdbx-input, .cdbx-select):only-child { width: 100%; max-width: 100%; }
+  .cdbx-row > .cdbx-row-aside:has(> .cdbx-dialog-trigger:only-child) {
+    flex-basis: auto;
+    justify-content: flex-end;
+  }
   .cdbx-label + .cdbx-id { display: block; margin: 4px 0 0; }
   .cdbx-select { text-align-last: start; }
   .cdbx-areawrap, .cdbx-cubg-code, .cdbx-sc-cli-row { flex-wrap: wrap; }
@@ -1075,7 +1806,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cdbx-switch, .cdbx-switch::after, .cdbx-fold-chev, .cdbx-toast { transition: none; }
+  .cdbx-switch, .cdbx-switch::after, .cdbx-toast { transition: none; }
 }
 
 .cdbx-panel .cdbx-hide { display: none !important; }

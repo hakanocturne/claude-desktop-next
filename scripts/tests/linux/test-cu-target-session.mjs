@@ -1207,6 +1207,198 @@ console.log("\n[final review LOW-3: an invalid target stays refused as invalid]"
   const req = () => ({ BrowserWindow: { getAllWindows: () => [] } });
   const call = (tool, input = {}) => fn({ platform: "linux", env: process.env }, req, {}, () => async () => ({}), {}, tool, input, {});
 
+  console.log("\n[managed desktop: private environment, pause and takeover]");
+  {
+    const selection = { enabled: true, kind: "managed", width: 1280, height: 800 };
+    const files = { "claude-desktop-extra.json": cfg(selection) };
+    const missing = makeRig("x11", files);
+    missing.reset();
+    const dead = await call("write_clipboard", { text: "never" });
+    check(dead.isError && missing.clip.length === 0 && missing.spawns.length === 0,
+      "a saved selection without a controller cannot fall back to the desktop");
+    const truncated = makeRig("x11", { "claude-desktop-extra.json": cfg(selection).slice(0, -3) });
+    truncated.reset();
+    check((await call("screenshot")).isError && !truncated.spawns.length && !truncated.dc.length,
+      "a truncated managed setting stays off the host display");
+
+    const dir = "/tmp/cutest/private";
+    const display = dir + "/wayland-1";
+    SOCKETS[display] = 97;
+    const env = {
+      HOME: dir + "/home", XDG_RUNTIME_DIR: dir, WAYLAND_DISPLAY: display,
+      DBUS_SESSION_BUS_ADDRESS: "unix:path=" + dir + "/bus", SWAYSOCK: dir + "/sway.sock"
+    };
+    const tracked = [];
+    let phase = "running", revision = 1, active = 0, busyDuringBatch = false;
+    function change(next) { phase = next; revision++; }
+    globalThis.__cdbVirtualDesktop = {
+      selected: () => true,
+      revision: () => revision,
+      refusal: () => phase === "running" ? null : "virtual desktop: " + phase,
+      enter() {
+        const error = this.refusal();
+        if (error) return { error };
+        active++;
+        return { release() { active--; } };
+      },
+      target: () => ({ managed: true, kind: "wlroots", display, env, revision }),
+      environment: overlay => ({ ...overlay, PATH: "/usr/bin:/bin" }),
+      bridge: () => "/res/wlroots-bridge",
+      track: child => tracked.push(child.pid)
+    };
+    try {
+      const r = makeRig("wlroots", files, {
+        env: { NIRI_SOCKET: "/run/user/1000/niri.sock", PATH: "/home/u/bin:/usr/bin", COWORK_SCREENSHOT_CMD: "host {FILE}",
+          WLROOTS_BRIDGE_BIN: "/home/u/bin/wlroots-bridge", DBUS_SESSION_BUS_ADDRESS: "unix:path=/host-bus" },
+        windows: launched => launched ? [GEDIT_WIN] : [], installed: ["/usr/bin/wl-copy", "/usr/bin/wl-paste"]
+      });
+      r.reset();
+      r.state.throwScreen = true;
+      check((await settle(r.ex.click(1, 2, "left", 1))).e?.message.includes("fresh screenshot"),
+        "a direct click requires a capture on this desktop");
+      const first = await call("screenshot");
+      check(!first.isError && first.content.some(b => b.type === "image"), "capture via the tool handler");
+      check(!(await call("left_click", { coordinate: [3, 3] })).isError, "input after a full screenshot");
+      await r.ex.writeClipboard("virtual text");
+      check(await r.ex.readClipboard() === "virtual text" && r.clip.length === 0, "private clipboard only");
+      check(r.ex.__axBridge() === null, "host accessibility bus unavailable on a managed desktop");
+      fakeClock(true);
+      try {
+        const app = await r.ex.openApp("gedit");
+        const spawn = r.spawns.find(s => s.kind === "spawn" && s.bin === "gedit");
+        check(app.action === "launched" && spawn?.opts.detached && spawn.opts.cwd === env.HOME && tracked.join() === "4242",
+          "the direct app runs in its own tracked process group");
+      } finally { fakeClock(false); }
+      check(r.spawns.every(s => {
+        const e = s.opts.env;
+        return e && e.HOME === env.HOME && e.PATH === "/usr/bin:/bin" && e.WAYLAND_DISPLAY === display &&
+          e.XDG_RUNTIME_DIR === dir && e.DBUS_SESSION_BUS_ADDRESS === env.DBUS_SESSION_BUS_ADDRESS &&
+          e.SWAYSOCK === env.SWAYSOCK && !e.NIRI_SOCKET && !e.DISPLAY && !e.KEEP_ME &&
+          (!s.bin.endsWith("-bridge") || s.raw === "/res/wlroots-bridge") && s.kind !== "execSync";
+      }) && r.screenCalls.length === 0 && r.dc.length === 0, "no host sockets, search path, screenshot command or display");
+
+      const self = { handleToolCall(st, tool, input, session) {
+        if (tool === "type") {
+          busyDuringBatch = active > 0;
+          change("manual");
+        }
+        return fn({ platform: "linux", env: process.env }, req, self, null, st, tool, input, session);
+      } };
+      r.reset();
+      const batch = await self.handleToolCall({}, "computer_batch", { actions: [
+        { action: "left_click", coordinate: [4, 4] }, { action: "type", text: "never" }, { action: "key", text: "Return" }
+      ] }, {});
+      check(batch.isError && busyDuringBatch && active === 0 && r.spawns.some(s => s.args.startsWith("pointer-click")) &&
+        !r.spawns.some(s => /^(type|key-sequence) /.test(s.args)), "takeover stops the batch and drains every lease");
+      for (const mode of ["manual", "paused", "stopped"]) {
+        change(mode);
+        r.reset();
+        const denied = await call("screenshot");
+        const write = await settle(r.ex.writeClipboard("never"));
+        const launch = await settle(r.ex.openApp("gedit"));
+        check(denied.isError && denied.content[0].text.includes(mode) && write.e && launch.e && active === 0 &&
+          !r.spawns.length && !r.clip.length, mode + ": local and direct executor calls are blocked");
+      }
+      change("running");
+      globalThis.__cuPinnedDisplay = 0;
+      const preview = await r.ex.screenshot({ displayId: 0 });
+      const marked = await r.ex.screenshot({ displayId: 0, isForPreview: true });
+      check(!!preview.base64 && !!marked.base64 && !active,
+        "a passive capture and a tagged preview both return a picture");
+      const stale = await call("left_click", { coordinate: [3, 3] });
+      check(stale.isError && !globalThis.__cuLastShot && globalThis.__cuPinnedDisplay === undefined &&
+        !r.spawns.some(s => s.args.startsWith("pointer-")), "preview frames cannot unlock input after a handoff");
+      check(!(await call("screenshot")).isError && !(await call("type", { text: "again" })).isError,
+        "a new screenshot restores input");
+      change("running");
+      const fresh = await r.ex.resolvePrepareCapture({ preferredDisplayId: 0 });
+      check(!!fresh.base64 && !(await settle(r.ex.click(3, 4, "left", 1))).e,
+        "an upstream prepared capture can establish the new reference too");
+      await r.ex.mouseDown();
+      check(globalThis.__cuMouseHeld === true, "the controller sees direct mouse button holds");
+      await r.ex.mouseUp();
+      check(!globalThis.__cuMouseHeld && !active, "mouseUp and completed actions release their state");
+      for (const value of [null, { ...selection, env: { DISPLAY: ":0" } }, { ...selection, width: 100 }]) {
+        files["claude-desktop-extra.json"] = cfg(value);
+        r.reset();
+        check((await call("screenshot")).isError && !r.spawns.length && !r.dc.length,
+          "a missing, forged or malformed selection cannot redirect a managed session");
+      }
+    } finally {
+      delete globalThis.__cdbVirtualDesktop;
+      delete SOCKETS[display];
+    }
+  }
+
+  console.log("\n[managed KVM: only guest commands, no host display or host PIDs]");
+  {
+    const selection = { enabled: true, kind: "managed", isolation: "kvm", width: 1280, height: 800 };
+    const files = { "claude-desktop-extra.json": cfg(selection) };
+    const requests = [];
+    let phase = "running", rev = 1, started = false, clip = "";
+    const app = { id: "org.xfce.mousepad", name: "Text Editor", command: "mousepad", aliases: ["mousepad"] };
+    const entry = { id: "700", desktop_file_name: app.id, resource_class: app.id, title: "guest document",
+      pid: process.pid, is_active: true, is_visible: true, geometry: { x: 0, y: 0, width: 1280, height: 800 } };
+    const desktop = globalThis.__cdbVirtualDesktop = {
+      selected: () => true, revision: () => rev, guestApps: () => [app],
+      getState: () => ({ isolation: "kvm", phase }),
+      refusal: () => phase === "running" ? null : "KVM stopped",
+      enter() { return this.refusal() ? { error: this.refusal() } : { release() {} }; },
+      target: () => ({ managed: true, kvm: true, kind: "wlroots", display: "KVM", revision: rev }),
+      async guestCall(args, revision) {
+        if (revision !== rev || phase !== "running") throw new Error("stale");
+        requests.push(args[0]);
+        switch (args[0]) {
+          case "screens": return [{ name: "KVM", id: "KVM", geometry: { x: 0, y: 0, width: 1280, height: 800 }, is_primary: true }];
+          case "doctor": return { contract: 1, backend_reachable: true, window_geometry: true, compositor: "sway", screenshot_mask: true };
+          case "open": started = args[1] === app.id; return { action: "launch_attempted" };
+          case "windows": return started ? [entry] : [];
+          case "zoom": return { base64: "AA:guest", width: 1280, height: 800 };
+          case "write-clipboard": clip = args[1]; return true;
+          case "read-clipboard": return clip;
+          default: return true;
+        }
+      }
+    };
+    try {
+      const rig = makeRig("x11", files, { env: { COWORK_SCREENSHOT_CMD: "host-command {FILE}" } });
+      const ex = rig.ex;
+      rig.state.throwScreen = true;
+      check(await ex.__targetCheck("request_access") === null && (await ex.listDisplays())[0].width === 1280, "KVM has a private display with no host socket");
+      check((await ex.listInstalledApps()).every(x => x.bundleId === app.id) && ex.resolveApp("mousepad")?.bundleId === app.id,
+        "only guest desktop entries are advertised");
+      check((await ex.openApp("https://example.invalid")).isError && (await ex.openApp("/bin/sh")).isError && !started,
+        "no URL, path or arbitrary host launcher");
+      await ex.openApp("mousepad");
+      check(started && (await ex.getFrontmostApp())?.bundleId === app.id, "a matching guest PID cannot be mistaken for the host");
+      check((await settle(ex.click(2, 2, "left", 1))).e?.message.includes("fresh screenshot"), "input still requires a model frame");
+      check(!(await call("screenshot")).isError, "the normal screenshot tool also works over the private link");
+      await ex.moveMouse(4, 4);
+      await ex.click(4, 4, "left", 1);
+      await ex.scroll(4, 4, 0, 1);
+      await ex.mouseDown();
+      await ex.mouseUp();
+      await ex.drag({ x: 1, y: 2 }, { x: 5, y: 6 });
+      await ex.key("Return", 1);
+      await ex.type("guest");
+      await ex.writeClipboard("private");
+      check(await ex.readClipboard() === "private" && ["zoom", "key-sequence", "type", "pointer-move", "pointer-click",
+        "pointer-drag", "pointer-scroll", "left-mouse-down", "left-mouse-up"].every(k => requests.includes(k)),
+        "input, gestures and clipboard use the guest connection");
+      for (const bad of [{ ...selection, isolation: "sway" }, { ...selection, network: true }, { ...selection, isolation: "bad" },
+                         { ...selection, display: ":0" }, { ...selection, env: { HOME: "/tmp" } }]) {
+        files["claude-desktop-extra.json"] = cfg(bad);
+        tick();
+        check(!!await ex.__targetCheck("screenshot"), "invalid or changed guest selection fails closed");
+      }
+      files["claude-desktop-extra.json"] = cfg(selection);
+      phase = "stopped"; rev++;
+      check((await call("left_click", { coordinate: [1, 1] })).isError && !!desktop.refusal(), "stopped guest blocks input");
+      check(!rig.spawns.length && !rig.dc.length && !rig.clip.length && !rig.screenCalls.length,
+        "no host process, screenshot, clipboard or monitor enumeration was used");
+    } finally { delete globalThis.__cdbVirtualDesktop; }
+  }
+
   console.log("\n[BLOCKER: switch turned on after startup, no lock hook -> the next tool call hits the target]");
   {
     const files = {};

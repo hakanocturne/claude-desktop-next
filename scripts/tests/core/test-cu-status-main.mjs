@@ -1722,6 +1722,65 @@ section("Cowork (Linux): win32 refusals");
      "System info channels answer Linux only on win32", J(sysOuts));
 }
 
+section("Maintenance: profile CLI selection and the shareable diagnostics report");
+{
+  const home = "/home/private-user";
+  const data = home + "/.config/Claude";
+  const cache = data + "/claude-code";
+  const build = cache + "/2.1.10/abcd0123abcd";
+  const env = { PATH: home + "/.local/bin", XDG_CURRENT_DESKTOP: "private-desktop", XDG_SESSION_TYPE: "wayland" };
+  const binaries = new Set([env.PATH + "/claude", build + "/claude", cache + "/2.1.9/claude"]);
+  const dirs = new Map([[cache, ["2.1.9", "2.1.10", "2.1.11"]], [cache + "/2.1.10", ["abcd0123abcd"]]]);
+  const files = {
+    async readdir(dir) { return (dirs.get(dir) || []).map(name => ({ name, isDirectory: () => true })); },
+    async lstat(file) { return { isFile: () => binaries.has(join(dirname(file), "claude")), mtimeMs: 1 }; },
+    async stat(file) { return { isFile: () => binaries.has(file), isSocket: () => false }; },
+    async access(file) { if (!binaries.has(file)) throw new Error("private-missing"); }
+  };
+  const modules = {
+    "node:fs/promises": files, "node:fs": { constants: { X_OK: 1 } },
+    "node:os": { homedir: () => home }, "node:path": require2("node:path")
+  };
+  const exports = {};
+  vm.runInNewContext(readFileSync(join(ROOT, "js/maintenance/diagnostics.js"), "utf8"), {
+    exports, setTimeout, clearTimeout, process: { env, versions: { electron: "45.8.2" } },
+    require(name) {
+      if (!Object.hasOwn(modules, name)) throw new Error("Unexpected diagnostics dependency: " + name);
+      return modules[name];
+    }
+  });
+  const calls = [];
+  const options = {
+    electron: { app: { getPath: () => data }, safeStorage: { getSelectedStorageBackend: () => "basic_text" } },
+    readStatus(mode, sender) {
+      calls.push([mode, sender]);
+      const row = { status: "ok", fact: "private-log-line" };
+      return { rows: { tpm: row, cloud: row, desktop: row }, actions: { command: "private-command" },
+        screenshots: { backend: "private-backend" } };
+    },
+    virtualStatus: () => ({ state: { selected: true }, missing: ["sway", "private-tool"] }),
+    quickWriteStatus: () => { throw new Error("private-error"); }
+  };
+  const diagnostics = exports.createDiagnostics(options);
+  const [one, again] = await Promise.all([diagnostics.inspect("1p", "main"), diagnostics.inspect("1p", "main")]);
+  const three = await diagnostics.inspect("3p", "local");
+  const level = (report, id) => report.checks.find(item => item.id === id)?.level;
+  ok(one === again && J(calls) === '[["1p","main"],["3p","local"]]', "coalesce reads within a mode and preserve sender");
+  ok(one.cli.source === "desktop" && one.cli.version === "2.1.10" && one.cli.available &&
+    one.cli.path === "~/.config/Claude/claude-code/2.1.10/abcd0123abcd/claude" && one.cli.systemPath === "~/.local/bin/claude",
+    "choose published versions numerically, skip incomplete installs and keep the PATH copy separate");
+  ok(["tpm", "cloud"].every(id => level(one, id) === "ok" && level(three, id) === undefined), "only 1P reports device registration");
+  ok(level(one, "quickWrite") === "unknown" && level(one, "desktop") === "ok" && level(one, "keyring") === "warn",
+    "a failed probe leaves unrelated checks intact");
+  ok(!J([one, three]).includes("private-") && one.checks.some(c => c.id === "virtual" && c.detail === "sway"),
+    "only allowlisted details survive, excluding raw paths, errors and commands");
+  env.CLAUDE_CODE_LOCAL_BINARY = "/private-workspace/bin/claude";
+  binaries.add(env.CLAUDE_CODE_LOCAL_BINARY);
+  const overridden = await exports.createDiagnostics(options).inspect("1p", "main");
+  ok(overridden.cli.source === "override" && overridden.cli.available && overridden.cli.version === null &&
+    !J(overridden).includes("private-"), "a custom CLI takes precedence without exposing the workspace or guessing its version");
+}
+
 server.close();
 rmSync(base, { recursive: true, force: true });
 console.log(`\n${pass} passed, ${fail} failed`);

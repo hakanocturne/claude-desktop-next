@@ -248,9 +248,13 @@ if (patchMissing || !existsSync(stub)) {
 
     console.log("\n[5] the patched preset, selector and request_access prefix resolve per session");
     check("preset marker lands exactly once", count(patched, PRESET_MARKER), 1);
+    check("workspace guidance still covers the two separated filesystems", count(patched, "**Separate filesystems.**"), 2);
+    check("no blanket statement about the absence of a sandbox", patched.includes("**Same filesystem.**"), false);
+    check("macOS request_access text still belongs to the macOS branch",
+      patched.includes(ACCESS_PRISTINE.slice(ACCESS_PRISTINE.indexOf("darwin:"), ACCESS_PRISTINE.indexOf("}[t.platform]"))), true);
     check("our X11 request_access sentence lands exactly once", count(patched, OUR_X11_ACCESS), 1);
     check("the 13f else-arm still carries the clean screenshot text",
-      /=([\w$]+)\.screenshotFiltering==="native"\?[\w$]+:\1\.screenshotFiltering==="mask"\?"[^"]*":\(process\.platform==="linux"\?\(globalThis\.__cdbCuConsent\?\.text\("screenshot"\)\|\|"Take a screenshot of the primary display\. All open windows are visible\."\):/.test(patched),
+      /=([\w$]+)\.screenshotFiltering==="native"\?[\w$]+:\1\.screenshotFiltering==="mask"\?"[^"]*":\(process\.platform==="linux"&&!globalThis\.__cuKwinMode\?\(globalThis\.__cdbCuConsent\?\.text\("screenshot"\)\|\|"Take a screenshot of the primary display\. All open windows are visible\."\):/.test(patched),
       true);
 
     const presetRe = /(?<![\w$.])([\w$]+)=\{screenshotFiltering:"native",platform:"linux"\},([\w$]+)=\{screenshotFiltering:"none",platform:"linux",hitTest:"none"\},([\w$]+)=([\w$]+)\(\)\?\2:process\.platform==="linux"\?\{screenshotFiltering:"none",platform:"linux"\}:\1,([\w$]+)=!\4\(\)/;
@@ -269,7 +273,7 @@ if (patchMissing || !existsSync(stub)) {
       const accessExpr = patched.slice(retIdx + ';return[{name:"request_access",description:'.length, accEnd);
       const tm = /\}\[([\w$]+)\.platform\]$/.exec(accessExpr);
       check("builder parameter name is recoverable from the prefix object", !!tm, true);
-      const shotM = /\{name:"screenshot",description:([\w$]+\+\(process\.platform==="linux"\?\(globalThis\.__cdbCuConsent\?\.text\("shotSuffix"\)\|\|"[^"]*"\):"[^"]*"\))/.exec(patched.slice(accEnd, accEnd + 40000));
+      const shotM = /\{name:"screenshot",description:([\w$]+\+\(process\.platform==="linux"&&!globalThis\.__cuKwinMode\?\(globalThis\.__cdbCuConsent\?\.text\("shotSuffix"\)\|\|"[^"]*"\):"[^"]*"\))/.exec(patched.slice(accEnd, accEnd + 40000));
       check("patched screenshot tool description is extractable", !!shotM, true);
       if (tm && shotM) {
         const tName = tm[1];

@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
+import { testNextStorage } from "../lib/next-storage.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 let pass = 0, fail = 0;
@@ -68,7 +69,7 @@ ok(calls[1][1] === "Answer in Portuguese." && calls[2][1] === null && calls[3][1
      "every model field is forwarded, context included: " + JSON.stringify(m));
   calls.length = 0;
   api.customModelsModelSet("ds", { id: "x" });
-  ok(calls[0][2].context === "" && calls[0][2].thinking === true && calls[0][2].vision === true && calls[0][2].webSearch === true,
+  ok(calls[0][2].agent === false && calls[0][2].context === "" && calls[0][2].thinking === true && calls[0][2].vision === true && calls[0][2].webSearch === true,
      "absent fields become their neutral values (empty context = the provider's)");
   calls.length = 0;
   api.customModelsModelSet("ds", "not an object");
@@ -118,6 +119,29 @@ ok(calls[1][1] === "Answer in Portuguese." && calls[2][1] === null && calls[3][1
   ok(calls.map((c) => c[0]).join(" ") === "cdb-cm:websearch-set cdb-cm:smallfast-set cdb-cm:provider-delete cdb-cm:model-delete cdb-cm:provider-test cdb-cm:models-list cdb-cm:effort-probe",
      "the other custom-models methods hit their fixed channels");
   ok(calls[0][1] === "" && calls[1][1] === "deepseek-flash" && calls[3][1] === "gw" && calls[3][2] === "m", "arguments are stringified");
+  ok(calls[4].length === 2, "a legacy provider check omits the model field");
+  calls.length = 0;
+  api.customModelsTest("gw", "second");
+  api.customModelsTest("gw", "");
+  ok(calls[0][2] === "second" && calls[1].length === 3 && calls[1][2] === "", "explicit model names include an empty selection");
+}
+{
+  calls.length = 0;
+  const untrusted = { url: "https://example.invalid/", destination: "/tmp/untrusted" };
+  api.maintenanceRead(untrusted); api.maintenanceInspect(untrusted); api.maintenanceCheck(untrusted);
+  api.maintenanceRelease("v1.2.3", untrusted); api.maintenanceDownload("v1.2.3-2", untrusted);
+  api.maintenanceCancel(7, untrusted); api.maintenanceReveal(8, untrusted);
+  api.maintenanceStorage("volume", untrusted);
+  api.maintenanceStorage("delete", untrusted);
+  api.maintenanceStorage(untrusted);
+  ok(JSON.stringify(calls) === JSON.stringify([
+    ["cdb-maintenance:read"], ["cdb-maintenance:inspect"], ["cdb-maintenance:check"],
+    ["cdb-maintenance:release", "v1.2.3"], ["cdb-maintenance:download", "v1.2.3-2"],
+    ["cdb-maintenance:cancel", 7], ["cdb-maintenance:reveal", 8], ["cdb-maintenance:storage", "volume"]
+  ]), "maintenance exposes fixed calls, never a caller-supplied URL or path");
+  ok(!Object.keys(api).some(k => /trashCli|guestFile|snapshot|exportPrefs|clearFiles/.test(k)),
+    "the web bridge has no disk, file, cleanup or restore methods");
+  if (process.platform === "linux") await testNextStorage(ok);
 }
 {
   calls.length = 0;
@@ -126,6 +150,10 @@ ok(calls[1][1] === "Answer in Portuguese." && calls[2][1] === null && calls[3][1
   ok(calls.map((c) => c[0]).join(" ") === "cdb-cm:subagent-set cdb-cm:announce-set cdb-cm:model-set", "the sub-agent methods hit their fixed channels");
   ok(calls[0][1] === "" && calls[1][1] === false, "subagent-set stringifies, announce-set is true only for true");
   const m = calls[2][2];
+  calls.length = 0;
+  api.customModelsDirectClaudeSet(true); api.customModelsDirectClaudeSet(false);
+  ok(JSON.stringify(calls) === '[["cdb-cm:direct-claude-set",true],["cdb-cm:direct-claude-set",false]]',
+     "direct subscription preference uses its own fixed channel");
   calls.length = 0;
   api.customModelsPreferRemoteControlSet(true); api.customModelsPreferRemoteControlSet("yes"); api.customModelsPreferRemoteControlSet(undefined);
   ok(calls.length === 3 && calls.every((c) => c[0] === "cdb-cm:prefer-rc-set") &&

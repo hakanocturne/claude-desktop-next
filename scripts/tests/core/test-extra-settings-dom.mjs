@@ -45,6 +45,7 @@ const PAGE_JS = readFileSync(join(ROOT, "js/extra_settings_page.js"), "utf8")
   .replace('"__CDB_EX_ZH__"', () => ZH_CATALOG);
 const SC_PAGE_JS = readFileSync(join(ROOT, "js/custom_shortcuts_page.js"), "utf8");
 const PAGE_CSS = readFileSync(join(ROOT, "js/extra_settings_page.css"), "utf8");
+const PANE_PRELOAD = readFileSync(join(ROOT, "js/virtual_desktop/pane_preload.js"), "utf8");
 
 const argv = process.argv.slice(2);
 const KEEP = argv.includes("--keep");
@@ -246,11 +247,11 @@ const FIXTURE_BARE = dialog(`
 const DRIVER = String.raw`
 var SVGNS = "http://www.w3.org/2000/svg";
 var ICON_SEL = '[data-cds="Icon"]';
-var LABELS = ["Themes", "Community", "Cowork (Linux)", "Computer Use", "Models", "Custom Shortcuts", "Anthropic", "Deployment"];
+var LABELS = ["Themes", "Community", "Cowork (Linux)", "Computer Use", "Models", "Custom Shortcuts", "Anthropic", "Deployment", "Maintenance"];
 // Upstream's nav column is narrow and truncates, so the long names are
 // shortened there and carried in a tooltip instead. The panels keep the full
 // name in their h1 - asserted in featuresPanel()/modelsPanel()/flagsPanel() below.
-var TOOLTIPS = { Community: "Community Features", "Cowork (Linux)": "Cowork on Linux", "Computer Use": "Computer Use on Linux", Models: "Custom models", Anthropic: "Anthropic Features" };
+var TOOLTIPS = { Community: "Community Features", "Cowork (Linux)": "Cowork on Linux", "Computer Use": "Computer Use on Linux", Models: "Custom models", Anthropic: "Anthropic Features", Maintenance: "Updates and diagnostics" };
 
 function navbox() { return document.getElementById("navbox"); }
 
@@ -400,7 +401,7 @@ async function featuresPanel(featuresItem) {
     const shown = cfgRows[0].querySelector(".cdbx-pathlink").textContent;
     ok(shown.endsWith("claude-desktop-extra.jsonc"),
        "and it is the .jsonc, like the other two panels: " + shown);
-    ok(/win over this page/.test(cfgRows[0].textContent),
+    ok(/Manual overrides take priority/.test(cfgRows[0].textContent),
        "worded as what that file does to these switches: " + cfgRows[0].textContent);
     ok(cfgRows[0] === panel.lastElementChild,
        "and it sits at the very bottom of the panel, as a footnote");
@@ -464,11 +465,9 @@ async function featuresPanel(featuresItem) {
     const noteLinks = links(cmRow.querySelector(".cdbx-note"));
     ok(noteLinks.length === 1 && noteLinks[0].textContent === LINK,
        "Custom models note: exactly one .cdbx-link reading " + LINK + " (" + noteLinks.length + ")");
-    ok(noteLinks.length === 1 && /^Adds models from .* set them up in $/.test(
-         cmRow.querySelector(".cdbx-note").firstChild.textContent) &&
-       /Applies live\.$/.test(cmRow.querySelector(".cdbx-note").textContent) &&
-       cmRow.querySelector(".cdbx-note").textContent.indexOf("set them up in " + LINK + ". Applies live.") > 0,
-       "the note text reads the same as before");
+    ok(noteLinks.length === 1 && cmRow.querySelector(".cdbx-note").textContent ===
+       "Use compatible models in Code with your own key. Configure them in " + LINK + ".",
+       "the short note keeps the user's own key requirement and the settings link");
     ok(noteLinks.length === 1 && (noteLinks[0].tagName === "BUTTON" || noteLinks[0].tagName === "A") &&
        noteLinks[0].tabIndex >= 0, "the link is focusable");
     ok(links(cmRow.querySelector(".cdbx-state")).length === 0, "configured: the state line carries no link");
@@ -551,68 +550,85 @@ async function featuresPanel(featuresItem) {
     await sleep(120);
   }
 
-  const instr = panel.querySelector('#cdbx-code-instructions');
-  ok(!!instr, "renders the Code session instructions editor");
-  if (instr) {
-    const row = instr.closest(".cdbx-row");
-    const foldBtn = row.querySelector(".cdbx-fold-btn");
-    const foldBody = document.getElementById("cdbx-code-instructions-body");
-    const save = Array.from(row.querySelectorAll("button")).find(function (b) { return b.textContent === "Save instructions"; });
-    ok(!!foldBtn && !!foldBody && foldBody.hidden === true && foldBtn.getAttribute("aria-expanded") === "false",
-       "instructions editor starts collapsed behind its Edit button");
-    ok(/off - sessions are Anthropic's \(limit 50000\)/.test(row.textContent), "instructions status is visible while collapsed");
-    foldBtn.click();
-    ok(foldBody.hidden === false && foldBtn.getAttribute("aria-expanded") === "true", "clicking Edit expands instructions editor");
-    ok(instr.value === "" && /off - sessions are Anthropic's/.test(row.textContent), "instructions default empty and say they are off");
-    ok(instr.maxLength === 50000 && /\(limit 50000\)/.test(row.textContent), "instructions editor adopts the 50000 limit on load");
-    ok(!!row.querySelector('label[for="cdbx-code-instructions"]'), "instructions editor has an accessible label");
-    ok(/Empty by default, which leaves sessions as Anthropic ships them/.test(row.textContent), "editor says empty equals upstream");
-    instr.value = "Answer in Portuguese.";
+  const typeText = function (field, value) {
+    field.value = value;
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const editText = function (id) {
+    const area = panel.querySelector("#" + id);
+    const row = area.closest(".cdbx-row");
+    const button = row.querySelector(".cdbx-dialog-trigger");
+    const dialog = document.getElementById(button.getAttribute("aria-controls"));
+    const save = dialog.querySelector(".cdbx-primary");
+    ok(dialog.tagName === "DIALOG" && !dialog.open && button.getAttribute("aria-haspopup") === "dialog" &&
+      !button.querySelector("svg") && !!document.getElementById(dialog.getAttribute("aria-labelledby")), id + " has a named native modal");
+    const before = [row.offsetHeight, panel.scrollTop];
+    button.click();
+    ok(dialog.matches(":modal") && document.activeElement === area && area.labels.length === 1, id + " opens focused on its labeled input");
+    ok(row.offsetHeight === before[0] && panel.scrollTop === before[1], id + " never shifts the underlying page");
+    ok(save.disabled && save.textContent === "Save changes", id + " waits for a change before saving");
+    return { row, area, button, dialog, save };
+  };
+  {
+    const { row, area, button, dialog, save } = editText("cdbx-code-instructions");
+    if (CSS.supports("transition-behavior", "allow-discrete") && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const style = getComputedStyle(dialog);
+      ok(style.transitionProperty.includes("opacity") && style.transitionProperty.includes("scale") &&
+         style.transitionDuration.split(",")[0] === "0.2s" && getComputedStyle(dialog, "::backdrop").transitionProperty.includes("opacity"),
+         "editor and backdrop inherit the desktop motion timings");
+      panel.setAttribute("data-reduce-motion", "true");
+      ok(getComputedStyle(dialog).transitionDuration.split(",")[0] === "0s" &&
+         getComputedStyle(dialog, "::backdrop").transitionDuration.split(",")[0] === "0s", "application reduced motion applies to both layers");
+      panel.removeAttribute("data-reduce-motion");
+    }
+    ok(area.maxLength === 50000 && dialog.querySelector(".cdbx-dialog-count").textContent === "0 / 50000" &&
+      !row.querySelector(".cdbx-state").textContent, "empty instructions show their limit inside the dialog only");
+    ok(/system instructions/.test(dialog.textContent) && /organization/.test(dialog.textContent) && /Leave blank/.test(dialog.textContent),
+      "the instruction editor explains prompt placement and default behavior");
+    typeText(area, "draft");
+    dialog.querySelector(".cdbx-dialog-cancel").click();
+    ok(!dialog.open && !area.value && !window.__instrCalls?.length && document.activeElement === button, "cancel discards a draft and returns focus");
+    button.click();
+    typeText(area, "Answer in Portuguese.");
     save.click(); save.click();
     await sleep(60);
-    ok(window.__instrCalls.length === 1 && window.__instrCalls[0] === "Answer in Portuguese.",
-       "instructions save sends the text once");
-    ok(/21 characters added to new Code sessions/.test(row.textContent) && /\(limit 50000\)/.test(row.textContent), "saved status reports the size and limit");
-    ok(!restartUp(row), "instructions apply without restart");
-    instr.value = "bad"; save.click(); await sleep(60);
-    ok(/Could not save the instructions/.test(row.textContent) && instr.value === "bad" && !save.disabled,
-       "failed save keeps the draft for retry");
-    instr.value = ""; save.click(); await sleep(60);
-    ok(window.__instrCalls[2] === "" && /off - sessions are Anthropic's/.test(row.textContent), "clearing turns it off");
-    foldBtn.click();
-    ok(foldBody.hidden === true && foldBtn.getAttribute("aria-expanded") === "false", "clicking Hide collapses instructions editor");
+    ok(!dialog.open && window.__instrCalls.length === 1 && window.__instrCalls[0] === "Answer in Portuguese.",
+      "a single write closes the instructions dialog");
+    ok(row.querySelector(".cdbx-state").textContent === "21 characters" && !restartUp(row), "instructions have a compact saved count");
+    button.click();
+    typeText(area, "bad"); save.click(); await sleep(60);
+    ok(dialog.open && /Could not save the instructions/.test(dialog.querySelector("[role=status]").textContent) &&
+      area.value === "bad" && !save.disabled, "failed save keeps the draft and error in the dialog");
+    typeText(area, ""); save.click(); await sleep(60);
+    ok(window.__instrCalls[2] === "" && !dialog.open && !row.querySelector(".cdbx-state").textContent, "clearing instructions restores the empty state");
   }
-
-  const author = panel.querySelector('#cdbx-autofix-authors');
-  ok(!!author, "renders trusted-author list editor");
-  if (author) {
-    const row = author.closest(".cdbx-row");
-    const foldBtn = row.querySelector(".cdbx-fold-btn");
-    const foldBody = document.getElementById("cdbx-autofix-authors-body");
-    const save = Array.from(row.querySelectorAll("button")).find(function (b) { return b.textContent === "Save trusted authors"; });
-    ok(!!foldBtn && !!foldBody && foldBody.hidden === true && foldBtn.getAttribute("aria-expanded") === "false",
-       "trusted-author editor starts collapsed behind its Edit button");
-    foldBtn.click();
-    ok(foldBody.hidden === false && foldBtn.getAttribute("aria-expanded") === "true", "clicking Edit expands trusted-author editor");
-    ok(author.value === "", "additional trust list defaults empty");
-    ok(!!row.querySelector('label[for="cdbx-autofix-authors"]'), "editor has an accessible label");
-    ok(/^Lets Auto-fix also handle PRs opened by other GitHub users or bots\./.test(row.querySelector(".cdbx-note").textContent) &&
-       /only the signed-in gh user counts/.test(row.textContent), "editor explains the scope in plain words");
-    author.value = "github.com/my-app[bot]\nghe.example/human";
+  {
+    const { row, area, button, dialog, save } = editText("cdbx-autofix-authors");
+    ok(!area.value && !row.querySelector(".cdbx-state").textContent, "the empty list has no zero count");
+    ok(/GitHub users and bots/.test(row.querySelector(".cdbx-note").textContent) &&
+      /only the signed-in gh user/.test(dialog.textContent) && /host\/login/.test(dialog.textContent), "the editor explains trust and the entry format");
+    typeText(area, "github.com/my-app[bot]\nghe.example/human");
     save.click(); save.click();
     await sleep(60);
-    ok(window.__authorCalls.length === 1 && window.__authorCalls[0].join(" ") === "github.com/my-app[bot] ghe.example/human",
-       "list save serializes identities and suppresses duplicate submissions");
-    ok(/2 additional trusted author/.test(row.textContent), "saved status reports exact list size");
-    ok(!restartUp(row), "list applies without restart");
-    author.value = ""; save.click(); await sleep(60);
+    ok(!dialog.open && window.__authorCalls.length === 1 && window.__authorCalls[0].join(" ") === "github.com/my-app[bot] ghe.example/human",
+      "list save serializes identities and suppresses duplicate submissions");
+    ok(/2 additional trusted author/.test(row.textContent) && !restartUp(row), "the author count updates without a restart");
+    button.click();
+    typeText(area, "draft");
+    const key = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    area.dispatchEvent(key);
+    ok(key.defaultPrevented && !dialog.open && button.isConnected && window.__authorCalls.length === 1,
+      "Escape closes only the author dialog and does not save");
+    button.click();
+    ok(area.value === "github.com/my-app[bot]\nghe.example/human", "reopening restores the saved version");
+    typeText(area, ""); save.click(); await sleep(60);
     ok(window.__authorCalls[1].length === 0, "empty save revokes additional authors");
-    author.value = "invalid"; save.click(); await sleep(60);
-    ok(/Could not save trusted authors/.test(row.textContent) && author.value === "invalid" && !save.disabled,
-       "failed save retains draft and reports error for retry");
-    author.value = "";
-    foldBtn.click();
-    ok(foldBody.hidden === true && foldBtn.getAttribute("aria-expanded") === "false", "clicking Hide collapses trusted-author editor");
+    button.click();
+    typeText(area, "invalid"); save.click(); await sleep(60);
+    ok(dialog.open && /Could not save trusted authors/.test(dialog.textContent) && area.value === "invalid" && !save.disabled,
+      "failed save retains the draft and reports an error for retry");
+    dialog.querySelector(".cdbx-dialog-close").click();
+    ok(!dialog.open && !area.value && window.__authorCalls.length === 3, "the close icon discards a rejected draft");
   }
 
   // --- Load large sessions in full: opt-in, NOT live, numbers shown but not edited
@@ -667,11 +683,9 @@ async function featuresPanel(featuresItem) {
       ok(afRow.parentElement.parentElement.firstElementChild.textContent === "Pull requests",
          "under the Pull requests subheading");
       ok(af.getAttribute("aria-checked") === "false" && !af.disabled, "off by default (opt-in), not locked");
-      ok(/^Tells the Code session when a PR with Auto-fix on is ready to merge/.test(afNote) &&
-         /one GitHub read per Auto-fix PR/.test(afNote) && /one model turn per notice/.test(afNote),
-         "the note says what it costs: " + afNote);
-      ok(/never merges/.test(afNote) && /Applies live/.test(afNote), "the note says it never merges and applies live");
-      ok(/new comments after it merges/.test(afNote) && /never merges/.test(afNote),
+      ok(/PR is ready/.test(afNote) && /GitHub read/.test(afNote) && /model turn/.test(afNote),
+         "the note keeps the GitHub and model costs visible: " + afNote);
+      ok(/comments after merging/.test(afNote) && /never merges/.test(afNote),
          "the note covers post-merge comments and that it never merges: " + afNote);
       af.click();
       await sleep(60);
@@ -692,18 +706,18 @@ async function featuresPanel(featuresItem) {
     if (preset && custom) {
       const row = preset.closest('.cdbx-row');
       const save = row.querySelector('button');
-      ok(preset.value === '0' && custom.hidden, "archive delay defaults to native immediate behavior");
+      ok(preset.value === '0' && custom.hidden && save.hidden && !row.querySelector(".cdbx-state").textContent, "archive delay defaults to native immediate behavior");
       ok(preset.labels.length === 1 && custom.labels.length === 1, "both grace fields have accessible labels");
       ok([...preset.options].map(o => o.value).join(',') === '0,5,15,30,60,custom', "conventional presets and custom are available");
       preset.value = '15'; preset.dispatchEvent(new Event('change')); save.click(); await sleep(60);
       ok(window.__archiveGraceCalls.join(',') === '15', "preset saves minutes once");
       preset.value = 'custom'; preset.dispatchEvent(new Event('change'));
       ok(!custom.hidden && !custom.disabled, "custom field is shown and enabled");
-      custom.value = '1.5'; save.click(); await sleep(30);
+      typeText(custom, '1.5'); save.click(); await sleep(30);
       ok(window.__archiveGraceCalls.length === 1 && /whole number/.test(row.querySelector('.cdbx-state').textContent), "fractional minutes rejected without IPC");
-      custom.value = '10081'; save.click(); await sleep(30);
+      typeText(custom, '10081'); save.click(); await sleep(30);
       ok(window.__archiveGraceCalls.length === 1, "custom bound enforced");
-      custom.value = '42'; save.click(); await sleep(60);
+      typeText(custom, '42'); save.click(); await sleep(60);
       ok(window.__archiveGraceCalls.join(',') === '15,42' && preset.value === 'custom' && custom.value === '42', "custom minutes save and remain visible");
       preset.value = '0'; preset.dispatchEvent(new Event('change')); save.click(); await sleep(60);
       ok(window.__archiveGraceCalls.join(',') === '15,42,0' && custom.hidden, "immediate preset clears delay");
@@ -723,9 +737,8 @@ async function featuresPanel(featuresItem) {
          "titled Native dialog with 'Allow always' for starting other sessions");
       ok(ssRow.parentElement.parentElement.firstElementChild.textContent === "Code", "directly under the Code group, not Pull requests");
       ok(ss.getAttribute("aria-checked") === "false" && !ss.disabled, "off by default (opt-in), not locked");
-      ok(/^Asks with a system dialog/.test(ssNote) && /Allow always/.test(ssNote) &&
-         /Off \(the default\)/.test(ssNote) && /forgets every/.test(ssNote) && /Applies live/.test(ssNote),
-         "the note states the dialog, default, switch-off forgets and live: " + ssNote);
+      ok(/Allow always/.test(ssNote) && /off clears saved approvals/.test(ssNote),
+         "the permission choice and effect of turning it off are visible: " + ssNote);
       const forget = Array.from(ssRow.querySelectorAll("button")).find(function (b) { return b.textContent === "Forget remembered approvals"; });
       ok(!!forget && !forget.disabled, "two remembered approvals -> an enabled forget button");
       ok(/2 project\/destination approvals remembered/.test(ssRow.textContent), "the row counts scoped approvals, not distinct projects");
@@ -1060,27 +1073,22 @@ async function featuresPanel(featuresItem) {
   featuresItem.click();
   await sleep(200);
 
-  // The theme picker: the only switch that is on with nothing on disk, because
-  // the shortcut is how a fresh install finds the themes at all.
+  // Preserve Reopen Closed Session until the gallery shortcut is enabled.
   const pickSel = ".cdbx-switch[aria-label='open the theme gallery with Ctrl+Shift+T']";
   const pick = panel.querySelector(pickSel);
   ok(!!pick, "the theme picker switch renders in the Community Features panel");
   if (pick) {
     const pickRow = pick.closest(".cdbx-row");
     ok(pickRow.querySelector(".cdbx-id").textContent === "Theme picker", "titled Theme picker");
-    ok(pick.getAttribute("aria-checked") === "true",
-       "it is on when nothing on disk turned it off");
-    ok(pickRow.querySelector(".cdbx-state").textContent.indexOf("Ctrl+Shift+T opens the gallery") >= 0,
-       "the state line names the chord: " + pickRow.querySelector(".cdbx-state").textContent);
+    ok(pick.getAttribute("aria-checked") === "false", "a new profile leaves the shortcut alone");
+    ok(pickRow.querySelector(".cdbx-state").textContent.includes("Ctrl+Shift+T is left to Claude"), "shows the upstream shortcut");
     pick.click();
     await sleep(60);
-    ok(window.__pickerCalls.length === 1 && window.__pickerCalls[0] === false,
-       "clicking it calls pickerSet(false) exactly once: " + JSON.stringify(window.__pickerCalls));
-    ok(pickRow.querySelector(".cdbx-state").textContent.indexOf("Ctrl+Shift+T is left to Claude") >= 0,
-       "and the state line follows the write");
+    ok(window.__pickerCalls.length === 1 && window.__pickerCalls[0] === true, "clicking once enables the shortcut");
+    ok(pickRow.querySelector(".cdbx-state").textContent.includes("Ctrl+Shift+T opens the gallery"), "reports the active shortcut");
     pick.click();
     await sleep(60);
-    ok(pick.getAttribute("aria-checked") === "true", "and it turns back on");
+    ok(pick.getAttribute("aria-checked") === "false" && window.__pickerCalls[1] === false, "and it turns off again");
   }
 
   // This panel carries no STANDING restart notice, so every row has to say for
@@ -1153,8 +1161,8 @@ async function featuresPanel(featuresItem) {
      missing(mixedRows, "applies live", true) + missing(mixedRows, "after a restart", true));
   ok(liveRows.length === rowNotes.length - RESTART_ROWS.length - MIXED_ROWS.length && liveRows.length > 0,
      "the panel is " + liveRows.length + " live rows plus the " + RESTART_ROWS.length + " restart-needing rows");
-  ok(!missing(liveRows, "applies live", true),
-     "every live row's note says it applies live; these do not: " + missing(liveRows, "applies live", true));
+  ok(panel.querySelector(".cdbx-sub").textContent === "Changes apply immediately unless a restart is required." &&
+     liveRows.some(r => !r.note.includes("applies live")), "the panel states the live default once, short descriptions need not repeat it");
   ok(restartRows.length === RESTART_ROWS.length && !missing(restartRows, "after a restart", true),
      "and each restart-needing row's note says it takes effect after a restart; these do not: " +
      missing(restartRows, "after a restart", true));
@@ -1167,7 +1175,7 @@ async function featuresPanel(featuresItem) {
   ok(!!box, "the panel has a filter bar");
   if (box) {
     ok(document.activeElement === box, "the filter has the caret when the panel opens, ready to type into");
-    ok(/^Filter \d+ features by name or description$/.test(box.placeholder),
+    ok(box.placeholder === "Search features",
        "which says what it filters: " + box.placeholder);
     // Group headlines: four, in order, with the Pull requests subgroup under Code.
     const groupNodes = Array.from(panel.querySelectorAll(".cdbx-group"));
@@ -1239,7 +1247,7 @@ async function featuresPanel(featuresItem) {
     await type("deepseek");
     ok(visible().join(",") === "Models and 3P",
        "a word in the model rows opens only Models and 3P: " + visible().join(","));
-    await type("pull requests");
+    await type("app and window");
     ok(visible().join(",") === "", "a headline alone is not searchable text: " + visible().join(","));
 
     await type("no such feature");
@@ -1273,7 +1281,7 @@ async function featuresPanel(featuresItem) {
       const row2 = preset2.closest('.cdbx-row'), line = row2.querySelector('.cdbx-state').textContent;
       ok(preset2.value === '30' && preset2.disabled && row2.querySelector('button').disabled,
          "a .jsonc-locked archive delay shows its value with the preset and Save disabled");
-      ok(line === "30 minutes after confirmation - set in claude-desktop-extra.jsonc; edit that file to change this",
+      ok(line === "Set in claude-desktop-extra.jsonc",
          "and the state line names the file to edit: " + line);
     }
     window.__archiveGraceState = null;
@@ -1434,6 +1442,19 @@ async function featuresPanel(featuresItem) {
     ok(!!unit && unit.value === "F" && unit.disabled === false && unit.closest(".cdbx-list") === (si && si.closest(".cdbx-list")),
        "the Temperature unit select sits in the same card, Fahrenheit by default");
     if (unit) {
+      if (CSS.supports("appearance", "base-select") && CSS.supports("selector(::picker(select))") &&
+          !matchMedia("(forced-colors: active)").matches) {
+        ok(getComputedStyle(unit).appearance === "base-select" &&
+           getComputedStyle(unit).textAlign === "start" && parseFloat(getComputedStyle(unit.options[0]).borderRadius) > 0,
+           "the temperature selector and its options use the settings menu styles");
+        const picker = getComputedStyle(unit, "::picker(select)");
+        if (CSS.supports("position-area", "block-end span-inline-start")) {
+          ok(picker.positionArea.includes("span-start") && picker.positionTryFallbacks.startsWith("flip-block"),
+             "the menu uses trailing alignment and flips vertically first");
+        }
+      }
+      ok(unit.closest(".cdbx-row").querySelector(".cdbx-state").classList.contains("cdbx-sr-only"),
+         "an editable temperature unit does not repeat the value below its label");
       unit.value = "C";
       unit.dispatchEvent(new Event("change"));
       await sleep(40);
@@ -1451,6 +1472,8 @@ async function featuresPanel(featuresItem) {
     sp = document.querySelector(".cdbx-panel");
     const locked = sp.querySelector(unitSel);
     ok(!!locked && locked.disabled === true && locked.value === "C", "a .jsonc value locks the select");
+    ok(!locked.closest(".cdbx-row").querySelector(".cdbx-state").classList.contains("cdbx-sr-only"),
+       "the lock reason is visible");
     window.__sysUnitState = undefined;
     window.__sysInfoState = { ok: false, error: "System info in the side panel is Linux only" };
     featuresItem.click();
@@ -1468,12 +1491,11 @@ async function featuresPanel(featuresItem) {
   ok(!!jiraToken, "renders the Jira card");
   if (jiraToken) {
     const card = jiraToken.closest(".cdbx-row");
-    const jiraFoldBtn = card.querySelector(".cdbx-fold-btn");
-    const jiraFoldBody = document.getElementById("cdbx-jira-config");
-    ok(!!jiraFoldBtn && !!jiraFoldBody && jiraFoldBody.hidden === true && jiraFoldBtn.getAttribute("aria-expanded") === "false",
-       "Jira config starts collapsed behind its Configure button");
-    jiraFoldBtn.click();
-    ok(jiraFoldBody.hidden === false && jiraFoldBtn.getAttribute("aria-expanded") === "true", "clicking Configure expands Jira config");
+    const jiraButton = card.querySelector(".cdbx-dialog-trigger");
+    const jiraDialog = document.getElementById("cdbx-jira-config");
+    ok(jiraButton.getAttribute("aria-haspopup") === "dialog" && !jiraDialog.open, "Jira configuration starts closed");
+    jiraButton.click();
+    ok(jiraDialog.matches(":modal") && document.activeElement.id === "cdbx-jira-site", "Configure opens the Jira dialog");
     const field = jiraToken.closest(".cdbx-jira-field");
     const info = field && field.querySelector('button[aria-label="Which scopes the token needs"]');
     const pop = info && document.getElementById(info.getAttribute("aria-controls") || "");
@@ -1522,15 +1544,25 @@ async function featuresPanel(featuresItem) {
       return { ok: true, enabled: true, locked: false, site: site, email: "dev@example.com", tokenSet: tokenSet, keyringOk: true, keyringBackend: "gnome_libsecret",
         template: "", defaultTemplate: "Work on {{key}}", scopes: [] };
     };
-    const saveBtn = Array.prototype.filter.call(card.querySelectorAll("button"), function (b) { return b.textContent === "Save site, email and token"; })[0];
+    const saveBtn = jiraDialog.querySelector(".cdbx-dialog-foot .cdbx-primary:not([hidden])");
+    const email = document.getElementById("cdbx-jira-email");
+    ok(saveBtn.disabled, "unchanged Jira fields do not trigger a write");
+    typeText(email, "other@example.com");
+    jiraDialog.querySelector(".cdbx-dialog-drill").click();
+    ok(document.activeElement.id === "cdbx-jira-template" && !document.getElementById("cdbx-jira-template").closest(".cdbx-jira-field").hidden,
+      "the Jira template has its own view");
+    document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    ok(jiraDialog.open && email.value === "other@example.com", "leaving the template preserves account fields");
     const siteIn = document.getElementById("cdbx-jira-site");
     window.__jiraSets = [];
     window.__jiraSetRes = view("https://acme.atlassian.net", true);
     saveBtn.click();
     await sleep(80);
-    ok(JSON.stringify(window.__jiraSets) === JSON.stringify([{ site: "https://acme.atlassian.net", email: "dev@example.com" }]), "Save sends site and email, no token: " + JSON.stringify(window.__jiraSets));
+    ok(JSON.stringify(window.__jiraSets) === JSON.stringify([{ site: "https://acme.atlassian.net", email: "other@example.com" }]), "Save sends site and email, no token: " + JSON.stringify(window.__jiraSets));
     ok(state.textContent === "Token saved, encrypted by the system keyring.", "the same site keeps the token: " + state.textContent);
-    siteIn.value = "https://other.atlassian.net";
+    ok(!jiraDialog.open, "a successful Jira save closes the dialog");
+    jiraButton.click();
+    typeText(siteIn, "https://other.atlassian.net");
     window.__jiraSetRes = view("https://other.atlassian.net", false);
     saveBtn.click();
     await sleep(80);
@@ -1538,8 +1570,9 @@ async function featuresPanel(featuresItem) {
        "a new site says the token was cleared: " + state.textContent);
     ok(window.__jiraSets.length === 2 && !("token" in window.__jiraSets[1]), "no extra IPC: one pref:set per save");
     window.__jiraSetRes = null;
-    jiraFoldBtn.click();
-    ok(jiraFoldBody.hidden === true && jiraFoldBtn.getAttribute("aria-expanded") === "false", "clicking Hide collapses Jira config");
+    typeText(jiraToken, "unsaved");
+    jiraDialog.querySelector(".cdbx-dialog-cancel").click();
+    ok(!jiraDialog.open && !jiraToken.value && window.__jiraSets.length === 2, "cancel clears a typed token without writing");
   }
 }
 
@@ -1572,6 +1605,10 @@ async function cubgPanel(cuItem) {
     if (!btn) return null;
     btn.click();
     await sleep(60);
+    const back = panel.querySelector(".cdbx-cubg-back");
+    ok(back && back === document.activeElement && back.matches(".cdbx-trail-back") &&
+       panel.querySelector(".cdbx-trail [aria-current=page]")?.textContent === "Background display",
+       "the subpage opens with focus on its back control and one current label");
     return document.querySelector(".cdbx-panel .cdbx-cubg");
   }
 
@@ -1782,11 +1819,110 @@ async function cubgPanel(cuItem) {
   ok(!!st2 && /not running/.test(st2.textContent) && /refuses to act/.test(st2.textContent) && st2.classList.contains("cdbx-warn"),
      "on but not running: the status says Computer Use refuses: " + (st2 ? st2.textContent : ""));
 
-  ok(document.querySelector(".cdbx-cubg-back").textContent === "Back to Computer Use", "the setup page's Back says where it goes");
+  const trail = document.querySelector(".cdbx-trail");
+  const scroller = document.querySelector(".cdbx-subpage");
+  const top = trail.getBoundingClientRect().top;
+  scroller.scrollTop = 180;
+  ok(trail.querySelector("button").textContent === "Computer Use" &&
+     trail.querySelector("button").getAttribute("aria-label") === "Back to Computer Use" &&
+     trail.querySelector(".cdbx-trail-separator").textContent === "/" &&
+     Math.abs(trail.getBoundingClientRect().top - top) < 1, "the back row stays above the scrolling page");
   document.querySelector(".cdbx-cubg-back").click();
   await sleep(40);
   ok(!!document.querySelector(".cdbx-panel " + SW) && document.querySelector(".cdbx-panel .cdbx-h1").textContent === "Computer Use",
      "Back returns to the Computer Use page");
+  ok(document.activeElement.classList.contains("cdbx-cubg-setup") && !document.querySelector(".cdbx-trail"),
+     "Back restores the setup button and clears the subpage path");
+
+  const previousState = window.__cubgState;
+  const actions = [];
+  let virtual = { selected: false, phase: "stopped", revision: 0, width: 1280, height: 800, autoStart: false };
+  let missing = ["sway"];
+  window.__cubgState = { ...base, virtual };
+  const storageTabs = [], scopes = [];
+  let retention = "shared", owner = true, allow = false;
+  window.cdbExtra.maintenanceStorage = async tab => { storageTabs.push(tab); return { ok: true }; };
+  window.cdbExtra.cuVirtualDesktop = async function (name, options) {
+    if (name === "check" || name === "state") return { ok: true, state: virtual, missing, persistent: true,
+      scope: retention, hasSession: owner, otherSession: virtual.sessionBound && !owner };
+    if (name === "retention") {
+      scopes.push(options);
+      if (!allow) return { ok: false, cancelled: true };
+      retention = options.scope;
+      return { ok: true };
+    }
+    actions.push([name, options]);
+    if (name === "start") {
+      virtual = { ...virtual, ...options, selected: true, phase: "running", revision: 1,
+        persistent: options.isolation === "kvm" };
+      window.__cubgState = { ...base, virtual, enabled: true, config: { kind: "managed", enabled: true } };
+    }
+    if (name === "stop") {
+      virtual = { ...virtual, phase: "stopped", revision: 2 };
+      window.__cubgState.virtual = virtual;
+    }
+    return { ok: true, state: virtual };
+  };
+  try {
+    const action = name => document.querySelector('[data-virtual-action="' + name + '"]');
+    const setup = await openSetup(await remount());
+    ok(setup && action("check") && !action("start"), "missing Sway offers a dependency recheck");
+    missing = [];
+    action("check").click();
+    await sleep(40);
+    setup.querySelector(".cdbx-virtual-resolution").value = "1600x900";
+    setup.querySelector(".cdbx-virtual input").checked = true;
+    action("start").click();
+    await sleep(60);
+    ok(actions.length === 1 && actions[0][0] === "start" && actions[0][1].width === 1600 &&
+       actions[0][1].height === 900 && actions[0][1].autoStart, "the chosen size and startup option travel to main");
+    ok(action("open") && action("stop") && !document.querySelector(".cdbx-cubg-test"),
+       "a virtual desktop can be viewed or stopped without exposing the legacy pointer test");
+    action("stop").click();
+    await sleep(60);
+    ok(action("start") && action("disable") && actions.length === 2, "stop and switch back are separate actions");
+    const type = document.querySelector(".cdbx-virtual-backend");
+    ok(type.value === "sway" && !type.disabled, "an existing Sway selection is preserved");
+    type.value = "kvm";
+    type.dispatchEvent(new Event("change"));
+    const disk = document.querySelector(".cdbx-volume-mode");
+    disk.querySelector("button").click();
+    await sleep(20);
+    ok(disk.textContent.includes("share guest files") && storageTabs.join() === "volume",
+       "disk management opens the local window with only a fixed tab");
+    const pick = disk.querySelector(".cdbx-retention");
+    ok([...pick.options].map(o => o.textContent).join("|") === "Until exit|Shared|Per session" &&
+      pick.value === "shared", "the retention menu shows the current disk policy in the native order");
+    const choose = async value => { pick.value = value; pick.dispatchEvent(new Event("change")); await sleep(50); };
+    await choose("temporary");
+    ok(pick.value === "shared" && JSON.stringify(scopes) === '[{"scope":"temporary"}]',
+      "cancel keeps the original scope without starting a VM");
+    owner = false; allow = true;
+    await choose("session");
+    ok(pick.value === "session" && action("start").disabled &&
+      document.querySelectorAll(".cdbx-virtual input").length === 1 &&
+      document.querySelector(".cdbx-virtual").textContent.includes("local Code session"),
+      "per-session mode cannot auto-start or launch from an unknown route");
+    owner = true;
+    await choose("shared");
+    const options = document.querySelectorAll(".cdbx-virtual input");
+    ok(options.length === 2 && !options[1].checked && /1.5 GiB/.test(type.closest(".cdbx-row").textContent),
+       "KVM explains its resource limit and begins offline");
+    options[1].click();
+    action("start").click();
+    await sleep(60);
+    ok(actions[2][1].isolation === "kvm" && actions[2][1].network === true &&
+       document.querySelector(".cdbx-virtual").textContent.includes("Network enabled for this run"),
+       "explicit networking is visible on the active desktop");
+    ok(document.querySelector(".cdbx-retention").disabled, "changing retention requires a stopped desktop");
+    ok(!document.querySelector(".cdbx-virtual").textContent.includes("Stopping deletes") &&
+      !("persistent" in actions[2][1]) && !("path" in actions[2][1]), "disk mode and path cannot be set by the page");
+  } finally {
+    delete window.cdbExtra.maintenanceStorage;
+    delete window.cdbExtra.cuVirtualDesktop;
+    window.__cubgState = previousState;
+    await remount();
+  }
 }
 
 // Cowork (Linux) and Computer Use: two Extra entries. Pinned here: each page is
@@ -1855,10 +1991,10 @@ async function cuWlrRow(cuItem) {
      !!sw.closest('[data-cdbx-section="options"]'), "wlroots switch: a row under Computer Use -> Options");
   if (!row) return;
   ok(sw.getAttribute("aria-checked") === "false" && /^off - /.test(state(row)) && !sw.disabled, "  off by default");
-  ok(row.querySelector("details .cdbx-note").textContent === "For Wayland compositors other than sway, Hyprland, niri and Umbriel that offer the wlroots protocols (for example labwc). When the app starts, it asks wlroots-bridge whether it can serve this session and uses it if so. Otherwise Computer Use keeps its fallback (XWayland or ydotool). Not used on GNOME or KDE. Takes effect after a restart.",
+  ok(row.querySelector(".cdbx-info-body .cdbx-note").textContent === "For Wayland compositors other than sway, Hyprland, niri and Umbriel that offer the wlroots protocols (for example labwc). When the app starts, it asks wlroots-bridge whether it can serve this session and uses it if so. Otherwise Computer Use keeps its fallback (XWayland or ydotool). Not used on GNOME or KDE. Takes effect after a restart.",
      "  says whom it is for and that it needs a restart");
   const lim = row.querySelector("[data-cdbx-wlr-limits]");
-  ok(lim && !lim.closest("details"), "  screenshot and click restrictions stay visible");
+  ok(lim && !lim.closest("dialog"), "  screenshot and click restrictions stay visible");
   ok(!!lim && /screenshots are not filtered by app/.test(lim.textContent) && /clicks are not checked against the window under them/.test(lim.textContent) &&
      /no Escape stop key/.test(lim.textContent) && /Cloud Cowork and Dispatch are offered the computer tools on this session too/.test(lim.textContent),
      "  the row states what such a session does not get");
@@ -2277,13 +2413,14 @@ async function codeSessionsRow(cuItem, flagsItem) {
     if (!row) return;
     const first = cu.querySelector('[data-cdbx-section="options"] .cdbx-row');
     ok(first === row && row.querySelector(".cdbx-id").textContent === "Computer Use in Code sessions", "  the first Options row, titled: " + row.querySelector(".cdbx-id").textContent);
-    const details = row.querySelector("details");
+    const details = row.querySelector("dialog.cdbx-dialog");
     ok(details && !details.open && /Turning off app approval allows access to all apps/.test(row.innerText) &&
        !row.innerText.includes("two Anthropic rollout flags"), "  permissions stay visible with technical details closed");
-    details.querySelector("summary").click();
+    row.querySelector(".cdbx-info-button").click();
     ok(details.open && row.innerText.includes("two Anthropic rollout flags") && writes() === "",
        "  expanding the explanation leaves the switches alone");
-    details.querySelector("summary").click();
+    details.querySelector(".cdbx-dialog-cancel").click();
+    ok(!details.open && row.isConnected && writes() === "", "reading technical details never changes permissions");
     const notes = Array.from(row.querySelectorAll(".cdbx-note")).map(function (n) { return n.textContent; }).join(" ");
     ok(/where Anthropic has it switched on for chats only/.test(notes) && /"Computer use is not available here right now\. The user's organization may have turned it off/.test(notes), "  the note says what it does and quotes the refusal");
     ok(/two Anthropic rollout flags: 2461748452 .* and 3676943315 /.test(notes) && /Off follows Anthropic/.test(notes), "  names both flags");
@@ -2417,7 +2554,7 @@ async function cuGlowRow(cuItem) {
     ok(!!row.closest('[data-cdbx-section="options"]') && before(cu.querySelector(AX_SW), sw) && before(sw, drawn) && !!nextRow && nextRow.contains(drawn),
        "  inside Options, directly above the drawn-cursor row");
     ok(row.querySelector(".cdbx-id").textContent === "Show the glow while Claude uses the computer", "  titled: " + row.querySelector(".cdbx-id").textContent);
-    const note = row.querySelector("details .cdbx-note").textContent;
+    const note = row.querySelector(".cdbx-info-body .cdbx-note").textContent;
     ok(/Off: no glow, rim or drawn cursor; Computer Use itself works the same/.test(note) && /Applies from the next Computer Use task/.test(note) &&
        /sway, Hyprland, niri, Umbriel, other compositors served by wlroots-bridge, KDE Plasma and GNOME \(Wayland\) show it when the bundled bridge can draw it/.test(note) &&
        /A KDE bridge without the glow overlay keeps drawing its own glow/.test(note), "  says what off does, when it applies, and the older-KDE-bridge exception");
@@ -2547,7 +2684,7 @@ async function cusPanel(coworkItem, cuItem) {
     ok(inSec("tpm") === "cloud" && inSec("cloud") === "cloud" && !row("desktop"),
        "device key and cloud rows under Cloud Cowork, no This desktop row here");
     ok(!panel.querySelector(".cdbx-switch") && !/Reset screen sharing|Options/.test(panel.textContent) &&
-       !/Switches you set by hand/.test(panel.textContent),
+       !/Manual overrides take priority/.test(panel.textContent),
        "no Computer Use switch, no Options and no .jsonc footnote on the Cowork (Linux) page");
     ok(!!panel.querySelector('[data-cdbx-section="local"] .cdbx-cus-old'),
        "an older main side without local VM rows: one line saying so, no invented rows");
@@ -2648,7 +2785,7 @@ async function cusPanel(coworkItem, cuItem) {
       "Use wlroots-bridge on other Wayland compositors", "Computer Use: read app controls (accessibility)", "Show the glow while Claude uses the computer"].join("|"),
        "our six switches under Options (the two flag rows join them when the flag catalog has their flags, see codeSessionsRow and drawnCursorRow): " + titles.join("|"));
     ok(/claude-desktop --diagnose/.test(panel.querySelector('[data-cdbx-section="status"] [data-cdbx-diagnose]').textContent), "Status names claude-desktop --diagnose");
-    ok(/Switches you set by hand here win over this page/.test(panel.textContent), "the .jsonc footnote is on this page");
+    ok(/Manual overrides take priority/.test(panel.textContent), "the .jsonc footnote is on this page");
   }
   const optsHead = Array.prototype.filter.call(panel.querySelectorAll(".cdbx-sec-h"), function (h) { return h.textContent === "Options"; })[0];
   const bg = panel.querySelector(BG_SW);
@@ -2814,10 +2951,18 @@ async function cusPanel(coworkItem, cuItem) {
 
   const sec = row("tpm").querySelector(".cdbx-cus-sec");
   const enable = btn(row("tpm"), "Enable TPM access");
+  const manage = row("tpm").querySelector(".cdbx-dialog-trigger");
+  const access = document.getElementById(manage.getAttribute("aria-controls"));
+  ok(!access.open && manage.getAttribute("aria-haspopup") === "dialog" && access.contains(enable) && access.contains(sec),
+     "TPM permissions, warning and commands are in the closed management dialog");
+  manage.click();
+  ok(access.matches(":modal") && document.activeElement === access.querySelector(".cdbx-dialog-title") && !window.__cusCalls.enable &&
+     !window.__cusCalls.disable && !!(sec.compareDocumentPosition(enable) & Node.DOCUMENT_POSITION_FOLLOWING),
+     "Manage reveals the security text before Enable without requesting any privilege");
   ok(!!enable && !!sec && /active local seat/.test(sec.textContent) && /clearing it/.test(sec.textContent) &&
      /tpm2_changeauth -c lockout/.test(sec.textContent) && /docs\/en\/computer-use\.md/.test(sec.textContent),
      "Enable TPM access is offered with the full security text and the docs reference");
-  // The exact command, always visible; the rest in a closed "What this does".
+  // The exact command is next to the action. Only the explanation folds away.
   const pk = row("tpm").querySelector('.cdbx-cus-pk[data-verb="enable"]');
   ok(!!pk && pres(pk)[0] === PK_EN.command && /also run in a terminal yourself/.test(pk.querySelector(".cdbx-note").textContent),
      "the exact command main runs, copyable, and that you may run it yourself: " + (pk ? pres(pk)[0] : ""));
@@ -2842,6 +2987,7 @@ async function cusPanel(coworkItem, cuItem) {
   await sleep(60);
   ok(window.__cusCalls.enable === 1, "Enable calls cuStatusTpmEnable once, with no argument (" + window.__cusCalls.enable + ")");
   ok(window.__cusCalls.read === 2, "and re-reads afterwards (" + window.__cusCalls.read + ")");
+  ok(!row("tpm").querySelector(".cdbx-access").hidden, "a refresh keeps the active permission editor open");
   ok(/cdb-tpm-access: enabled/.test(toastText()), "the toast carries the helper's line: " + toastText());
   ok(!!cross("cu"), "a status re-read leaves the link to Computer Use in place");
 
@@ -3476,7 +3622,7 @@ async function modelsPanel(modelsItem) {
     surfaces: ["ccd", "code"], models: 2, webSearch: "claude-deepseek-flash", webSearchLocked: false,
     smallFastModel: "", smallFastModelLocked: false,
     searchConflict: "gw-model is marked without the web search tool. Pick a web-search model to search from any session.",
-    subagentModel: "", subagentModelLocked: false, announce: true, announceLocked: false,
+    subagentModel: "", subagentModelLocked: false, announce: true, announceLocked: false, directClaude: false, directClaudeLocked: false,
     announceText: "Custom models available in this app (claude-desktop-next), served by the user's own providers: claude-deepseek-flash[1m] (DeepSeek Flash, deepseek; sub-agent type deepseek-flash).",
     anthropicModels: [{ id: "claude-opus-5", name: "Opus 5" }, { id: "claude-haiku-4-5-20251001", name: "Haiku 4.5" }],
     presets: [
@@ -3540,7 +3686,7 @@ async function modelsPanel(modelsItem) {
     ok(escapes === 1 && reloads === 1, "Reload the Code tab sends Escape to the settings dialog, then reloads (cancelable cdbx:reload event)");
     await sleep(200);
   }
-  ok(/reach open sessions at once/.test(panel.querySelector(".cdbx-models-files").textContent) &&
+  ok(/Provider changes apply to routed sessions immediately/.test(panel.querySelector(".cdbx-models-files").textContent) &&
      !/routes\.json/.test(panel.querySelector(".cdbx-models-files").textContent),
      "the footer says routing is live (no routes file any more)");
   {
@@ -3548,18 +3694,19 @@ async function modelsPanel(modelsItem) {
     const note = panel.querySelectorAll(".cdbx-models-status .cdbx-models-routing");
     ok(note.length === 1 && !note[0].classList.contains("cdbx-models-warn") &&
        /requests pass through a local forwarder inside this app/.test(note[0].textContent) &&
-       /every other request goes on to Anthropic unchanged/.test(note[0].textContent),
+       /Subscription requests go to Anthropic/.test(note[0].textContent) &&
+       /search and subagent choices, use their configured providers/.test(note[0].textContent),
        "routing on: the Models panel says the Code tab's requests pass through a local forwarder: " + (note[0] && note[0].textContent));
     ok(note.length === 1 && !/Remote Control/.test(note[0].textContent), "routing on: the forwarder note does not repeat the Remote Control sentence");
     const LIMITS = [
       "Custom models run in local Code sessions on this computer only - not in Chat, SSH, WSL or Cowork sessions. To run Chat and Cowork on your own models, use third-party inference (Extra -> Deployment); it replaces the claude.ai login for this profile.",
-      "A Code session has either custom models or Remote Control. Turning Remote Control on in a session on a Claude model restarts it without custom models; its background shell commands stop. A session on a custom model cannot turn it on.",
+      "Direct Claude sessions keep Remote Control. In a routed session, switch to Claude before turning on Remote Control. This restarts Code and stops background shell commands.",
       "Programs started inside a Code session (shell commands, hooks, MCP servers) can reach the local forwarder and use these providers.",
       "Custom models that are not listed as 1M share one context size per session: the smallest one declared."];
     window.__cmLimits = LIMITS;
     const lim = panel.querySelectorAll(".cdbx-models-limits li");
     ok(lim.length === 4 && Array.from(lim).every((li, i) => li.textContent === LIMITS[i]) &&
-       (panel.textContent.match(/restarts it without custom models/g) || []).length === 1,
+       (panel.textContent.match(/restarts Code and stops background shell commands/g) || []).length === 1,
        "switch on: the limits note lists the four restrictions, the either-or said once: " + Array.from(lim).map((x) => x.textContent).join(" | "));
     const depLink = panel.querySelector(".cdbx-models-limits li .cdbx-link");
     ok(!!depLink && depLink.textContent === "Deployment" && panel.querySelectorAll(".cdbx-models-limits li .cdbx-link").length === 1,
@@ -3574,9 +3721,17 @@ async function modelsPanel(modelsItem) {
     const uf = panel.querySelector(".cdbx-models-form-provider-new");
     const uaRow = Array.from(uf.querySelectorAll(".cdbx-models-field")).find((r) => r.querySelector(".cdbx-id").textContent === "User-Agent");
     const uaHelp = uaRow && uaRow.querySelector(".cdbx-note");
-    ok(!!uaHelp && /Empty: "node" \(what the local forwarder and the app send by default\)/.test(uaHelp.textContent) && !/Bun/.test(uaHelp.textContent),
+    ok(!!uaHelp && /Defaults to “node” for the forwarder/.test(uaHelp.textContent) && !/Bun/.test(uaHelp.textContent),
        "the User-Agent help names \"node\" as the empty default, not Bun: " + (uaHelp && uaHelp.textContent));
-    Array.from(uf.querySelectorAll("button")).find((b) => b.textContent === "cancel").click();
+    const key = uf.querySelector('input[type="password"]');
+    key.value = "not-saved";
+    Array.from(uf.querySelectorAll("button")).find((b) => b.textContent === "Cancel").click();
+    ok(key.value === "" && !uf.closest("dialog").open, "cancel closes the provider editor and clears its key immediately");
+    // Chromium's dump-dom clock advances timers without painting frames.
+    const exit = uf.closest("dialog").getAnimations();
+    exit.forEach(a => a.finish());
+    await Promise.allSettled(exit.map(a => a.finished));
+    ok(!uf.isConnected, "the disposable editor is removed when the exit finishes");
   }
   {
     // Like every panel, it ends in the files behind it, as links.
@@ -3591,7 +3746,7 @@ async function modelsPanel(modelsItem) {
        !wsRowEl.querySelector("select.cdbx-models-smallfast"),
        "a searchConflict from the main side shows as a warning in the web-search row");
   }
-  const cards = panel.querySelectorAll(".cdbx-models-card");
+  let cards = panel.querySelectorAll(".cdbx-models-card");
   ok(cards.length === 2, "one card per provider (" + cards.length + ")");
   if (cards.length !== 2) return;
   ok(cards[0].querySelector(".cdbx-id").textContent === "deepseek", "the editable provider is titled by its id");
@@ -3624,19 +3779,30 @@ async function modelsPanel(modelsItem) {
   ok(!!sa && sa.value === "" && sa.options.length === 3 && /Claude Code's default/.test(sa.options[0].textContent) &&
      sa.options[1].value === "claude-deepseek-flash" && sa.options[2].textContent === "gw / gw-model",
      "the default sub-agent model select: the CLI's default, then every custom model (" + (sa && sa.options.length) + ")");
-  ok(!!sa && /general-purpose and Plan/.test(sa.closest(".cdbx-row").querySelector(".cdbx-note").textContent) &&
-     /Explore is pinned/.test(sa.closest(".cdbx-row").querySelector(".cdbx-note").textContent),
-     "its note names the built-in types it affects, and the one it does not");
+  ok(!!sa && /subagents that don't specify a model in new routed sessions/.test(sa.closest(".cdbx-row").querySelector(".cdbx-note").textContent),
+     "the note limits this choice to routed sessions");
   sa.value = "claude-deepseek-flash";
   sa.dispatchEvent(new Event("change", { bubbles: true }));
   await sleep(40);
   ok(window.__cmWrites.indexOf("subagent-set:claude-deepseek-flash") >= 0, "picking a model writes its alias: " + JSON.stringify(window.__cmWrites));
   window.__cmWrites = [];
+  const direct = panel.querySelector("button.cdbx-models-direct.cdbx-switch[role=switch]");
+  ok(!!direct && direct.getAttribute("aria-checked") === "false" && !direct.disabled, "mixed routing is a separate choice");
+  direct.click();
+  await sleep(40);
+  ok(window.__cmWrites.join(",") === "direct-claude-set:true", "the direct switch only affects the route");
+  window.__cmWrites = [];
   const an = panel.querySelector("button.cdbx-models-announce-box.cdbx-switch[role=switch]");
   ok(!!an && an.getAttribute("aria-checked") === "true" && !an.disabled, "Tell Claude about custom models is a switch, on");
   const anText = panel.querySelector(".cdbx-models-announce");
   ok(!!anText && /^Custom models available in this app/.test(anText.textContent) && /sub-agent type deepseek-flash/.test(anText.textContent),
-     "and the line new sessions get is shown under it");
+     "the preview contains the exact added text");
+  const preview = anText.closest("details");
+  ok(preview && !preview.open && preview.querySelector("summary").textContent === "Preview added instructions",
+     "model identifiers start collapsed");
+  preview.querySelector("summary").click();
+  ok(preview.open && anText.textContent === window.__cmConfig.announceText &&
+     !window.__cmWrites.length, "reading the added instructions changes no setting");
   an.click();
   await sleep(40);
   ok(window.__cmWrites.indexOf("announce-set:false") >= 0, "switching it off writes false: " + JSON.stringify(window.__cmWrites));
@@ -3657,7 +3823,7 @@ async function modelsPanel(modelsItem) {
        "the toast says what the switch guarantees: " + ((document.querySelector(".cdbx-toast") || {}).textContent || ""));
     window.__cmWrites = [];
   }
-  ok(/handed to each session as it opens/.test(panel.querySelector(".cdbx-models-files").textContent),
+  ok(/take effect in new Code processes/.test(panel.querySelector(".cdbx-models-files").textContent),
      "the footer says the sub-agent settings apply to sessions opened afterwards");
   ok(cards[1].classList.contains("cdbx-models-locked") && /set in claude-desktop-extra\.jsonc/.test(cards[1].querySelector(".cdbx-id").textContent),
      "the .jsonc provider is drawn locked and says so");
@@ -3665,19 +3831,20 @@ async function modelsPanel(modelsItem) {
   ok(!cards[1].querySelector(".cdbx-models-add") && !Array.from(cards[1].querySelectorAll("button")).some((b) => b.textContent === "remove"),
      "a locked provider offers neither Add a model nor remove");
   const row = cards[0].querySelector(".cdbx-models-list .cdbx-row");
-  ok(!!row && /in the picker as claude-deepseek-flash\[1m\] - 1M context/.test(row.querySelector(".cdbx-note").textContent) &&
-     /default effort max/.test(row.querySelector(".cdbx-note").textContent), "the model row states the id it is listed under, its context and default effort: " + row.querySelector(".cdbx-note").textContent);
-  ok(/sub-agent type deepseek-flash/.test(row.querySelector(".cdbx-note").textContent), "and its sub-agent type");
-  ok(/no sub-agent type/.test(cards[1].querySelector(".cdbx-models-list .cdbx-row .cdbx-note").textContent), "a model without one says so");
-  ok(/in the picker as claude-gw-model - 200k context/.test(cards[1].querySelector(".cdbx-models-list .cdbx-row .cdbx-note").textContent),
+  ok(!!row && /claude-deepseek-flash\[1m\] · 1M/.test(row.querySelector(".cdbx-note").textContent) &&
+     /Effort max/.test(row.querySelector(".cdbx-note").textContent), "the model row states the id it is listed under, its context and default effort: " + row.querySelector(".cdbx-note").textContent);
+  ok(/Sub-agent deepseek-flash/.test(row.querySelector(".cdbx-note").textContent), "and its sub-agent type");
+  ok(!/Sub-agent /.test(cards[1].querySelector(".cdbx-models-list .cdbx-row .cdbx-note").textContent), "the summary omits unavailable sub-agents");
+  ok(/claude-gw-model · 200k/.test(cards[1].querySelector(".cdbx-models-list .cdbx-row .cdbx-note").textContent),
      "a 200k model says so");
   ok(/effort levels low\/high\/max/.test(cards[0].querySelector(".cdbx-state").textContent), "the provider card states its effort levels");
 
   // Add a model: the form's fields reach the bridge as typed.
+  cards = panel.querySelectorAll(".cdbx-models-card");
   cards[0].querySelector(".cdbx-models-add").click();
   await sleep(30);
   const form = cards[0].querySelector(".cdbx-models-form-model-new");
-  ok(!!form, "Add a model opens a form inside the card");
+  ok(!!form && form.closest("dialog").matches(":modal"), "Add a model opens a modal editor");
   if (form) {
     const inputs = form.querySelectorAll("input.cdbx-input");
     inputs[0].value = "deepseek-pro";
@@ -3704,7 +3871,8 @@ async function modelsPanel(modelsItem) {
     const boxes = form.querySelectorAll(".cdbx-models-field > .cdbx-row-aside > input[type=checkbox]");
     boxes[1].checked = false; // images off
     boxes[2].checked = false; // web search tool off
-    ok(boxes.length === 4 && boxes[3].checked, "the form offers the sub-agent type, ticked by default (" + boxes.length + " boxes)");
+    ok(boxes.length === 4 && !boxes[3].checked, "subagent definitions are opt-in on Linux");
+    boxes[3].click();
     const agentPrompt = form.querySelector("textarea.cdbx-models-agent-prompt");
     ok(!!agentPrompt && agentPrompt.placeholder === "generated" && inputs.length === 6 && /generated from the display name/.test(inputs[4].placeholder),
        "with a name, a description and a prompt, the generated ones as placeholders");
@@ -3725,9 +3893,23 @@ async function modelsPanel(modelsItem) {
   panel.querySelector(".cdbx-models-add-provider").click();
   await sleep(30);
   const addForm = panel.querySelector(".cdbx-models-form-provider-new");
-  ok(!!addForm, "Add a provider opens the form under the button");
+  ok(!!addForm && addForm.closest("dialog").matches(":modal"), "Add a provider opens a modal form");
   if (addForm) {
     const preset = addForm.querySelector("select");
+    const editor = addForm.closest("dialog");
+    const pages = addForm.querySelectorAll(".cdbx-dialog-page");
+    const drill = addForm.querySelector(".cdbx-dialog-drill");
+    const password = addForm.querySelector('input[type="password"]');
+    password.value = "pending";
+    drill.click();
+    const goBack = editor.querySelector(".cdbx-dialog-back");
+    ok(pages.length === 2 && pages[0].hidden && !pages[1].hidden && !goBack.hidden &&
+       goBack.getAttribute("aria-label") === "Back" && editor.querySelector(".cdbx-dialog-title").textContent === "Advanced settings",
+       "request headers and effort levels have a separate screen");
+    goBack.click();
+    ok(goBack.hidden && !pages[0].hidden && pages[1].hidden && editor.open && document.activeElement === drill &&
+      password.value === "pending", "the header back button restores the original form with its unsaved values");
+    password.value = "";
     preset.value = "opencode-go";
     preset.dispatchEvent(new Event("change", { bubbles: true }));
     const f = addForm.querySelectorAll("input.cdbx-input");
@@ -3819,7 +4001,7 @@ async function modelsPanel(modelsItem) {
   Array.from(card0.querySelectorAll(".cdbx-row-aside button")).find((b) => b.textContent === "edit").click();
   await sleep(30);
   const editForm = card0.querySelector(".cdbx-models-form");
-  ok(!!editForm, "edit opens the provider form in the card");
+  ok(!!editForm && editForm.closest("dialog").matches(":modal"), "edit opens a provider dialog");
   if (editForm) {
     const edetect = Array.from(editForm.querySelectorAll("button")).find((b) => b.textContent === "detect");
     ok(!!edetect && !edetect.disabled, "detect is live on a saved provider with a key and a model");
@@ -3828,7 +4010,7 @@ async function modelsPanel(modelsItem) {
     ok(window.__cmWrites.indexOf("probe:deepseek:") >= 0, "detect probes the provider (its first model)");
     const elv = editForm.querySelectorAll(".cdbx-models-level input[type=checkbox]");
     ok(Array.from(elv).map((c) => c.checked).join(",") === "true,false,false,false,true", "the boxes follow the provider's answer");
-    Array.from(editForm.querySelectorAll("button")).find((b) => b.textContent === "cancel").click();
+    Array.from(editForm.querySelectorAll("button")).find((b) => b.textContent === "Cancel").click();
   }
   {
     // A save that moved the base URL to another host: the main side cleared
@@ -3886,14 +4068,14 @@ async function modelsPanel(modelsItem) {
     await saveVia(panel.querySelectorAll(".cdbx-models-card")[0]);
     const cardState0 = panel.querySelectorAll(".cdbx-models-card")[0].querySelector(".cdbx-state").textContent;
     const cardState1 = panel.querySelectorAll(".cdbx-models-card")[1].querySelector(".cdbx-state").textContent;
-    ok(cardState0.indexOf(" - session header x-opencode-session") !== -1 && cardState1.indexOf("session header") === -1,
+    ok(cardState0.indexOf(" · session header x-opencode-session") !== -1 && cardState1.indexOf("session header") === -1,
        "provider card shows session header when set and omits it when empty: " + cardState0);
     let ef = await editedForm();
     ok(fieldControl(ef, "User-Agent").value === "Other/2.0" &&
        fieldControl(ef, "Session header").value === "x-opencode-session" &&
        fieldControl(ef, "Drop the billing line").checked === true,
        "a compatible provider's form shows its User-Agent, Session header and its billing-line switch");
-    Array.from(ef.querySelectorAll("button")).find((b) => b.textContent === "cancel").click();
+    Array.from(ef.querySelectorAll("button")).find((b) => b.textContent === "Cancel").click();
 
     // Edit an existing opencode-go provider, clear its preset defaults and Save:
     window.__cmConfig = JSON.parse(JSON.stringify(cfg));
@@ -3946,7 +4128,7 @@ async function modelsPanel(modelsItem) {
     ef = await editedForm();
     ok(fieldControl(ef, "User-Agent").value === "Pre/1.0" && fieldControl(ef, "Drop the billing line") === null,
        "a native provider's form shows its User-Agent and no billing-line switch (Anthropic uses that line)");
-    Array.from(ef.querySelectorAll("button")).find((b) => b.textContent === "cancel").click();
+    Array.from(ef.querySelectorAll("button")).find((b) => b.textContent === "Cancel").click();
     const cardS = panel.querySelectorAll(".cdbx-models-card");
     const line = cardS[0].querySelector(".cdbx-models-shadowed");
     ok(!!line && /^Skipped: claude-opus-5-5, claude-sonnet-5-5 - listed under this provider's id, they would still carry one of Anthropic's own model ids/.test(line.textContent) &&
@@ -3972,13 +4154,13 @@ async function modelsPanel(modelsItem) {
   // Fetch models: the provider's list as a checklist, added ones disabled,
   // the picked ones added with the preset's effort levels.
   window.__cmWrites = [];
-  const cardF = panel.querySelectorAll(".cdbx-models-card")[0];
-  const fetchBtn = Array.from(cardF.querySelectorAll("button")).find((b) => b.textContent === "Fetch models");
+  let cardF = panel.querySelectorAll(".cdbx-models-card")[0];
+  let fetchBtn = Array.from(cardF.querySelectorAll("button")).find((b) => b.textContent === "Fetch models");
   ok(!!fetchBtn && !fetchBtn.disabled, "Fetch models is offered on a provider with a key");
   fetchBtn.click();
   await sleep(60);
   const fetched = cardF.querySelector(".cdbx-models-fetched");
-  ok(!!fetched && window.__cmWrites.indexOf("list:deepseek") >= 0, "the list is asked from the bridge and shown in the card");
+  ok(!!fetched && fetched.closest("dialog").matches(":modal") && window.__cmWrites.indexOf("list:deepseek") >= 0, "the list is asked from the bridge and shown in a dialog");
   if (fetched) {
     const cbs = fetched.querySelectorAll("input[type=checkbox]");
     ok(cbs.length === 2 && cbs[0].checked && cbs[0].disabled && !cbs[1].checked, "the already-configured model is ticked and disabled, the other free");
@@ -3996,6 +4178,8 @@ async function modelsPanel(modelsItem) {
     : i === 1 ? { id: "z-ai/glm-5.3", name: "Z.ai: GLM 5.3", context: "1m" }
     : { id: "vendor/model-" + i, name: "Model " + i, context: "200k" })) };
   window.__cmWrites = [];
+  cardF = panel.querySelectorAll(".cdbx-models-card")[0];
+  fetchBtn = Array.from(cardF.querySelectorAll("button")).find((b) => b.textContent === "Fetch models");
   fetchBtn.click();
   await sleep(60);
   const fetched2 = cardF.querySelector(".cdbx-models-fetched");
@@ -4115,9 +4299,11 @@ async function modelsPanel(modelsItem) {
     for (const id of ["z-ai/glm", "anthropic/claude-haiku-5.5", "openai/gpt"]) { nf.type(id); seenBoxes.push(nf.box.checked); }
     nf.box.click(); nf.type("z-ai/glm"); seenBoxes.push(nf.box.checked);
     ok(seenBoxes.join() === "true,false,true,false,true", "the Images box follows the model id until it is ticked: " + seenBoxes);
+    nf.box.closest("dialog").querySelector(".cdbx-dialog-close").click();
     const nf2 = await newForm(1);
     nf2.type("z-ai/glm");
     ok(nf2.box.checked === true, "and stays ticked for a provider without such a rule");
+    nf2.box.closest("dialog").querySelector(".cdbx-dialog-close").click();
     window.__cmConfig = saved;
   }
 
@@ -4139,7 +4325,7 @@ async function modelsPanel(modelsItem) {
        "a keyless provider's card says the key is not needed, not MISSING: " + (ks && ks.textContent));
     const kw = kc && kc.querySelector(".cdbx-models-nokey-remote");
     ok(!!kw && kw.textContent === "This endpoint is not on this computer: requests to it go out without a key.", "and warns that requests go out without a key");
-    ok(/128k context/.test(kc.textContent), "the model line names its 128k context");
+    ok(/ · 128k/.test(kc.querySelector(".cdbx-models-list .cdbx-note").textContent), "the model line names its 128k context");
     // A model added on that card with the 128k size: the page's own payload
     // (recorded by the fake bridge) goes through the real bridge and main
     // handlers in the Node half of this harness.
@@ -4160,6 +4346,57 @@ async function modelsPanel(modelsItem) {
     ok(window.__cmWrites.indexOf("test:ollama") >= 0, "and calls the bridge (no key required)");
     window.__cmConfig = Object.assign({}, window.__cmConfig, { providers: saved });
   }
+  // A provider with two saved models. Selection never sends a paid request.
+  {
+    const saved = window.__cmConfig;
+    const original = window.cdbExtra.customModelsTest;
+    const seen = [];
+    const first = saved.providers[0];
+    const second = { ...first.models[0], id: "second-model", alias: "claude-second-model" };
+    window.__cmConfig = { ...saved, providers: [{ ...first, models: [first.models[0], second] }] };
+    window.cdbExtra.customModelsTest = async (id, model) => {
+      seen.push([id, model]);
+      return { ok: true, model, status: 200, elapsedMs: 17, protocol: "Anthropic Messages" };
+    };
+    try {
+      modelsItem.click();
+      await sleep(120);
+      const card = document.querySelector(".cdbx-models-card");
+      const select = card.querySelector(".cdbx-models-test-model");
+      const test = Array.from(card.querySelectorAll("button")).find(b => b.textContent === "test");
+      select.value = second.id;
+      select.dispatchEvent(new Event("change"));
+      ok(seen.length === 0, "selecting a model sends nothing");
+      test.click();
+      await sleep(40);
+      const result = card.querySelector(".cdbx-models-testline");
+      ok(JSON.stringify(seen) === JSON.stringify([[first.id, second.id]]) &&
+         /second-model.*HTTP 200.*Anthropic Messages.*17 ms/.test(result.textContent), "the selected model and round-trip time are shown");
+      select.selectedIndex = 0;
+      select.dispatchEvent(new Event("change"));
+      ok(result.hidden && seen.length === 1, "changing model clears the old result without a second request");
+    } finally {
+      window.cdbExtra.customModelsTest = original;
+      window.__cmConfig = saved;
+    }
+  }
+
+  {
+    const saved = window.__cmConfig;
+    window.__cmConfig = { ...saved, directClaude: true, directClaudeLocked: true, announce: false, announceText: "" };
+    modelsItem.click();
+    await sleep(120);
+    const pane = document.querySelector(".cdbx-panel");
+    const locked = pane.querySelector("button.cdbx-models-direct");
+    ok(locked.disabled && locked.getAttribute("aria-checked") === "true" && locked.title.includes(".jsonc"),
+      "the direct setting shows a hand-owned preference");
+    ok(!pane.querySelector(".cdbx-models-prefer-rc-box") && pane.querySelector(".cdbx-models-routing").textContent.includes("use your subscription directly"),
+      "direct sessions do not offer a redundant Remote Control switch");
+    ok(pane.querySelector(".cdbx-models-announce-box").getAttribute("aria-checked") === "false" &&
+       !pane.querySelector(".cdbx-models-announce"), "no announcement or prompt preview without opt-in");
+    window.__cmConfig = saved;
+  }
+
   // On, the forwarder still starting: a neutral line, not a warning.
   window.__cmConfig = Object.assign({}, window.__cmConfig, { routing: { ok: false, starting: true, reason: "the local forwarder is starting" } });
   modelsItem.click();
@@ -4190,7 +4427,7 @@ async function modelsPanel(modelsItem) {
     const limU = pr.querySelectorAll(".cdbx-models-limits li");
     ok(limU.length === 4 && limU[1].textContent === window.__cmLimits[1], "routing unavailable: the limits note is still shown");
   }
-  // Off but configured: the switch is off, a warning says nothing on the page is in use, and the switch turns it on.
+  // Turning the switch off cannot remove socket options from running CLIs.
   window.__cmConfig = Object.assign({}, window.__cmConfig, { enabled: false, routing: { ok: false, reason: "" } });
   window.__customModelsCalls = [];
   modelsItem.click();
@@ -4200,7 +4437,9 @@ async function modelsPanel(modelsItem) {
     const sw = p2 && p2.querySelector(".cdbx-models-status .cdbx-switch");
     const off = p2 && p2.querySelector(".cdbx-models-status .cdbx-models-off");
     ok(!!sw && sw.getAttribute("aria-checked") === "false" && !sw.disabled, "off: the switch is off and usable");
-    ok(!!off && /Nothing on this page is in use while the switch is off/.test(off.textContent), "off: the row warns that nothing on the page is in use");
+    ok(!!off && /New sessions skip the forwarder/.test(off.textContent) &&
+       /Existing Code processes can still use it/.test(off.textContent) && !p2.querySelector(".cdbx-models-announce"),
+       "off: distinguishes future sessions from running processes and hides old instructions");
     ok(/^Off - 2 models configured but not listed/.test(p2.querySelector(".cdbx-state").textContent), "off: the state line says so");
     ok(!p2.querySelector(".cdbx-models-routing"), "off: no routing note");
     const limO = p2.querySelectorAll(".cdbx-models-limits li");
@@ -4451,6 +4690,8 @@ async function holdKeysSection(otherItem, shortcutsItem) {
     const start = async function () { await show(base()); window.__scRecCalls = []; const p = which === "action row" ? actionPill() : pill("card"); p.click(); await sleep(20); return p; };
     let p = await start(); hidden = true; document.dispatchEvent(new Event("visibilitychange")); await sleep(20);
     ok(over() && !p.classList.contains("cdbx-sc-recording"), which + ": the page is hidden: over: " + calls()); hidden = false;
+    // Returning to a visible document also resumes the settings observer.
+    document.dispatchEvent(new Event("visibilitychange"));
     p = await start(); hidden = true; await sleep(350); ok(over() && !p.classList.contains("cdbx-sc-recording"), which + ": hidden without an event: over: " + calls()); hidden = false;
     window.setTimeout = function (f, ms) { return setT(f, ms === 60000 ? 60 : ms); }; p = await start(); await sleep(120); window.setTimeout = setT;
     ok(over() && !p.classList.contains("cdbx-sc-recording") && !key("keydown", "x", "KeyX").defaultPrevented, which + ": after 60 s it is over: " + calls());
@@ -4556,12 +4797,35 @@ async function flagsPanel(flagsItem) {
 // the managed-settings keys are rendered from the catalog the main process sends.
 // The fixture below runs in 1P with a stored gateway config, which is exactly the
 // state where the switch matters.
+function checkDeploymentLayout(panel) {
+  const dialog = panel.closest(".dialog");
+  const previous = dialog.style.width;
+  const editors = panel.querySelectorAll(".cdbx-sections .cdbx-areawrap");
+  ok(editors.length === 3, "Deployment renders model, line and JSON editors");
+  for (const width of [1010, 730, 512]) {
+    dialog.style.width = width + "px";
+    for (const editor of editors) {
+      const row = editor.closest(".cdbx-row");
+      const main = row.querySelector(".cdbx-row-main").getBoundingClientRect();
+      const wrap = editor.getBoundingClientRect();
+      const key = row.querySelector(".cdbx-id").textContent;
+      const area = editor.querySelector("textarea").getBoundingClientRect();
+      ok(main.width >= row.clientWidth * 0.65 && wrap.top >= main.bottom && wrap.width >= row.clientWidth - 1,
+         key + " keeps its label above a full-width editor at " + width + "px");
+      ok(area.width >= row.clientWidth * 0.7 && row.scrollWidth <= row.clientWidth + 1,
+         key + " leaves room for the value and actions at " + width + "px");
+    }
+  }
+  dialog.style.width = previous;
+}
+
 async function deployPanel(deployItem) {
   deployItem.click();
   await sleep(140);
   const panel = document.querySelector(".cdbx-panel");
   ok(!!panel, "the Deployment panel is mounted");
   if (!panel) return;
+  checkDeploymentLayout(panel);
 
   // --- the mode switch
   const seg = panel.querySelectorAll(".cdbx-seg-b");
@@ -4953,8 +5217,8 @@ async function themesPanel(themesItem) {
   ok(labels() === "Your themes:1 | Linux:1 | Gaming:3 | Common:5 | More:1",
      "the sections survive a re-render after apply");
 
-  // The overlay row: what themeOverlay merges over the picked theme, above the
-  // filter, with a way to turn it off - and a way to pick one when it is off.
+  // As with the other panels, the heading owns the filter. The overlay
+  // controls belong between that heading and the theme cards.
   function overlayRow() { return document.querySelector(".cdbx-panel .cdbx-overlay-row"); }
   function activeBadge() {
     var on = document.querySelector(".cdbx-panel .cdbx-card.cdbx-on");
@@ -4971,8 +5235,11 @@ async function themesPanel(themesItem) {
     ok(!!off && off.textContent === "Turn off", "it offers Turn off");
     ok(!row.querySelector("select"), "no select while an overlay is active");
     const search = document.querySelector(".cdbx-panel .cdbx-search");
-    ok(!!search && row.closest(".cdbx-list").compareDocumentPosition(search) & Node.DOCUMENT_POSITION_FOLLOWING,
-       "the row sits above the filter box");
+    const grid = document.querySelector(".cdbx-panel .cdbx-sections");
+    ok(search?.closest(".cdbx-filter-top") && grid &&
+       (search.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+       (row.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING),
+       "the heading contains the filter and the overlay sits above the grid");
     ok(/active \+ overlay/.test(activeBadge()), "the active card's badge says an overlay is merged over it: " + activeBadge());
 
     off.click();
@@ -5099,6 +5366,70 @@ function assertClonedRow(item, label, sibling) {
      "the row is as wide as the sibling (" + mine.width + " vs " + theirs.width + ")");
 }
 
+async function maintenancePanel(item) {
+  const calls = [];
+  const local = { tag: "v20.10192.1", format: "pacman", arch: "x86_64", version: "20.10192.1" };
+  const asset = { name: "claude-desktop-next-20.3155.2-1-x86_64.pkg.tar.zst", size: 5000 };
+  const prior = { tag: "v20.3155.2", relation: "older", asset, date: "2026-12-20", notes: "<em>release</em>" };
+  const mock = {
+    maintenanceStorage: async tab => { calls.push(tab); return { ok: true }; },
+    maintenanceRead: async () => ({ ok: true, installed: local, download: null }),
+    maintenanceInspect: async () => ({ ok: true, report: {
+      electron: "45.8.2", session: { type: "wayland", desktop: "niri" },
+      cli: { available: true, version: "2.1.358", source: "desktop", path: "~/.config/Claude/cli", systemPath: "~/.local/bin/claude" },
+      checks: [{ id: "desktop", level: "ok", detail: "wlroots-bridge" }, { id: "kvm", level: "warn" }]
+    } }),
+    maintenanceCheck: async () => {
+      calls.push("check");
+      return { ok: true, versions: { latest: local.tag, upstream: "21.0.0", releases: [
+        { tag: local.tag, relation: "current", asset: null, notes: "" }, prior
+      ] } };
+    },
+    maintenanceDownload: async tag => {
+      calls.push(tag);
+      return { ok: true, download: { ...asset, tag, id: 3, phase: "ready", received: asset.size,
+        digest: "a".repeat(64), command: "sudo pacman -U ./" + asset.name } };
+    }
+  };
+  Object.assign(window.cdbExtra, mock);
+  try {
+    item.click();
+    await sleep(60);
+    const panel = document.querySelector(".cdbx-maintenance");
+    const button = text => Array.from(panel.querySelectorAll("button")).find(b => b.textContent === text);
+    ok(calls.length === 0 && panel.textContent.includes(local.tag) && panel.textContent.includes("~/.local/bin/claude"),
+       "maintenance reads the install and CLI paths without an update request");
+    const privacy = panel.querySelector('[data-cdbx-section="cli"] details.cdbx-cli-privacy');
+    ok(privacy && !privacy.open, "CLI privacy examples start folded");
+    privacy.querySelector("summary").click();
+    const examples = Array.from(privacy.querySelectorAll("pre"), node => node.textContent);
+    ok(!calls.length && examples.join("|") === "env DISABLE_ERROR_REPORTING=1 claude|env DISABLE_ERROR_REPORTING=1 DISABLE_FEEDBACK_COMMAND=1 CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1 claude|env DISABLE_ERROR_REPORTING=1 DISABLE_TELEMETRY=1 claude" &&
+       privacy.textContent.includes("Remote Control") &&
+       Array.from(privacy.querySelectorAll("button")).every(b => b.textContent === "Copy"),
+       "the privacy notes explain Remote Control and expose only fixed copy actions");
+    const report = panel.querySelector('[data-cdbx-section="diagnostics"] pre');
+    ok(report.textContent.includes("desktop: ok") && !report.textContent.includes("~/"), "diagnostic copy omits CLI paths");
+    button("Check for updates").click();
+    await sleep(40);
+    ok(panel.textContent.includes("Up to date") && panel.textContent.includes("21.0.0"),
+       "the official Linux version and the latest Next release have separate meanings");
+    const select = panel.querySelector(".cdbx-release-list select");
+    select.value = prior.tag;
+    select.dispatchEvent(new Event("change"));
+    ok(calls.length === 1 && !panel.querySelector(".cdbx-release-notes em") && panel.textContent.includes(prior.notes),
+       "selecting a historical version renders notes as plain text");
+    button("Download for rollback").click();
+    await sleep(40);
+    ok(calls.join("|") === "check|" + prior.tag && panel.querySelector(".cdbx-transfer pre").textContent.includes(asset.name),
+       "only the chosen tag is requested, with a copyable local install command after verification");
+    panel.querySelector('[data-cdbx-section="storage"] button').click();
+    await sleep(20);
+    ok(calls.at(-1) === "cache", "Data and storage opens local controls from Maintenance");
+  } finally {
+    Object.keys(mock).forEach(name => { delete window.cdbExtra[name]; });
+  }
+}
+
 async function assertPanelMounts(item) {
   const body = document.getElementById("panebody");
   item.click();
@@ -5124,9 +5455,9 @@ async function assertPanelMounts(item) {
 async function extraLanguage(items, gateway) {
   const nav = () => ourItems().map(item => item.textContent.trim()).join("|");
   const heading = () => document.querySelector(".cdbx-navgroup").textContent;
-  const simplified = "主题|社区|Cowork（Linux）|电脑操控|模型|自定义快捷键|Anthropic|部署";
-  const traditional = "主題|社群|Cowork（Linux）|電腦操控|模型|自訂快速鍵|Anthropic|部署";
-  ok(heading() === "扩展" && nav() === simplified, "Simplified Chinese group and all eight rows: " + nav());
+  const simplified = "主题|社区|Cowork（Linux）|电脑操控|模型|自定义快捷键|Anthropic|部署|更新与诊断";
+  const traditional = "主題|社群|Cowork（Linux）|電腦操控|模型|自訂快速鍵|Anthropic|部署|更新與診斷";
+  ok(heading() === "扩展" && nav() === simplified, "Simplified Chinese group and all navigation rows: " + nav());
   ok(controlOf(items[1]).title === "社区功能" && controlOf(items[4]).title === "自定义模型", "localized nav tooltips");
 
   // The Code switch only appears when both rollout flags are in the catalog.
@@ -5134,8 +5465,8 @@ async function extraLanguage(items, gateway) {
   items[3].click();
   await sleep(100);
   const cu = document.querySelector(".cdbx-panel");
-  ok(cu.textContent.includes("Claude 的 Code 会话通过此桥接程序查看并操控屏幕。"), "translated bridge description");
-  ok(cu.querySelector('[data-cdbx-cu-code] summary')?.textContent === "技术细节", "translated disclosure label");
+  ok(cu.textContent.includes("Code 会话通过此方式查看并操控屏幕。"), "translated bridge description");
+  ok(cu.querySelector('[data-cdbx-cu-code] .cdbx-info-button')?.getAttribute("aria-label") === "技术细节", "translated information button");
   const rollout = cu.querySelector('[data-cdbx-cu-code] .cdbx-state')?.textContent || "";
   ok(rollout.includes("2461748452 你的账号已关闭") && rollout.includes("3676943315 你的账号已关闭"),
      "translated Code rollout status includes both flag IDs: " + rollout);
@@ -5144,6 +5475,8 @@ async function extraLanguage(items, gateway) {
   if (setup) {
     setup.click();
     await sleep(70);
+    ok(cu.querySelector(".cdbx-trail")?.textContent === "电脑操控/后台显示器" &&
+       cu.querySelector(".cdbx-trail-back")?.getAttribute("aria-label") === "返回电脑操控", "localized background display breadcrumb");
     ok(cu.querySelector(".cdbx-sub").textContent.includes("显示器 1"), "asynchronous intro stays translated");
     const candidate = cu.querySelector('[data-display=":99"]');
     ok(candidate && candidate.textContent.includes("1 个输出") && candidate.textContent.includes("Xfwm4"),
@@ -5175,8 +5508,20 @@ async function extraLanguage(items, gateway) {
        "the disconnect and refusal are translated: " + stopped);
     window.__cubgState = Object.assign({}, window.__cubgBase);
   }
+  const oldStatus = window.__cusState;
+  window.__cusState = { ok: true, rows: window.__cusRows(
+    { status: "ok", fact: "/dev/tpmrm0 accessible - rule enabled" },
+    { status: "unknown", fact: "not reported yet in this run (signed out, remote tools off, or log format moved)" }
+  ), actions: { tpmEnable: { ...window.__cusPkEnable, disabled: "Already enabled - the rule link is installed" },
+    tpmDisable: window.__cusPkDisable } };
   items[2].click();
   await sleep(100);
+  const permissions = document.querySelector('[data-cus="tpm"]');
+  ok(permissions.querySelector(".cdbx-cus-fact").textContent.includes("已启用访问规则") &&
+     permissions.querySelector(".cdbx-access-action button[data-off]").title === "已安装访问规则。" &&
+     document.querySelector('[data-cus="cloud"] .cdbx-cus-fact').textContent.includes("暂时无法确认连接状态"),
+     "Cowork localizes the rule, its disabled action and the pending connection");
+  window.__cusState = oldStatus;
   const guide = document.querySelector(".cdbx-cus-help-links a:last-of-type");
   ok(guide && guide.href.includes("/hakanocturne/claude-desktop-next/blob/master/docs/zh-CN/cowork.md"),
      "the localized Cowork link points to Next");
@@ -5201,6 +5546,7 @@ async function extraLanguage(items, gateway) {
   }
 
   const draft = document.querySelector(".cdbx-panel textarea.cdbx-area");
+  checkDeploymentLayout(draft.closest(".cdbx-panel"));
   draft.value = "unsaved-model";
   draft.dispatchEvent(new Event("input", { bubbles: true }));
   draft.setSelectionRange(1, 5);
@@ -5430,7 +5776,40 @@ async function run() {
     const before = upstreamSel.className;
     const attrMode = kind === "real";
     const ambiguous = kind === "real-ambiguous";
+    // Upstream renders the named back row beside, sometimes one or more
+    // levels above, the scrolling content. It may replace it after a fetch.
+    const contentRoot = document.getElementById("pane");
+    const nativeHeader = document.createElement("div");
+    nativeHeader.className = "flex shrink-0 items-center px-lg pt-lg";
+    const nativeGroup = document.createElement("div");
+    nativeGroup.setAttribute("role", "group");
+    nativeGroup.setAttribute("aria-labelledby", "native-current");
+    const nativeBack = document.createElement("button");
+    nativeBack.type = "button";
+    nativeBack.setAttribute("data-drill-in-back", "");
+    nativeBack.textContent = "Capabilities";
+    const tail = document.createElement("span");
+    tail.setAttribute("aria-hidden", "true");
+    const current = document.createElement("span");
+    current.id = "native-current";
+    current.className = "truncate text-primary";
+    current.textContent = "Design systems";
+    tail.append(" / ", current);
+    nativeGroup.append(nativeBack, tail);
+    nativeHeader.append(nativeGroup);
+    const marker = document.createElement("div");
+    marker.textContent = "Account notice";
+    contentRoot.insertBefore(marker, contentRoot.lastElementChild);
+    contentRoot.insertBefore(nativeHeader, marker);
+    ok(!!nativeHeader.getClientRects().length, "the host subpage breadcrumb starts visible");
     await assertPanelMounts(items[0]);
+    ok(!nativeHeader.getClientRects().length && !!marker.getClientRects().length &&
+       !!document.getElementById("close-btn").getClientRects().length, "only the host subpage trail is hidden on entering Extra");
+    const replacement = nativeHeader.cloneNode(true);
+    replacement.querySelector("button").removeAttribute("data-drill-in-back");
+    nativeHeader.replaceWith(replacement);
+    ok(!replacement.getClientRects().length, "a replacement named breadcrumb without a back marker stays hidden");
+    if (ambiguous) { replacement.remove(); marker.remove(); }
     const ctl0 = controlOf(items[0]);
     if (ambiguous) {
       // Two rows deviate from the shared shape and none carries an attribute, so
@@ -5480,6 +5859,10 @@ async function run() {
     ok(!document.querySelector(".cdbx-panel"), "our panel is unmounted");
     ok(document.getElementById("panebody").style.display !== "none",
        "the pane's scrolling body is visible again");
+    ok(!!replacement.getClientRects().length && !document.querySelector("[data-cdbx-page-stack]") &&
+       replacement.textContent === "Capabilities / Design systems", "returning restores the original breadcrumb and label");
+    replacement.remove();
+    marker.remove();
 
     // Clicking a row of ANOTHER group also restores (the listener sits on the
     // scroll container, the level our header and list live at).
@@ -5531,6 +5914,7 @@ async function run() {
       })();
       await codeSessionsRow(items[3], items[6]);
       await deployPanel(items[7]);
+      await maintenancePanel(items[8]);
       await settingsSearchPanel(items);
       // Last: it re-mounts the nav, so the items above are stale afterwards.
       await deepLink();
@@ -5788,10 +6172,8 @@ window.__deployCalls = [];
 window.__revealCalls = [];
 window.__quickOpenCalls = [];
 window.__quickOpenState = { ok: true, enabled: false, lockedByJsonc: false, source: "default" };
-// The theme picker switch is the one row that is ON unless the config says
-// otherwise, so its fixture starts enabled with nothing on disk.
 window.__pickerCalls = [];
-window.__pickerState = { ok: true, enabled: true, lockedByJsonc: null };
+window.__pickerState = { ok: true, enabled: false, lockedByJsonc: null };
 // A flag catalog shaped like the real one: two plain switches and one
 // value-carrying flag, which must render as a read-only chip instead.
 window.__flagCalls = [];
@@ -5842,6 +6224,8 @@ window.__deployState = {
     { key: "inferenceProvider", kind: "enum", group: "connection", scope: "3p", label: "Inference provider",
       options: ["gateway", "vertex", "bedrock", "foundry", "anthropic"] },
     { key: "inferenceModels", kind: "models", group: "connection", scope: "3p", label: "Model list" },
+    { key: "deniedModels", kind: "lines", group: "connection", scope: "3p", label: "Disabled models" },
+    { key: "inferenceModelPricing", kind: "json", group: "connection", scope: "3p", label: "Per-model rates" },
     { key: "inferenceGatewayBaseUrl", kind: "text", group: "connection", scope: "3p", only: "gateway",
       label: "Gateway base URL" },
     { key: "inferenceGatewayApiKey", kind: "secret", group: "connection", scope: "3p", only: "gateway",
@@ -6003,6 +6387,7 @@ window.cdbExtra = {
   customModelsProviderDelete: function (id) { window.__cmWrites = (window.__cmWrites || []).concat(["provider-delete:" + id]); return Promise.resolve(window.__cmConfig); },
   customModelsModelSet: function (pid, m) { window.__cmModelPayloads = (window.__cmModelPayloads || []).concat([[pid, JSON.parse(JSON.stringify(m))]]); window.__cmWrites = (window.__cmWrites || []).concat(["model-set:" + pid + ":" + m.id + ":" + m.name + ":" + m.thinking + ":" + m.vision + ":" + m.effortDefault + ":" + m.webSearch + (m.context ? ":" + m.context : "")]); if ("agent" in m) window.__cmWrites.push("model-agent:" + pid + ":" + m.id + ":" + m.agent + ":" + m.agentName + ":" + m.agentDescription + ":" + m.agentPrompt); return Promise.resolve(window.__cmConfig); },
   customModelsSubagentSet: function (v) { window.__cmWrites = (window.__cmWrites || []).concat(["subagent-set:" + v]); return Promise.resolve(window.__cmConfig); },
+  customModelsDirectClaudeSet: function (v) { window.__cmWrites = (window.__cmWrites || []).concat(["direct-claude-set:" + v]); return Promise.resolve(window.__cmConfig); },
   customModelsPreferRemoteControlSet: function (v) { window.__cmRcPayloads = (window.__cmRcPayloads || []).concat([v]); window.__cmWrites = (window.__cmWrites || []).concat(["prefer-rc-set:" + v]); return Promise.resolve(window.__cmConfig); },
   customModelsAnnounceSet: function (v) { window.__cmWrites = (window.__cmWrites || []).concat(["announce-set:" + v]); return Promise.resolve(window.__cmConfig); },
   customModelsModelDelete: function (pid, mid) { window.__cmWrites = (window.__cmWrites || []).concat(["model-delete:" + pid + ":" + mid]); return Promise.resolve(window.__cmConfig); },
@@ -6271,7 +6656,67 @@ if (!CHROMIUM) {
 }
 
 const dir = mkdtempSync(join(tmpdir(), "cdb-extra-dom-"));
+// A desktop pane is a display:contents tile with a separate body and
+// header. The test page supplies only the isolated preload's IPC endpoint.
+function paneFixture() {
+  return `<!doctype html><html lang="zh-Hans"><style>
+  body { margin: 0 }
+  [data-tile-host] { display: contents }
+  [data-pane-root] { position: fixed; top: 0; width: 310px; height: 100vh }
+  [data-pane-actions] { height: 40px }
+  [data-pane-body] { height: calc(100vh - 40px) }
+  </style><body>
+  <div data-tile-host="chat">Conversation</div>
+  <div data-tile-host="empty"><section data-pane-root style="left:340px">
+    <div data-pane-actions></div><main data-pane-body><div data-pane-placeholder></div></main>
+  </section></div>
+  <div data-tile-host="computer"><section data-pane-root style="left:680px">
+    <div data-pane-actions></div><main data-pane-body><div data-computer-strip>Preview</div></main>
+  </section></div>
+  <pre id="report"></pre>
+  <script>
+  const calls = [], results = [];
+  let update;
+  const process = { platform: "linux", isMainFrame: true, contextIsolated: true };
+  const require = () => ({ ipcRenderer: {
+    on(name, fn) { if (name === "next-pane:state") update = fn; },
+    send(...args) { calls.push(args); }
+  } });
+  ${PANE_PRELOAD}
+  const check = (value, name) => results.push((value ? "PASS " : "FAIL ") + name);
+  const button = () => document.querySelector("[data-next-virtual-desktop]");
+  const computer = document.querySelector('[data-tile-host="computer"]');
+  const show = (available, mounted = false) => update({}, { available, mounted, generation: 1 });
+  const wait = () => new Promise(resolve => setTimeout(resolve, 410));
+  window.addEventListener("DOMContentLoaded", async () => {
+    try {
+      check(calls.length === 1 && calls[0][0] === "next-pane:ready" && !button(), "preload waits for a managed display");
+      show(true);
+      check(computer.contains(button()) && button().textContent === "虚拟桌面", "ComputerPane has priority over an empty pane");
+      button().click();
+      check(!calls.some(args => args[2] === "open"), "scripted click cannot open a view");
+      show(true, true);
+      const top = document.createElement("div");
+      top.style.cssText = "position:fixed;inset:0;z-index:1000";
+      document.body.append(top);
+      await wait();
+      check(!button() && calls.some(args => args[2] === "close"), "covering the pane dismisses the native view");
+      top.remove();
+      computer.setAttribute("inert", "");
+      await wait();
+      check(button()?.closest("[data-tile-host]")?.dataset.tileHost === "empty", "empty pane is a fallback");
+      check(computer.querySelector("[data-computer-strip]").textContent === "Preview", "the original preview stays intact");
+      show(false);
+      await wait();
+      check(!button() && !window.desktopViewer && !window.cdbExtra, "no entry or web control API after stopping");
+    } catch (e) { check(false, String(e)); }
+    document.getElementById("report").textContent = "CDB-BEGIN\\n" + results.join("\\n") + "\\nCDB-END";
+  });
+  </script></body></html>`;
+}
+
 const scenarios = [
+  ["virtual-pane", null],
   ["real", FIXTURE_REAL(true, false)],
   ["real-classonly", FIXTURE_REAL(false, false)],
   ["real-ambiguous", FIXTURE_REAL(false, true)],
@@ -6293,7 +6738,7 @@ let fail = 0;
 let realPayloads = null;
 for (const [name, fixture] of scenarios) {
   const file = join(dir, name + ".html");
-  writeFileSync(file, html(fixture, name), "utf8");
+  writeFileSync(file, name === "virtual-pane" ? paneFixture() : html(fixture, name), "utf8");
   let dump = "";
   try {
     // Virtual time, so the budget costs no wall clock: it only has to cover the

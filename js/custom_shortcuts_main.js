@@ -2248,6 +2248,7 @@
   }
 
   globalThis.__cdbCustomShortcuts = Object.freeze({
+    sessionSummary: sessionSummary,
     trigger: function (id, src) {
       return triggerAction(id, src || "cli", null);
     },

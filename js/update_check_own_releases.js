@@ -31,11 +31,11 @@
  * line, where a // comment would swallow the code after it.
  */
 (function () {
-  /*__cdb_update_own_releases_v2__*/
+  /*__cdb_update_own_releases_v3__*/
   var API = "https://api.github.com/repos/hakanocturne/claude-desktop-next/releases/latest";
   var RELEASES = "https://github.com/hakanocturne/claude-desktop-next/releases/latest";
   var FORMATS = ["pacman", "deb", "rpm", "appimage", "nix", "gentoo"];
-  var TAG_RE = /^v(\d+)\.(\d+)\.(\d+)(?:-(\d+))?$/;
+  var TAG_RE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([1-9]\d*))?$/;
   var DOCS_RE = /^https:\/\/code\.claude\.com\/docs\/(?:[A-Za-z-]+\/)?desktop-linux#update$/;
   var installedCache = null;
   var lastDecision = null;
@@ -49,10 +49,11 @@
 
   /* "v3.1623.1-2" / "3.1623.1-2" -> [3, 1623, 1, 2]; anything else -> null */
   function parse(tag) {
-    if (typeof tag !== "string") return null;
+    if (typeof tag !== "string" || tag.length > 40) return null;
     var m = TAG_RE.exec(tag.charAt(0) === "v" ? tag : "v" + tag);
     if (!m) return null;
-    return [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]];
+    var parts = [+m[1], +m[2], +m[3], m[4] === undefined ? 1 : +m[4]];
+    return parts.every(Number.isSafeInteger) ? parts : null;
   }
 
   function cmp(a, b) {
@@ -72,7 +73,7 @@
         "utf8"
       );
       var j = JSON.parse(raw);
-      if (j && typeof j.tag === "string" && TAG_RE.test(j.tag)) {
+      if (j && typeof j.tag === "string" && j.tag.startsWith("v") && parse(j.tag)) {
         tag = j.tag;
         source = "cdb-release.json";
         if (FORMATS.indexOf(j.format) !== -1) format = j.format;
@@ -108,6 +109,13 @@
   }
 
   return {
+    /* The maintenance window uses the same package revision rules as the poll. */
+    parse: parse,
+    compareParts: cmp,
+    installed: function (appVersion) {
+      var info = installed(appVersion);
+      return { tag: info.tag, format: info.format, arch: process.arch };
+    },
     /* Sub-patch C: called from upstream's Linux updater init; idempotent. */
     hookLinks: function (electron) {
       try {
@@ -116,12 +124,15 @@
     },
     /* Sub-patch A: our latest release tag without the leading "v", or null. */
     latestTag: async function (electron) {
+      // The manual check in Maintenance is a separate, user-initiated action.
+      if (process.env?.CLAUDE_NEXT_DISABLE_UPDATE_CHECK === "1") return null;
       try {
         hookLinks(electron);
       } catch (_) {}
       try {
         var res = await electron.net.fetch(API, {
           headers: { Accept: "application/vnd.github+json" },
+          credentials: "omit", redirect: "error", signal: globalThis.AbortSignal?.timeout?.(5000),
         });
         if (!res || !res.ok) {
           noteFetch("HTTP " + (res ? res.status : "no response"));
@@ -129,7 +140,7 @@
         }
         var body = await res.json();
         var tag = body && body.tag_name;
-        if (typeof tag !== "string" || !TAG_RE.test(tag)) {
+        if (typeof tag !== "string" || !tag.startsWith("v") || !parse(tag) || body.draft || body.prerelease) {
           noteFetch("unexpected tag_name " + JSON.stringify(String(tag).slice(0, 40)));
           return null;
         }

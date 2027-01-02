@@ -49,6 +49,9 @@ var CAP=24*1024,STATE_FILE="cdb-ax-state.json";
 function dict(o){var m=Object.create(null);for(var k in o){if(Object.prototype.hasOwnProperty.call(o,k))m[k]=o[k]}return m}
 function log(m){try{(globalThis.__cdbDiag||function(){})("[claude-cu][ax] "+m)}catch(e){}}
 function on(){try{return typeof globalThis.__cdbCuAxElements==="function"&&globalThis.__cdbCuAxElements()===!0}catch(e){return!1}}
+// AT-SPI addresses applications on the login session's accessibility bus.
+// A managed desktop has its own bus and must never resolve a host control.
+function managed(){return !!globalThis.__cdbVirtualDesktop?.selected()}
 
 // ── tool definitions ─────────────────────────────────────────────────────────
 function S(d){return{type:"string",description:d}}
@@ -92,11 +95,11 @@ function defs(f){
 // bridge (cloud sessions linked to this computer) builds its computer_* list
 // with the same builder and saveToDisk:false: our tools stay out of that list,
 // since a cloud server is not known to accept tool names it did not bind.
-globalThis.__cdbAxTools=function(t){if(!t||t.platform!=="linux"||t.saveToDisk===!1||!on())return[];return defs(featNow())};
+globalThis.__cdbAxTools=function(t){if(!t||t.platform!=="linux"||t.saveToDisk===!1||!on()||managed())return[];return defs(featNow())};
 // The tools/list cache key: ":cdb-ax2", plus the features that shape the list
 // when the bridge has any (a bridge change rebuilds the list).
 var SHAPE_FEATS=["find.v1","find.root","find.skeleton","action.ensure","action.focus","action.scroll_to","action.set_value"];
-globalThis.__cdbAxKey=function(){if(!on())return"";var f=featNow();return":cdb-ax2"+(f.list.length?":"+SHAPE_FEATS.filter(function(x){return f.has(x)}).join("+"):"")};
+globalThis.__cdbAxKey=function(){if(!on()||managed())return"";var f=featNow();return":cdb-ax2"+(f.list.length?":"+SHAPE_FEATS.filter(function(x){return f.has(x)}).join("+"):"")};
 // Our names, while the switch is on; app_focus / app_scroll only when the
 // bridge lists their action (otherwise they go where they went before).
 function offered(n,f){return n==="app_focus"?f.has("action.focus"):n==="app_scroll"?f.has("action.scroll_to"):!0}
@@ -108,6 +111,7 @@ globalThis.__cdbAxHandles=function(n){return typeof n==="string"&&Object.prototy
 // display's env overlay). The accessibility bus is per user session, so any
 // of the four bridges reaches it.
 function bridge(){
+  if(managed())return null;
   // kwin mode: the executor's own resolution (executor_linux.js), PATH last.
   if(globalThis.__cuKwinMode){return{bin:process.env.KWIN_PORTAL_BRIDGE_BIN||globalThis.__cuKwinBridgeBin||"kwin-portal-bridge",name:"kwin-portal-bridge"}}
   var ex=globalThis.__linuxExecutor;
@@ -1256,7 +1260,15 @@ async function waitFind(input,opts){
   }
 }
 function cleanInput(i){var o={};if(i&&typeof i==="object"){for(var k in i){if(Object.prototype.hasOwnProperty.call(i,k)&&k.slice(0,2)!=="__")o[k]=i[k]}}return o}
-globalThis.__cdbAxCall=function(name,input,opts){
+globalThis.__cdbAxCall=async function(name,input,opts){
+  if(managed())return err("Use screenshots and pointer or keyboard input on the virtual desktop.");
+  // Upstream also calls here directly. Drain an already queued AX action
+  // before switching to the compositor that cannot use that bus.
+  var lease=globalThis.__cdbVirtualDesktop?.enter();
+  if(lease&&lease.error)return err(lease.error);
+  try{return await dispatch(name,input,opts)}finally{if(lease)lease.release()}
+};
+function dispatch(name,input,opts){
   // An accessibility action is a Computer Use action: the Escape watcher
   // (community switch, js/cu_esc_watch.js) re-arms a watcher it parked at a
   // cloud turn end. Sync and cheap; absent or off = nothing.
@@ -1269,5 +1281,5 @@ globalThis.__cdbAxCall=function(name,input,opts){
     catch(e){log(name+" failed: "+(e&&e.axWhy||"error"));return err(name+" failed: "+(e&&e.message||e))}
     finally{if(_st)armIdle()}
   });
-};
+}
 })();

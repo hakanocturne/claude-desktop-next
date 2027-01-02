@@ -313,10 +313,43 @@ try{
       c=null;
     }
     var o=c&&Object.prototype.hasOwnProperty.call(c,K)?c:rd("claude-desktop-extra.json");
+    if(o&&o.__err&&typeof o.raw==="string"&&o.raw.includes(K)&&/"kind"\s*:\s*"managed"/.test(o.raw)){
+      return {managed:true,invalid:"Cannot read the virtual desktop setting",display:""};
+    }
     if(o&&o.__err)o=null;
-    var v=o&&o[K];
+    var v=o&&o[K],desktop=globalThis.__cdbVirtualDesktop;
+    // The display socket and bus address belong to a live compositor. A
+    // settings file can select it, but cannot supply either of those values.
+    if(v&&v.kind==="managed"&&typeof v.enabled!=="boolean"){
+      return {managed:true,invalid:"Invalid virtual desktop switch",display:""};
+    }
+    var managed=!!(v&&v.enabled===true&&v.kind==="managed");
+    if(desktop&&desktop.selected()&&!managed){
+      return {managed:true,invalid:"The virtual desktop selection has changed. Check the background display setting.",display:""};
+    }
     if(!v||typeof v!=="object"||v.enabled!==!0)return null;
-    var k=v.kind,d=v.display,e=v.env,bad=function(w){return{invalid:w,display:typeof d==="string"?d:""}};
+    var k=v.kind,d=v.display,e=v.env;
+    function bad(w){
+      if(managed)return {managed:true,invalid:w,display:""};
+      return {invalid:w,display:typeof d==="string"?d:""};
+    }
+    if(managed){
+      var validSize=(v.width===1280&&v.height===800)||(v.width===1600&&v.height===900)||(v.width===1920&&v.height===1080);
+      if(!validSize||d!==undefined||e!==undefined||v.network!==undefined||
+          v.isolation!==undefined&&v.isolation!=="sway"&&v.isolation!=="kvm")return bad("Invalid virtual desktop configuration");
+      if(!desktop||!desktop.selected())return bad("The virtual desktop is not running");
+      var live=desktop.target();
+      if(!live||live.invalid)return bad(live&&live.invalid||"The virtual desktop is unavailable");
+      if(!live.managed||live.kind!=="wlroots"||live.revision!==desktop.revision())return bad("The virtual desktop has changed");
+      if(v.isolation==="kvm"||live.kvm){
+        if(v.isolation!=="kvm"||live.kvm!==true||live.env!==undefined||live.display!=="KVM")return bad("Virtual desktop isolation changed");
+        return {kind:"wlroots",display:"KVM",managed:true,kvm:true,revision:live.revision};
+      }
+      k=live.kind;d=live.display;e=live.env;
+      if(!e||!_rp.isAbsolute(e.XDG_RUNTIME_DIR||"")||e.XDG_RUNTIME_DIR===process.env.XDG_RUNTIME_DIR||!e.DBUS_SESSION_BUS_ADDRESS||e.DISPLAY||e.WAYLAND_SOCKET){
+        return bad("Missing private virtual desktop environment");
+      }
+    }
     if(k!=="x11"&&k!=="wlroots")return bad("kind must be \"x11\" or \"wlroots\"");
     if(typeof d!=="string"||!(k==="x11"?/^:(0|[1-9]\d{0,4})$/.test(d):d.length<=255&&(/^wayland-[A-Za-z0-9._-]{1,64}$/.test(d)||(d.charAt(0)==="/"&&d.indexOf("\0")<0&&!/(^|\/)\.\.?(\/|$)/.test(d)))&&!/\.lock$/.test(d)))return bad("display "+JSON.stringify(d)+" is not a valid "+k+" display");
     if(e!==void 0){
@@ -329,7 +362,9 @@ try{
     var idn=globalThis.__cuTargetIdentity(k,d,e);
     if(idn&&idn.own)return bad((idn.via||d)+" is your own desktop, not a background display");
     if(idn&&idn.why)return bad(idn.why);
+    if(managed&&idn&&idn.down)return bad("The virtual desktop socket has closed");
     var env={};if(e)for(var m in e){if(Object.prototype.hasOwnProperty.call(e,m))env[m]=e[m]}
+    if(managed)return {kind:k,display:d,env:env,managed:true,revision:live.revision};
     return{kind:k,display:d,env:env};
   };
   // Change detection for the setting, so it can be latched per TOOL CALL
@@ -339,10 +374,24 @@ try{
   if(!globalThis.__cuTargetSig){
     var _sigPaths=function(){try{var u=require("electron").app.getPath("userData");return[_rp.join(u,"claude-desktop-extra.jsonc"),_rp.join(u,"claude-desktop-extra.json")]}catch(e){return null}};
     var _sigOf=function(st){return st?st.ino+":"+st.size+":"+st.mtimeMs:"-"};
-    globalThis.__cuTargetSig=function(){var ps=_sigPaths();if(!ps)return Promise.resolve("no-userdata");return Promise.all(ps.map(function(p){return _rfs.promises.stat(p).then(_sigOf,function(e){return e&&e.code==="ENOENT"?"-":"?"+(e&&e.code)})})).then(function(a){return a.join("|")})};
-    globalThis.__cuTargetSigSync=function(){var ps=_sigPaths();if(!ps)return"no-userdata";return ps.map(function(p){try{return _sigOf(_rfs.statSync(p))}catch(e){return e&&e.code==="ENOENT"?"-":"?"+(e&&e.code)}}).join("|")};
+    // Taking over or returning control changes no preference on disk.
+    var _sigJoin=function(parts){
+      var desktop=globalThis.__cdbVirtualDesktop;
+      if(desktop)parts.push(desktop.revision());
+      return parts.join("|");
+    };
+    globalThis.__cuTargetSig=function(){var ps=_sigPaths();if(!ps)return Promise.resolve("no-userdata");return Promise.all(ps.map(function(p){return _rfs.promises.stat(p).then(_sigOf,function(e){return e&&e.code==="ENOENT"?"-":"?"+(e&&e.code)})})).then(_sigJoin)};
+    globalThis.__cuTargetSigSync=function(){var ps=_sigPaths();if(!ps)return"no-userdata";return _sigJoin(ps.map(function(p){try{return _sigOf(_rfs.statSync(p))}catch(e){return e&&e.code==="ENOENT"?"-":"?"+(e&&e.code)}}))};
   }
   var _cuTgt=null;try{_cuTgt=globalThis.__cuTargetRead()}catch(te){}
+  // A managed display can be requested at login. Let its private socket come
+  // up before choosing an executor and advertising the device to Cowork.
+  if(_cuTgt&&_cuTgt.managed&&globalThis.__cdbVirtualDesktop?.ready){
+    try{
+      await globalThis.__cdbVirtualDesktop.ready();
+      _cuTgt=globalThis.__cuTargetRead();
+    }catch(e){_cuTgt={managed:true,invalid:"Virtual desktop startup failed",display:""}}
+  }
   var envMode=process.env.CLAUDE_CU_MODE;
   var autoMode="regular";
   var _kwinVer="";

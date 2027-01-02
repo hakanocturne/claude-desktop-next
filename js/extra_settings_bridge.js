@@ -365,6 +365,9 @@
     customModelsAnnounceSet: function (value) {
       return ipcRenderer.invoke("cdb-cm:announce-set", value === true);
     },
+    customModelsDirectClaudeSet: function (value) {
+      return ipcRenderer.invoke("cdb-cm:direct-claude-set", value);
+    },
     // Remote Control and custom models exclude each other in one Code session;
     // on = the app's "Remote Control on by default" wins for new sessions.
     customModelsPreferRemoteControlSet: function (value) {
@@ -378,9 +381,9 @@
         id: String(model.id || ""), name: String(model.name || ""), description: String(model.description || ""),
         badge: String(model.badge || ""), thinking: model.thinking !== false, vision: model.vision !== false,
         webSearch: model.webSearch !== false, context: String(model.context || ""), effortDefault: String(model.effortDefault || ""),
-        // The model's sub-agent type: on unless unticked; the three texts
-        // are optional and empty means the generated one.
-        agent: model.agent !== false, agentName: String(model.agentName || ""),
+        // Importing a list of models does not opt in to an agent per model.
+        agent: typeof process !== "undefined" && process.platform === "win32"
+          ? model.agent !== false : model.agent === true, agentName: String(model.agentName || ""),
         agentDescription: String(model.agentDescription || ""), agentPrompt: String(model.agentPrompt || "")
       } : {});
     },
@@ -389,8 +392,9 @@
     },
     // The answer passes through whole: its ollama field ({context, gpuPercent,
     // window}, issue #377) is what the card's context line is built from.
-    customModelsTest: function (id) {
-      return ipcRenderer.invoke("cdb-cm:provider-test", String(id || ""));
+    customModelsTest: function (id, modelId) {
+      if (modelId === undefined) return ipcRenderer.invoke("cdb-cm:provider-test", String(id || ""));
+      return ipcRenderer.invoke("cdb-cm:provider-test", String(id || ""), String(modelId || ""));
     },
     customModelsModelsList: function (providerId) {
       return ipcRenderer.invoke("cdb-cm:models-list", String(providerId || ""));
@@ -537,6 +541,18 @@
     cuBackgroundTools: function () {
       return ipcRenderer.invoke("cdb-cubg:tools");
     },
+    // The remote settings page can open the local viewer. Only the viewer
+    // has channels for frames, manual input and handing control back.
+    cuVirtualDesktop: function (action, size) {
+      if (action === "retention") {
+        if (!size || !["temporary", "shared", "session"].includes(size.scope)) return Promise.resolve({ ok: false });
+        return ipcRenderer.invoke("cdb-cubg:virtual", action, { scope: size.scope });
+      }
+      var choice = { width: size && size.width, height: size && size.height, autoStart: !!size && size.autoStart === true };
+      if (size && size.isolation !== undefined) choice.isolation = String(size.isolation);
+      if (choice.isolation === "kvm") choice.network = size.network === true;
+      return ipcRenderer.invoke("cdb-cubg:virtual", String(action || ""), choice);
+    },
 
     // Cowork and Computer Use status (Settings -> Extra -> Cowork (Linux) and
     // Computer Use). No
@@ -595,6 +611,35 @@
     // Extra panel it was asked for. The route is fixed on the main side.
     extraOpenSettings: function () {
       return ipcRenderer.invoke("cdb-extra:open-settings");
+    },
+
+    // The local window handles its own private data and dialogs.
+    maintenanceStorage: function (tab) {
+      if (!["volume", "cache", "cli", "backup"].includes(tab)) return Promise.resolve({ ok: false });
+      return ipcRenderer.invoke("cdb-maintenance:storage", tab);
+    },
+    // Only a published tag or a download ID can cross from the page. The
+    // repository, filenames and destination are resolved in the main process.
+    maintenanceRead: function () {
+      return ipcRenderer.invoke("cdb-maintenance:read");
+    },
+    maintenanceInspect: function () {
+      return ipcRenderer.invoke("cdb-maintenance:inspect");
+    },
+    maintenanceCheck: function () {
+      return ipcRenderer.invoke("cdb-maintenance:check");
+    },
+    maintenanceRelease: function (tag) {
+      return ipcRenderer.invoke("cdb-maintenance:release", String(tag || ""));
+    },
+    maintenanceDownload: function (tag) {
+      return ipcRenderer.invoke("cdb-maintenance:download", String(tag || ""));
+    },
+    maintenanceCancel: function (id) {
+      return ipcRenderer.invoke("cdb-maintenance:cancel", id);
+    },
+    maintenanceReveal: function (id) {
+      return ipcRenderer.invoke("cdb-maintenance:reveal", id);
     },
 
     // Open one of the files this package writes, or show it in the file manager.

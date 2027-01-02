@@ -1,20 +1,15 @@
 # @patch-target: app.asar.contents/.vite/build/index.js
 # @patch-type: nim
 #
-# Nim port of fix_computer_use_linux.py — produces byte-identical output.
+# Linux capture and input require local adapters. Keep upstream's workspace
+# instructions, examples and platform-specific tool parameter descriptions.
+# The live bridge supplies only the permission and capture semantics it owns.
 #
-# The four JS snippets (regular inline executor, kwin-wayland executor,
-# hybrid handler injection, mode preamble) are checked-in plain .js files
-# under js/ and shared verbatim with the Python implementation. Nim
-# embeds them via staticRead at compile time; Python reads them at runtime.
-# No codegen — the .js files are the single source of truth.
-#
-# All 70 sub-patches use std/nre (PCRE) because many require backreferences.
 # "Ask before Computer Use controls an app" (js/cu_consent.js, injected by
 # Patch 1 after the executors): sub-patch 6b makes upstream's grants full level
 # in the regular executor mode, 6c lets upstream's terminal / file-manager
 # warnings classify our canonical app ids by their aliases, and the description
-# sub-patches 13a/13b/13b.linux/13e/13f/13g ask globalThis.__cdbCuConsent.text()
+# sub-patches 13a/13b.linux/13e/13f/13g ask globalThis.__cdbCuConsent.text()
 # first (empty while the switch is off), with 15b keying the tools list on it.
 # Sub-patches 15a-15d add the Linux accessibility tools (issue #306,
 # js/cu_ax_tools.js, injected with the executors by Patch 1): upstream's tool
@@ -448,6 +443,14 @@ proc endStateMarkers(): seq[EndStateMarker] =
       "1 display target embed",
       """globalThis\.__cdbCuDisplayTarget=\{pick:""",
     ),
+    lit("1 managed display selection", "var live=desktop.target();"),
+    lit("1 managed display lease", "function _assertVirtualControl(){"),
+    lit("1 KVM configuration guard", "Virtual desktop isolation changed"),
+    lit("1 KVM transport", "return desktop.guestCall(args,t.revision).then(function(result){"),
+    lit("1 KVM app identity", "if(!(_tgt&&_tgt.kvm)){r=_aProc(idx,w.pid);"),
+    lit("1 KVM launch", "await _guestCommand([\"open\",app.bundleId]);"),
+    lit("1 KVM display mask", "if(_tgt&&_tgt.kvm&&(!caps||!caps.mask))throw new Error(MK_TXT_NOCHECK);"),
+    lit("1 minimized launch log", "[claude-cu] openApp: direct launch argc="),
     rx(
       # js/cu_wl_glow.js embedded by Patch 1: its one definition.
       "1 wl glow embed",
@@ -557,6 +560,9 @@ proc endStateMarkers(): seq[EndStateMarker] =
       "6 handleToolCall dispatch",
       """handleToolCall:async\([\w$]+,[\w$]+,[\w$]+,[\w$]+(?:,[\w$]+){0,2}\)=>\{if\(process\.platform==="linux"&&!globalThis\.__cuKwinMode\)\{""",
     ),
+    lit("6 virtual desktop handoff", "if(__vdLease)__vdLease.release();"),
+    lit("6 session-bound disk", "var __vdGate=__vdHost.sessionGate("),
+    lit("6 managed model screenshot", "__ssOpts.__cdbModelCapture=true;"),
     rx(
       # Patch 6's mirror of upstream's per-call SSH-host deny, right after our
       # HIPAA check.
@@ -628,21 +634,13 @@ proc endStateMarkers(): seq[EndStateMarker] =
     ),
     rx(
       "13a allowlist gate",
-      """(?:=|:\()process\.platform==="linux"\?"":"The frontmost application must be in the session allowlist""",
+      """(?:=|:\()process\.platform==="linux"&&!globalThis\.__cuKwinMode\?"":"The frontmost application must be in the session allowlist""",
     ),
     rx(
       "13a.ask input sentence",
       """\(process\.platform==="linux"&&globalThis\.__cdbCuConsent\?\.text\("input"\)\|\|\([\w$]+\.hitTest==="none"\?""",
     ),
-    lit(
-      "13b request_access prefix",
-      "(process.platform===\"linux\"?(globalThis.__cuKwinMode?`This computer is running Linux with KDE Plasma. The file manager is \"Dolphin\". `",
-    ),
     lit("13b.linux request_access X11 sentence", CU_X11_ACCESS_SENTENCE),
-    lit(
-      "13b.ask request_access prefix",
-      ":(globalThis.__cdbCuConsent?.text(\"prefix\")||`This computer is running Linux. ",
-    ),
     lit(
       "13b.linux.ask request_access sentence",
       "(globalThis.__cdbCuConsent?.text(\"access\")||(globalThis.__cuKwinMode||process.env.XDG_SESSION_TYPE===\"wayland\"?",
@@ -664,42 +662,20 @@ proc endStateMarkers(): seq[EndStateMarker] =
       """\|\|globalThis\.__cuKwinMode&&\(([\w$]+)==="plasmashell"\|\|\1==="org\.kde\.plasmashell"\)\)return!0;""",
     ),
     lit(
-      "13c request_access apps",
-      "`Application names as shown in window titles, or WM_CLASS values ",
-    ),
-    lit(
-      "13d open_application app",
-      "`Application name or WM_CLASS (e.g. \"firefox\", \"nautilus\").`",
-    ),
-    lit(
-      "13e open_application allowlist",
-      "(globalThis.__cdbCuConsent?.text(\"openApp\")||\"On Linux, all applications are directly accessible.\")",
+      "13e Linux approval for open_application",
+      "process.platform===\"linux\"&&!globalThis.__cuKwinMode?(globalThis.__cdbCuConsent?.text(\"openApp\")||\"\")",
     ),
     lit(
       "13f screenshot description",
-      "(globalThis.__cdbCuConsent?.text(\"screenshot\")||\"Take a screenshot of the primary display. All open windows are visible.\")",
+      "process.platform===\"linux\"&&!globalThis.__cuKwinMode?(globalThis.__cdbCuConsent?.text(\"screenshot\")||\"Take a screenshot of the primary display. All open windows are visible.\")",
     ),
     rx(
       "13g screenshot suffix",
-      """\(process\.platform==="linux"\?\(globalThis\.__cdbCuConsent\?\.text\("shotSuffix"\)\|\|" (?:The returned image is what subsequent click coordinates are relative to|This screenshot becomes the coordinate reference for subsequent clicks)\."\)""",
-    ),
-    lit(
-      "14a same filesystem",
-      "${process.platform===\"linux\"?(globalThis.__cuKwinMode?\"**Same filesystem.**",
-      2,
-    ),
-    lit(
-      "14b app names",
-      "\"the file manager, image viewer, terminal emulator, system settings\"",
+      """\(process\.platform==="linux"&&!globalThis\.__cuKwinMode\?\(globalThis\.__cdbCuConsent\?\.text\("shotSuffix"\)\|\|" (?:The returned image is what subsequent click coordinates are relative to|This screenshot becomes the coordinate reference for subsequent clicks)\."\)""",
     ),
     lit(
       "14c file manager name",
       "process.platform===\"linux\"?(globalThis.__cuKwinMode?\"Dolphin\":\"Files\"):\"Finder\"",
-      2,
-    ),
-    lit(
-      "14d env prompt",
-      "${globalThis.__cuKwinMode?' This computer is running Linux with KDE Plasma. The desktop shell is plasmashell.",
       2,
     ),
     lit("1b accessibility tools runtime", "globalThis.__cdbAxTools=function(t){"),
@@ -802,7 +778,7 @@ proc apply*(input: string): string =
   let original = input
   var patchesApplied = 0
   var changes = 0
-  const EXPECTED_PATCHES = 62
+  const EXPECTED_PATCHES = 56
 
   let gateSet = cuPlatformSetName(content)
   if gateSet == "":
@@ -2932,7 +2908,7 @@ proc apply*(input: string): string =
   echo "  --- Tool description patches ---"
   var descChanges = 0
 
-  # 13a: Lf allowlist gate → empty on Linux
+  # 13a: regular Linux input policy, keeping the native KWin handler intact.
   block:
     # v2.19675.1: the sentence is the else-arm of a hitTest ternary
     # (`i=t.hitTest==="none"?"<shared-screen text>":"The frontmost ..."`).
@@ -2949,48 +2925,16 @@ proc apply*(input: string): string =
         patV19675,
         proc(m: RegexMatch): string =
           "(process.platform===\"linux\"&&globalThis.__cdbCuConsent?.text(\"input\")||(" &
-            m.captures[0] & "(process.platform===\"linux\"?\"\":" & m.captures[1] & ")))",
+            m.captures[0] & "(process.platform===\"linux\"&&!globalThis.__cuKwinMode?\"\":" & m.captures[1] & ")))",
       )
     else:
       echo &"  [FAIL] 13a frontmost sentence (hitTest ternary): {found13a} matches, expected 1"
     if n == 1:
-      echo "  [OK] 13a Lf allowlist gate: empty on Linux"
+      echo "  [OK] 13a input sentence follows the Linux consent mode"
       inc descChanges
       inc patchesApplied
     else:
       echo "  [FAIL] 13a Lf: not found"
-
-  # 13b: request_access macOS prefix → 3-way ternary
-  block:
-    # v1.26832.0: single-quoted literal → backtick template. Inside a template
-    # literal the embedded `"Finder"` / `"Dolphin"` quotes need no escaping.
-    # v1.46388.2: back to a single-quoted literal (it contains `"`).
-    # v2.42304.2+: the prefix is keyed by `[t.platform]` and has its own
-    # `linux:` entry, so on Linux the model sees that key, never this darwin
-    # literal (the Linux arms below are inert there). The live Linux part is
-    # 13b.linux, the wrapper around the `linux:` key's Wayland sentence.
-    let old13b = [
-      "'This computer is running macOS. The file manager is \"Finder\". '",
-      "`This computer is running macOS. The file manager is \"Finder\". `",
-    ]
-    let new13b =
-      "(process.platform===\"linux\"?(globalThis.__cuKwinMode?" &
-      "`This computer is running Linux with KDE Plasma. The file manager is \"Dolphin\". `" &
-      ":(globalThis.__cdbCuConsent?.text(\"prefix\")||" &
-      "`This computer is running Linux. " &
-      "On Linux, ALL applications are automatically accessible at full " &
-      "tier without explicit permission grants. You do NOT need to call " &
-      "request_access before using other tools. If called, it returns " &
-      "synthetic grant confirmations. The file manager depends on the " &
-      "desktop environment (e.g. Nautilus on GNOME, Dolphin on KDE, " &
-      "Thunar on XFCE). `))" & ":" &
-      "`This computer is running macOS. The file manager is \"Finder\". `)"
-    if replaceLiteralFirstAny(content, old13b, new13b) == 1:
-      echo "  [OK] 13b request_access: 3-way (kwin-wayland=KDE/Dolphin, regular=generic Linux, other=macOS)"
-      inc descChanges
-      inc patchesApplied
-    else:
-      echo "  [FAIL] 13b request_access macOS prefix: not found"
 
   # 13b.linux: request_access `linux:` prefix → session-aware sentence
   block:
@@ -3153,47 +3097,7 @@ proc apply*(input: string): string =
     else:
       echo "  [FAIL] 13b.kwin-shell-detect desktop shell detection: not found"
 
-  # 13c: request_access apps — WM_CLASS for Linux
-  block:
-    # v1.46388.2: single-quoted literal (contains `"`); backtick kept as fallback.
-    let old13c = [
-      "'Application display names (e.g. \"Slack\", \"Calendar\") or bundle identifiers (e.g. \"com.tinyspeck.slackmacgap\"). Display names are resolved case-insensitively against installed apps.'",
-      "`Application display names (e.g. \"Slack\", \"Calendar\") or bundle identifiers (e.g. \"com.tinyspeck.slackmacgap\"). Display names are resolved case-insensitively against installed apps.`",
-    ]
-    let new13c =
-      "(process.platform===\"linux\"?" &
-      "`Application names as shown in window titles, or WM_CLASS values " &
-      "(e.g. \"firefox\", \"org.gnome.Nautilus\"). " &
-      "On Linux all apps are auto-granted at full tier.`" & ":" &
-      "`Application display names (e.g. \"Slack\", \"Calendar\") or bundle " &
-      "identifiers (e.g. \"com.tinyspeck.slackmacgap\"). Display names are " &
-      "resolved case-insensitively against installed apps.`)"
-    if replaceLiteralFirstAny(content, old13c, new13c) == 1:
-      echo "  [OK] 13c request_access apps: Linux identifiers"
-      inc descChanges
-      inc patchesApplied
-    else:
-      echo "  [FAIL] 13c request_access apps: not found"
-
-  # 13d: open_application app identifier
-  block:
-    # v1.46388.2: single-quoted literal (contains `"`); backtick kept as fallback.
-    let old13d = [
-      "'Display name (e.g. \"Slack\") or bundle identifier (e.g. \"com.tinyspeck.slackmacgap\").'",
-      "`Display name (e.g. \"Slack\") or bundle identifier (e.g. \"com.tinyspeck.slackmacgap\").`",
-    ]
-    let new13d =
-      "(process.platform===\"linux\"?" &
-      "`Application name or WM_CLASS (e.g. \"firefox\", \"nautilus\").`" & ":" &
-      "`Display name (e.g. \"Slack\") or bundle identifier (e.g. \"com.tinyspeck.slackmacgap\").`)"
-    if replaceLiteralFirstAny(content, old13d, new13d) == 1:
-      echo "  [OK] 13d open_application app: Linux identifiers"
-      inc descChanges
-      inc patchesApplied
-    else:
-      echo "  [FAIL] 13d open_application app: not found"
-
-  # 13e: open_application description — no allowlist on Linux.
+  # 13e: open_application follows the active approval mode.
   # v1.21459.0 reworded the description (added background/display-scope prose);
   # only the trailing allowlist sentence needs the Linux ternary. Anchored by
   # the ",inputSchema:" that follows the open_application tool description so it
@@ -3205,7 +3109,7 @@ proc apply*(input: string): string =
     # decodes to the same character.
     # Switch on, js/cu_consent.js text("openApp") says the app must be approved.
     let linuxSentence =
-      "(globalThis.__cdbCuConsent?.text(\"openApp\")||\"On Linux, all applications are directly accessible.\")"
+      "(globalThis.__cdbCuConsent?.text(\"openApp\")||\"\")"
     let macSentence =
       "\"The target must already be in the session allowlist " &
       "\\u2014 call request_access first.\""
@@ -3216,17 +3120,17 @@ proc apply*(input: string): string =
     let old13eStr =
       "The target must already be in the session allowlist \\u2014 call request_access first.\",inputSchema:"
     let new13eStr =
-      "\"+(process.platform===\"linux\"?" & linuxSentence & ":" & macSentence &
+      "\"+(process.platform===\"linux\"&&!globalThis.__cuKwinMode?" & linuxSentence & ":" & macSentence &
       "),inputSchema:"
     # <=v1.40609.0: backtick template - interpolate inside it.
     let old13eTpl =
       "The target must already be in the session allowlist \\u2014 call request_access first.`,inputSchema:"
     let new13eTpl =
-      "${process.platform===\"linux\"?" & linuxSentence & ":" & macSentence &
+      "${process.platform===\"linux\"&&!globalThis.__cuKwinMode?" & linuxSentence & ":" & macSentence &
       "}`,inputSchema:"
     if replaceLiteralFirst(content, old13eStr, new13eStr) == 1 or
         replaceLiteralFirst(content, old13eTpl, new13eTpl) == 1:
-      echo "  [OK] 13e open_application: no allowlist on Linux"
+      echo "  [OK] 13e open_application: Linux approval sentence follows consent"
       inc descChanges
       inc patchesApplied
     else:
@@ -3245,7 +3149,7 @@ proc apply*(input: string): string =
     const linux13f =
       "(globalThis.__cdbCuConsent?.text(\"screenshot\")||\"Take a screenshot of the primary display. All open windows are visible.\")"
     let new13f =
-      "(process.platform===\"linux\"?" & linux13f & ":" &
+      "(process.platform===\"linux\"&&!globalThis.__cuKwinMode?" & linux13f & ":" &
       "\"Take a screenshot of the primary display. On this platform, " &
       "screenshots are NOT filtered \\u2014 all open windows are visible. " &
       "Input actions targeting apps not in the session allowlist are rejected.\")"
@@ -3259,7 +3163,7 @@ proc apply*(input: string): string =
       content,
       pat13f,
       proc(m: RegexMatch): string =
-        "(process.platform===\"linux\"?" & linux13f & ":" & m.captures[0] & ")",
+        "(process.platform===\"linux\"&&!globalThis.__cuKwinMode?" & linux13f & ":" & m.captures[0] & ")",
     )
     if n13f == 0:
       n13f = replaceLiteralFirstAny(content, old13f, new13f)
@@ -3280,7 +3184,7 @@ proc apply*(input: string): string =
       proc(m: RegexMatch): string =
         let v = m.captures[0]
         let tail = m.captures[1]
-        &"{v}+(process.platform===\"linux\"" &
+        &"{v}+(process.platform===\"linux\"&&!globalThis.__cuKwinMode" &
           &"?(globalThis.__cdbCuConsent?.text(\"shotSuffix\")||\" {tail}\")" &
           &":\" Returns an error if the allowlist is empty. {tail}\")",
     )
@@ -3291,50 +3195,16 @@ proc apply*(input: string): string =
     else:
       echo "  [FAIL] 13g screenshot suffix: not found"
 
-  if descChanges > 0:
-    inc changes, descChanges
-    echo &"  [OK] {descChanges}/12 description patches applied (8 regular + 4 kwin-wayland KDE)"
-  else:
-    echo "  [FAIL] No description patches applied (descriptions unchanged)"
+  const EXPECTED_DESCRIPTIONS = 9 # 13a, 13b.linux, four KWin edits, 13e-g
+  if descChanges != EXPECTED_DESCRIPTIONS:
+    raise newException(
+      ValueError, &"  [FAIL] {descChanges}/{EXPECTED_DESCRIPTIONS} description patches applied"
+    )
+  inc changes, descChanges
+  echo &"  [OK] {descChanges}/{EXPECTED_DESCRIPTIONS} description patches applied"
 
-  # ─── Patch 14: Linux-aware CU system prompt ──────────────────────────
-  # 14a: separate filesystems → 3-way same-filesystem wording (2 occurrences)
-  block:
-    # v1.32352.1: em-dash emitted as the \u2014 escape (see 13e).
-    let sepOldFull2 =
-      "**Separate filesystems.** Computer-use actions (clicks, typing, clipboard writes) happen on the user's real computer \\u2014 a different system from your sandbox. "
-    let sepCount = countOccurrences(content, sepOldFull2)
-    if sepCount == 2:
-      let sepNewFull =
-        "${process.platform===\"linux\"?(globalThis.__cuKwinMode" &
-        "?\"**Same filesystem.** Computer-use actions and your CLI tools operate on the same Linux machine. " &
-        "Files you create are directly accessible to desktop applications, and files selected or edited in " &
-        "desktop apps are on the same machine you can read from the CLI. " & "\"" &
-        ":\"**Same filesystem.** Computer-use actions and your CLI tools operate on the same Linux machine. " &
-        "There is no sandbox \\u2014 files you create are directly accessible to desktop applications and vice versa. " &
-        "\")" &
-        ":\"**Separate filesystems.** Computer-use actions (clicks, typing, clipboard writes) " &
-        "happen on the user's real computer \\u2014 a different system from your sandbox. " &
-        "\"}"
-      discard replaceLiteralAll(content, sepOldFull2, sepNewFull)
-      echo &"  [OK] 14a separate filesystems: 3-way replace, {sepCount} occurrences"
-      inc changes, sepCount
-      inc patchesApplied
-    else:
-      echo &"  [FAIL] 14a separate filesystems: expected 2 occurrences, found {sepCount}"
-
-  # 14b: Finder/Photos/System Settings → generic Linux app terms
-  block:
-    let appsOld = "Maps, Notes, Finder, Photos, System Settings"
-    let appsNew =
-      "${process.platform===\"linux\"?\"the file manager, image viewer, terminal emulator, system settings\":\"Maps, Notes, Finder, Photos, System Settings\"}"
-    if replaceLiteralFirst(content, appsOld, appsNew) == 1:
-      echo "  [OK] 14b app names: replaced macOS apps with Linux-generic terms"
-      inc changes
-      inc patchesApplied
-    else:
-      echo "  [FAIL] 14b app names: 'Maps, Notes, Finder, Photos, System Settings' not found"
-
+  # Upstream's Cowork and remote environments can have a different filesystem
+  # from the host. Leave those instructions and examples intact on all backends.
   # 14c: File Explorer/Finder → 3-way (Dolphin/Files/Finder)
   block:
     # v1.46388.2: double-quoted literals; backtick kept as fallback. The
@@ -3354,28 +3224,6 @@ proc apply*(input: string): string =
       inc patchesApplied
     else:
       echo &"  [FAIL] 14c file manager name: {fmCount} sites, expected 2"
-
-  # 14d (kwin-wayland): env prompt KDE augmentation
-  block:
-    let envPat =
-      re"""You have a computer-use MCP available \(tools named \\`mcp__computer-use__\*\\`\)\. It lets you take screenshots of the user's desktop and control it with mouse clicks, keyboard input, and scrolling\."""
-    let envNew =
-      "You have a computer-use MCP available (tools named \\`mcp__computer-use__*\\`). It lets you take " &
-      "screenshots of the user's desktop and control it with mouse clicks, keyboard input, and scrolling." &
-      "${globalThis.__cuKwinMode?' This computer is running Linux with KDE Plasma. The desktop shell is " &
-      "plasmashell. The file manager is Dolphin.':''}"
-    let envCount = replaceAllRegex(
-      content,
-      envPat,
-      proc(m: RegexMatch): string =
-        envNew,
-    )
-    if envCount == 2:
-      echo &"  [OK] 14d CU env prompt: kwin-wayland-only KDE suffix ({envCount} occurrences)"
-      inc changes, envCount
-      inc patchesApplied
-    else:
-      echo &"  [FAIL] 14d CU env prompt: {envCount} environment sentence anchors, expected 2"
 
   # ─── Patch 15: accessibility tools (issue #306, js/cu_ax_tools.js) ────
   # Upstream's app-scoped AX tools (app_ax_find, app_click, ...) are darwin
@@ -4460,7 +4308,7 @@ proc apply*(input: string): string =
       else:
         echo "  [FAIL] 5e no-screenshot coordinate: replacement did not apply"
 
-  if patchesApplied < EXPECTED_PATCHES:
+  if patchesApplied != EXPECTED_PATCHES:
     raise newException(
       ValueError,
       &"Only {patchesApplied}/{EXPECTED_PATCHES} patches applied — check [FAIL] messages above",

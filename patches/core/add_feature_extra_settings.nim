@@ -123,6 +123,14 @@ const EXPECTED_PATCHES = 4 # A IIFE, B relaunch, C navigation, D VM probe
 const MARKERS = [
   "__cdb_extra_settings", "\"cdb-flags:set\"", "\"cdb-deploy:mode\"", "cdbx-navgroup",
   "cdbx-extra-locale", "扩展语言", "擴充語言",
+  "cdbx-dialog-trigger", "cdbx-dialog-drill", "cdbx-info-button", "cdbx-dialog-foot",
+  "cdbx-dialog-back", "cdbx-trail-back", "data-cdbx-page-stack", "--cdbx-ease-fade",
+  "\"next-virtual-desktop\", \"pane.js\"", "var dispose = pane.install({",
+  "\"next-virtual-desktop\", \"kvm.js\"", "cdbx-virtual-backend",
+  "globalThis.__cdbVirtualDesktop = __cdbEx_virtual;", "\"cdb-cubg:virtual\"", "cdbx-virtual",
+  "\"next-virtual-desktop\", \"volume.js\"", "\"next-maintenance\", \"storage.js\"",
+  "\"cdb-maintenance:storage\"", "cdbx-volume-mode", "cdbx-retention", "__cdbEx_chooseRetention",
+  "\"cdb-maintenance:inspect\"", "\"cdb-maintenance:download\"", "cdbx-maintenance",
   "globalThis.__cdbSenderGuard = Object.freeze(",
   "globalThis.__cdbOllamaProbe = Object.freeze(",
 ]
@@ -176,7 +184,7 @@ proc apply*(input: string): string =
   # Idempotency: assert OUR injected end-state, never merely the absence of
   # something else.
   let present = markersPresent(result)
-  if present == MARKERS.len:
+  if present == MARKERS.len and EXTRA_JS in result:
     echo "  [OK] Extra settings area already injected (" & $present & "/" & $MARKERS.len &
       " markers present)"
     patchesApplied.inc

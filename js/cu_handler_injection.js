@@ -7,6 +7,20 @@ if(process.platform==="linux"){__cdbLx:{
 // upstream's telemetry event for these refusals.
 if(typeof globalThis.__cdbCuHipaa==="function"&&globalThis.__cdbCuHipaa()){(globalThis.__cdbDiag||console.log)("[claude-cu] tool call denied: organization compliance settings");return{isError:!0,content:[{type:"text",text:"Computer Use isn't available under your organization's compliance settings. If you recently switched organizations, restart the app."}]}}
 /*__CDB_SSH_DENY__*/
+// Hold control through the entire tool, including permission checks and the
+// gaps between actions in a batch. Each sub-action must still be admitted.
+var __vdHost=globalThis.__cdbVirtualDesktop;
+var __vdHandle=(...args)=>__SELF__.handleToolCall(...args);
+// Re-enter once in the main process's async session scope. Nested batches
+// and upstream permission handling keep the same scope across awaits.
+if(__vdHost&&__vdHost.sessionGate){
+  var __vdGate=__vdHost.sessionGate(__SESSION__);
+  if(__vdGate&&__vdGate.error)return{isError:true,content:[{type:"text",text:__vdGate.error}]};
+  if(__vdGate)return await __vdGate.run(()=>__vdHandle(__STATE__,__TOOL_NAME__,__INPUT__,__SESSION__));
+}
+var __vdLease=__vdHost&&__vdHost.enter();
+if(__vdLease&&__vdLease.error)return{isError:true,content:[{type:"text",text:__vdLease.error}]};
+try{
 // Background display (issue #300): while its setting is invalid or the display
 // is down every tool returns the executor's refusal (never the user's desktop);
 // teach mode is refused there (its overlay draws on the desktop).
@@ -341,7 +355,7 @@ case"computer_batch":{
     var __br;
     var __bsub=__ba&&typeof __ba==="object";
     if(__bsub)__lkSubs.add(__ba);
-    try{__br=await __SELF__.handleToolCall(__STATE__,__bact,__ba,__SESSION__)}
+    try{__br=await __vdHandle(__STATE__,__bact,__ba,__SESSION__)}
     catch(__be){__br={content:[{type:"text",text:__bact+" threw: "+(__be&&__be.message||__be)}],isError:!0}}
     finally{if(__bsub)__lkSubs.delete(__ba)}
     __done.push({action:__bact,inner:__br||{content:[]}});
@@ -377,7 +391,9 @@ default:return{content:[{type:"text",text:"Unknown action tool: "+__TOOL_NAME__}
 // then the executor's default (on GNOME the monitor shared in the portal
 // dialog), then Electron's primary.
 try{switch(__TOOL_NAME__){
-case"screenshot":{var __dlist=await ex.listDisplays();var __primaryIdx=0;for(var __pi=0;__pi<__dlist.length;__pi++){if(__dlist[__pi].isPrimary){__primaryIdx=__dlist[__pi].displayId;break}}var __did;if(globalThis.__cuPinnedDisplay!==void 0)__did=globalThis.__cuPinnedDisplay;else if(typeof __INPUT__.display_number==="number")__did=__INPUT__.display_number;else if(typeof __INPUT__.display_id==="number")__did=__INPUT__.display_id;else{var __sdid=typeof ex.__defaultDisplayId==="function"?await ex.__defaultDisplayId():null;__did=typeof __sdid==="number"?__sdid:__primaryIdx}var __actMon=__dlist.find(function(d){return d.displayId===__did})||__dlist[0]||{originX:0,originY:0};globalThis.__cuActiveOrigin={x:__actMon.originX||0,y:__actMon.originY||0};var __ss=await ex.screenshot({displayId:__did,allowedBundleIds:__ask?__cc.shotIds(__SESSION__):void 0});if(__ss&&__ss.captureError)return{content:[{type:"text",text:"Screenshot failed: "+__ss.captureError}],isError:!0};globalThis.__cuLastShot={imgW:__ss.imgW||__ss.displayWidth||(__actMon.width||0),imgH:__ss.imgH||__ss.displayHeight||(__actMon.height||0),dispW:__ss.displayWidth||__actMon.width||0,dispH:__ss.displayHeight||__actMon.height||0,originX:__ss.originX!=null?__ss.originX:(__actMon.originX||0),originY:__ss.originY!=null?__ss.originY:(__actMon.originY||0)};__syncUpstreamShotDims({width:globalThis.__cuLastShot.imgW,height:globalThis.__cuLastShot.imgH,displayWidth:globalThis.__cuLastShot.dispW,displayHeight:globalThis.__cuLastShot.dispH,displayId:__did,originX:globalThis.__cuLastShot.originX,originY:globalThis.__cuLastShot.originY});var __sdi=typeof __ss.displayId==="number"?__ss.displayId:__did;__reportDisplay(__sdi,!1);var __mn=__dispNote(__dlist,__sdi,globalThis.__cuNoteShotDisplay);globalThis.__cuNoteShotDisplay=__sdi;var __sn=__ask?__cc.shotNote(__SESSION__,__ss):null;return{content:(__mn?[{type:"text",text:__mn}]:[]).concat([{type:"image",data:__ss.base64,mimeType:__ss.mimeType||"image/jpeg"}],__sn?[{type:"text",text:__sn}]:[],globalThis.__cdbCuShotNote?globalThis.__cdbCuShotNote(__ss.base64):[])}}
+case"screenshot":{var __dlist=await ex.listDisplays();var __primaryIdx=0;for(var __pi=0;__pi<__dlist.length;__pi++){if(__dlist[__pi].isPrimary){__primaryIdx=__dlist[__pi].displayId;break}}var __did;if(globalThis.__cuPinnedDisplay!==void 0)__did=globalThis.__cuPinnedDisplay;else if(typeof __INPUT__.display_number==="number")__did=__INPUT__.display_number;else if(typeof __INPUT__.display_id==="number")__did=__INPUT__.display_id;else{var __sdid=typeof ex.__defaultDisplayId==="function"?await ex.__defaultDisplayId():null;__did=typeof __sdid==="number"?__sdid:__primaryIdx}var __actMon=__dlist.find(function(d){return d.displayId===__did})||__dlist[0]||{originX:0,originY:0};globalThis.__cuActiveOrigin={x:__actMon.originX||0,y:__actMon.originY||0};var __ssOpts={displayId:__did,allowedBundleIds:__ask?__cc.shotIds(__SESSION__):void 0};
+if(__vdHost&&__vdHost.selected())__ssOpts.__cdbModelCapture=true;
+var __ss=await ex.screenshot(__ssOpts);if(__ss&&__ss.captureError)return{content:[{type:"text",text:"Screenshot failed: "+__ss.captureError}],isError:!0};globalThis.__cuLastShot={imgW:__ss.imgW||__ss.displayWidth||(__actMon.width||0),imgH:__ss.imgH||__ss.displayHeight||(__actMon.height||0),dispW:__ss.displayWidth||__actMon.width||0,dispH:__ss.displayHeight||__actMon.height||0,originX:__ss.originX!=null?__ss.originX:(__actMon.originX||0),originY:__ss.originY!=null?__ss.originY:(__actMon.originY||0)};__syncUpstreamShotDims({width:globalThis.__cuLastShot.imgW,height:globalThis.__cuLastShot.imgH,displayWidth:globalThis.__cuLastShot.dispW,displayHeight:globalThis.__cuLastShot.dispH,displayId:__did,originX:globalThis.__cuLastShot.originX,originY:globalThis.__cuLastShot.originY});var __sdi=typeof __ss.displayId==="number"?__ss.displayId:__did;__reportDisplay(__sdi,!1);var __mn=__dispNote(__dlist,__sdi,globalThis.__cuNoteShotDisplay);globalThis.__cuNoteShotDisplay=__sdi;var __sn=__ask?__cc.shotNote(__SESSION__,__ss):null;return{content:(__mn?[{type:"text",text:__mn}]:[]).concat([{type:"image",data:__ss.base64,mimeType:__ss.mimeType||"image/jpeg"}],__sn?[{type:"text",text:__sn}]:[],globalThis.__cdbCuShotNote?globalThis.__cdbCuShotNote(__ss.base64):[])}}
 case"zoom":{
   // region=[x0,y0,x1,y1] corner pairs in the coordinate space of the last
   // full-screen screenshot (image pixels). Map both corners to root pixels via
@@ -404,7 +420,19 @@ case"zoom":{
   return{content:[{type:"image",data:__zr.base64,mimeType:__zr.mimeType||"image/jpeg"}].concat(__zn?[{type:"text",text:__zn}]:[],globalThis.__cdbCuShotNote?globalThis.__cdbCuShotNote(__zr.base64):[])}
 }
 case"cursor_position":{var __cp=await ex.getCursorPosition();var __cpr=__untxC(__cp.x,__cp.y);return{content:[{type:"text",text:"("+__cpr[0]+", "+__cpr[1]+")"}]}}
-case"wait":{var __ws=Math.min(__INPUT__.duration||__INPUT__.seconds||1,30);await new Promise(function(__rv){setTimeout(__rv,__ws*1000)});return{content:[{type:"text",text:"Waited "+__ws+"s"}]}}
+case"wait":{
+  var __ws=Math.min(__INPUT__.duration||__INPUT__.seconds||1,30);
+  if(__vdHost&&__vdHost.selected()){
+    // A long model-requested wait must not stall a manual takeover.
+    var __end=Date.now()+__ws*1000;
+    while(Date.now()<__end){
+      var __blocked=__vdHost.refusal();
+      if(__blocked)return{isError:true,content:[{type:"text",text:__blocked}]};
+      await new Promise(function(resolve){setTimeout(resolve,Math.min(100,__end-Date.now()))});
+    }
+  }else await new Promise(function(__rv){setTimeout(__rv,__ws*1000)});
+  return{content:[{type:"text",text:"Waited "+__ws+"s"}]}
+}
 case"open_application":{var __oaName=__INPUT__.app||__INPUT__.application||"";var __oa=await ex.openApp(__oaName);
   if(__oa&&__oa.isError){var __sug=(__oa.suggestions&&__oa.suggestions.length)?" Did you mean: "+__oa.suggestions.join(", ")+"?":"";return{content:[{type:"text",text:"No application matching '"+(__oa.app||__oaName)+"' was found."+__sug}],isError:!0}}
   if(__oa&&__oa.action==="activated")return{content:[{type:"text",text:"Activated existing window: "+(__oa.windowTitle||__oa.app||__oaName)}]};
@@ -419,4 +447,7 @@ case"read_clipboard":{var cb=await ex.readClipboard();return{content:[{type:"tex
 case"write_clipboard":{await ex.writeClipboard(__INPUT__.text||"");return{content:[{type:"text",text:"Written to clipboard"}]}}
 default:return{content:[{type:"text",text:"Unknown tool: "+__TOOL_NAME__}],isError:!0}
 }}catch(err){return(await __tgtErr(err))||{content:[{type:"text",text:"Error: "+err.message}],isError:!0}}
+}finally{
+  if(__vdLease)__vdLease.release();
+}
 }}

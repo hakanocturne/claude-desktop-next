@@ -83,7 +83,7 @@ const HELPER_JS = staticRead("../../js/update_check_own_releases.js")
 
 # Bumped whenever the helper's shape changes, so idempotency asserts THIS
 # version's injected end-state rather than "something of ours is present".
-const MARKER = "__cdb_update_own_releases_v2__"
+const MARKER = "__cdb_update_own_releases_v3__"
 
 const HELPER_DEF = "globalThis.__cdbUpdateOwn||=("
 

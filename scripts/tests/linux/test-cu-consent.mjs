@@ -172,8 +172,9 @@ const C = loadConsent();
      /The app in front must be approved/.test(C.text("input")), "none + frontmost-only texts");
   resetEx({ screenshotFiltering: "none", hitTest: "none", frontmost: "none" });
   ok(/At least one app must be approved/.test(C.text("input")) && /under a point or in front/.test(C.text("access")), "no hit test, no frontmost texts");
-  ok(!Object.values({ a: C.text("access"), i: C.text("input"), s: C.text("screenshot"), o: C.text("openApp"), p: C.text("prefix"), x: C.text("shotSuffix") }).some((t) => /—/.test(t)),
+  ok(!Object.values({ a: C.text("access"), i: C.text("input"), s: C.text("screenshot"), o: C.text("openApp"), x: C.text("shotSuffix") }).some((t) => /—/.test(t)),
     "no em-dash in any text");
+  ok(C.text("prefix") === "", "no replacement for the upstream platform introduction");
   resetEx({ screenshotMaskGaps: ["popups", "layer_shell_top_overlay"], backend: "wlroots-bridge" });
   ok(/popup menus, panels and overlays can still show/.test(C.text("screenshot")) && /popup menus, panels and overlays can still show/.test(C.text("access")) && /popups,layer_shell_top_overlay/.test(C.key()),
     "O3: the wlroots mask gaps are named in the screenshot and request_access texts and change the cache key: " + C.key());

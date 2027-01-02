@@ -23,7 +23,7 @@ function _launchDetached(args){
   if(ss&&x&&ss.charAt(0)==="/"&&x.charAt(0)==="/"){a[0]=x;var te=_envFor("tool");if(te)o.env=te}
   else ss="setsid";
   var c=_cp.spawn(ss,a,o);
-  c.on("error",function(err){globalThis.__cdbDiag("[claude-cu] detached launch failed ("+args.join(" ")+"): "+(err.message||err))});
+  c.on("error",function(){globalThis.__cdbDiag("[claude-cu] detached opener failed")});
   c.unref();
 }
 function _isWayland(){var st=(process.env.XDG_SESSION_TYPE||"").toLowerCase();if(st==="wayland")return true;if(st==="x11")return false;return!!process.env.WAYLAND_DISPLAY}
@@ -79,6 +79,7 @@ function _tgtClip(write){
   return t;
 }
 function _tgtClipRead(){
+  if(_tgt.kvm)return _guestCommand(["read-clipboard"]);
   var t=_tgtClip(!1);
   return new Promise(function(resolve,reject){
     _cp.execFile(t[0],t[1],{encoding:"utf-8",timeout:CU_TGT_CLIP_MS,maxBuffer:16*1024*1024,env:_envFor("tool")},function(err,out,se){
@@ -92,6 +93,7 @@ function _tgtClipRead(){
 // after the write can still read the old text. Read it back (short, bounded,
 // async) before returning. xclip and wl-copy own it when the parent exits.
 function _tgtClipWrite(text){
+  if(_tgt.kvm)return _guestCommand(["write-clipboard",String(text)]);
   var t=_tgtClip(!0);
   var p=_tgtClipSpawn(t,text);
   if(t[2]!=="xsel")return p;
@@ -171,7 +173,10 @@ function _startedPath(){
 }
 // The PATH an app lookup walks (the same PATH its spawn gets, so a lookup and
 // the spawn after it agree).
-function _lookupPath(){return _startedPath()||process.env.PATH||""}
+function _lookupPath(){
+  if(_tgt&&_tgt.managed)return _tgt.env&&_tgt.env.PATH||"";
+  return _startedPath()||process.env.PATH||"";
+}
 var _X_OK=(_fs.constants&&_fs.constants.X_OK)||1,_W_OK=(_fs.constants&&_fs.constants.W_OK)||2;
 function _xfile(c){try{_fs.accessSync(c,_X_OK);return!_fs.statSync(c).isDirectory()}catch(e){return!1}}
 // PATH walk with an X_OK check - the lookup execvp itself does. Relative
@@ -242,6 +247,7 @@ function _toolPath(){
 var MISS_TTL_MS=5000;
 var _toolCache={},_toolMissAt={},_toolIgn={},_toolSaid={};
 function _toolCmd(bin,fresh){
+  if(_tgt&&_tgt.managed)return _walk(_absDirs(_lookupPath()),bin);
   var s=_startedRaw(),P=process.env.PATH||"",ck=P+"\0"+(s===null?"":s)+"\0"+bin;
   if(fresh)delete _toolCache[ck];
   var c=_toolCache[ck];
@@ -277,6 +283,13 @@ function _toolIgnoredMsg(bins){
 // bare names resolved on the APP PATH are the app the user asked for (its Exec
 // argv[0]), $TERMINAL and COWORK_SCREENSHOT_CMD - commands the user named.
 function _envFor(kind){
+  // The managed compositor owns its bus, profile and executable search path.
+  // No part of the user's desktop environment is merged back into it.
+  if(_tgt&&_tgt.managed){
+    _assertVirtualControl();
+    if(!_tgt.env)throw _tgtErr();
+    return _tgt.env;
+  }
   var base=_tgt&&_tgt.env||null,s=_startedRaw(),P=s===null?process.env.PATH:kind==="app"?_startedPath():_toolPath();
   if(!base&&s===null)return null;
   if(base&&base.PATH===P)return base;
@@ -286,6 +299,14 @@ function _envFor(kind){
 }
 var _TGT_PIN={x11:{GDK_BACKEND:"x11",QT_QPA_PLATFORM:"xcb",SDL_VIDEODRIVER:"x11",ELECTRON_OZONE_PLATFORM_HINT:"x11",MOZ_ENABLE_WAYLAND:"0"},wlroots:{ELECTRON_OZONE_PLATFORM_HINT:"wayland"}};
 function _targetEnv(r){
+  if(r.managed){
+    var env=globalThis.__cdbVirtualDesktop.environment(r.env);
+    if(!env||!env.PATH||!env.HOME||env.XDG_RUNTIME_DIR!==r.env.XDG_RUNTIME_DIR||
+       env.DBUS_SESSION_BUS_ADDRESS!==r.env.DBUS_SESSION_BUS_ADDRESS||env.DISPLAY||env.WAYLAND_SOCKET){
+      throw new Error("Invalid private desktop environment");
+    }
+    return Object.assign({},env,{WAYLAND_DISPLAY:r.display,XDG_SESSION_TYPE:"wayland"});
+  }
   var e={},k,x=r.env||{},X=r.kind==="x11",own=X?"DISPLAY":"WAYLAND_DISPLAY",other=X?"WAYLAND_DISPLAY":"DISPLAY",pin=_TGT_PIN[r.kind];
   for(k in process.env)e[k]=process.env[k];
   // The desktop compositor's IPC sockets too: a terminal on the target could
@@ -303,7 +324,7 @@ function _targetEnv(r){
 // desktop lock must still talk to the desktop.
 // The bridges get the TOOL PATH: x11-bridge / wlroots-bridge can exec `ibus`
 // by name (zbus, for an ibus: bus address).
-function _spo(o,bin){if(_tgt&&_tgt.env&&(bin===void 0||bin===_tgt.bin))o.env=_envFor("tool");return o}
+function _spo(o,bin){if(_tgt&&_tgt.kvm)throw _capSurface("Host commands are unavailable in the virtual machine.");if(_tgt&&_tgt.env&&(bin===void 0||bin===_tgt.bin))o.env=_envFor("tool");return o}
 function _tgtErr(){var e=new Error(_tgt.refuse);e.__cdbSurface=!0;return e}
 // The target's bridge: env override, else the preamble's verdict, else the
 // bundled copy (a switch turned on after startup was never probed there).
@@ -316,7 +337,7 @@ function _tgtResolveBin(kind){
 }
 // The handler's per-display state (last screenshot geometry, pinned display)
 // belongs to the display it was taken on: dropped when the target changes.
-function _tgtKey(r){return r?JSON.stringify([r.kind,r.display,r.env||null,r.invalid||null]):""}
+function _tgtKey(r){return r?JSON.stringify([r.kind,r.display,r.env||null,r.invalid||null,r.managed?r.revision:null]):""}
 function _tgtResetShot(a,b){if(a===b)return;globalThis.__cuLastShot=null;globalThis.__cuPinnedDisplay=void 0;globalThis.__cuActiveOrigin={x:0,y:0}}
 // keep: return false (and change nothing) when the setting still names the
 // target already latched - the per-call path re-reads after ANY change to the
@@ -324,19 +345,50 @@ function _tgtResetShot(a,b){if(a===b)return;globalThis.__cuLastShot=null;globalT
 function _tgtLatch(why,keep){
   var r=null,prev=_tgt;
   try{r=typeof globalThis.__cuTargetRead==="function"?globalThis.__cuTargetRead():null}catch(e){r={invalid:"the setting could not be read ("+(e.message||e)+")",display:""}}
-  if(keep&&_tgtKey(r)===(prev?prev.key:""))return !1;
-  if(_tgtKey(r)!==(prev?prev.key:""))_tgtGen++;
-  _tgtResetShot(prev?prev.key:"",_tgtKey(r));
+  var key=_tgtKey(r),oldKey=prev?prev.key:"",changed=key!==oldKey;
+  if(keep&&!changed)return !1;
+  if(changed){
+    _tgtGen++;
+    _tgtResetShot(oldKey,key);
+    if(r&&r.managed||prev&&prev.managed){
+      _lastCap=null;
+      _appIdx=null;
+      globalThis.__cuNoteShotDisplay=undefined;
+      // The next revision has its own cache key. A late doctor response
+      // must not retain the previous compositor's private paths.
+      if(prev&&prev.managed&&prev.bin)delete _bcCache[_bcKey(prev)];
+    }
+  }
   if(!r){_tgt=null;if(prev){_wlScreensInvalidate();_x11ScreensInvalidate();globalThis.__cdbDiag("[claude-cu] diagnostics: target=off - back on the desktop session ("+why+")");_cuAnnounceCheck("background display off");_cuCapChanged("background display off")}return !!prev}
-  var t={kind:r.kind,display:r.display,bin:null,env:null,refuse:null,why:null,probe:null,key:_tgtKey(r)};
+  var t={kind:r.kind,display:r.display,bin:null,env:null,refuse:null,why:null,probe:null,key:key};
+  if(r.managed){
+    t.managed=true;
+    t.revision=r.revision;
+    t.needsFrame=changed||prev.needsFrame;
+  }
   if(r.invalid){t.why="invalid";t.refuse="Computer Use is set to a background display, but the setting is invalid: "+r.invalid+". Fix it, or "+_CU_TGT_OFF}
+  else if(r.managed&&r.kvm){
+    // Never pass a guest destination to execFile as a host executable.
+    t.kvm=true;
+    t.bin=Object.freeze({guest:true,revision:r.revision});
+  }
+  else if(r.managed){
+    try{
+      t.env=_targetEnv(r);
+      t.bin=globalThis.__cdbVirtualDesktop.bridge();
+      if(!t.bin||!_path.isAbsolute(t.bin))throw new Error("Missing bundled wlroots-bridge");
+    }catch(e){
+      t.why="invalid";t.bin=null;t.env=null;
+      t.refuse="Cannot use the virtual desktop: "+e.message;
+    }
+  }
   else{
     t.env=_targetEnv(r);t.bin=_tgtResolveBin(r.kind);
     var bn=r.kind==="x11"?"x11-bridge":"wlroots-bridge";
     if(!t.bin){t.why="bridge";t.refuse="Computer Use is set to the background display "+r.display+", but "+_bridgeWhy(bn,r.kind==="x11"?"X11_BRIDGE_BIN":"WLROOTS_BRIDGE_BIN")+"."}
   }
   _tgt=t;_wlScreensInvalidate();_x11ScreensInvalidate();
-  globalThis.__cdbDiag("[claude-cu] diagnostics: target="+(r.invalid?"invalid ("+r.invalid+")":r.kind+" "+r.display+" via "+(t.bin||"(no bridge)")+(r.env&&Object.keys(r.env).length?" env+"+Object.keys(r.env).join(","):""))+" ("+why+")");
+  globalThis.__cdbDiag("[claude-cu] diagnostics: target="+(r.invalid?"invalid ("+r.invalid+")":r.kind+" "+r.display+" via "+(t.kvm?"guest bridge":t.bin||"(no bridge)")+(r.env&&Object.keys(r.env).length?" env+"+Object.keys(r.env).join(","):""))+" ("+why+")");
   _cuAnnounceCheck("background display changed");
   _cuCapChanged("background display changed");
   return !0;
@@ -358,19 +410,34 @@ async function _tgtAfterLatch(){
 // only when the key itself changed. Calls within TGT_SYNC_MS share one check
 // (the handler gate and the executor method of the same tool call).
 var _tgtSigLast=null,_tgtSyncAt=0,_tgtSyncP=null,TGT_SYNC_MS=200;
-// _tgtGen counts target changes. Only the handler gate (outside a batch) may
-// move the latch silently; a change seen anywhere else - an executor method's
-// own check, or a gate inside computer_batch - refuses that action, so no
-// action ever runs half on one display and half on another.
+// The handler gate and a fresh managed capture can latch a completed
+// transition. An input or batch spanning a transition must fail.
 var _tgtGen=0,_tgtBatch=0;
 var _CU_TGT_CHANGED="The Computer Use display setting changed during this action; take a screenshot and try again.";
 function _tgtChangedErr(){var e=new Error(_CU_TGT_CHANGED);e.__cdbSurface=!0;return e}
+// Controller state changes synchronously, even while a tool is awaiting a
+// window list or a clipboard reply. Check again immediately before spawning.
+function _virtualChanged(){
+  var desktop=globalThis.__cdbVirtualDesktop;
+  if(_tgt&&_tgt.managed)return !desktop||!desktop.selected()||desktop.revision()!==_tgt.revision;
+  return !!desktop&&desktop.selected();
+}
+function _virtualRefusal(){
+  var desktop=globalThis.__cdbVirtualDesktop;
+  if(_tgt&&_tgt.managed&&_tgt.why==="invalid")return _tgt.refuse;
+  return (desktop&&desktop.refusal())||(_virtualChanged()?_CU_TGT_CHANGED:null);
+}
+function _assertVirtualControl(){
+  var why=_virtualRefusal();
+  if(why)throw _capSurface(why);
+}
 // force: the handler gate - it always stats (a save between two quick tool
 // calls must not slip through the window), and never reuses a check that was
 // already in flight before it was asked.
 function _tgtSync(why,force){
   if(_tgtSyncP)return force?_tgtSyncP.then(function(){return _tgtSync(why,!0)}):_tgtSyncP;
-  if(!force&&Date.now()-_tgtSyncAt<TGT_SYNC_MS||typeof globalThis.__cuTargetSig!=="function")return Promise.resolve();
+  if(typeof globalThis.__cuTargetSig!=="function")return Promise.resolve();
+  if(!force&&Date.now()-_tgtSyncAt<TGT_SYNC_MS&&!_virtualChanged())return Promise.resolve();
   var p;
   try{p=Promise.resolve(globalThis.__cuTargetSig())}catch(e){p=Promise.reject(e)}
   return _tgtSyncP=p.then(function(sig){
@@ -391,7 +458,7 @@ function _tgtProbe(t){
   t.checked=!0;
   // Claude's own display is never probed: re-check identity (stat only) before
   // every `screens`, since a socket missing at the lock can appear later.
-  var idn=null;try{idn=typeof globalThis.__cuTargetIdentity==="function"?globalThis.__cuTargetIdentity(t.kind,t.display,t.env):null}catch(ie){idn={why:"identity check failed ("+(ie.message||ie)+")"}}
+  var idn=null;try{idn=!t.kvm&&typeof globalThis.__cuTargetIdentity==="function"?globalThis.__cuTargetIdentity(t.kind,t.display,t.env):null}catch(ie){idn={why:"identity check failed ("+(ie.message||ie)+")"}}
   if(idn){
     if(idn.down){if(t.why!=="down")globalThis.__cdbDiag("[claude-cu] diagnostics: target="+t.kind+" "+t.display+" not running (no socket)");t.why="down";t.refuse=_tgtDownMsg(t.display)}
     else{t.why="invalid";t.refuse="Computer Use is set to a background display, but the setting is invalid: "+(idn.own?(idn.via||t.display)+" is your own desktop, not a background display":idn.why)+". Fix it, or "+_CU_TGT_OFF;globalThis.__cdbDiag("[claude-cu] diagnostics: target=invalid ("+t.refuse+")")}
@@ -430,14 +497,16 @@ function _appWhich(b,fresh){var P=_lookupPath(),ck=P+"\0"+b;if(fresh)delete _cmd
 // precedence: the first file with a given desktop-file ID wins, so a user
 // override beats the system entry.
 function _xdgAppDirs(){
-  var home=_os.homedir(),out=[],seen={};
+  var env=_tgt&&_tgt.managed?_tgt.env:process.env;
+  if(!env)return [];
+  var home=_tgt&&_tgt.managed?env.HOME:_os.homedir(),out=[],seen={};
   function add(d){if(!d||d.charAt(0)!=="/")return;var a=_path.join(_path.resolve(d),"applications");if(!seen[a]){seen[a]=1;out.push(a)}}
-  var dh=process.env.XDG_DATA_HOME;add(dh&&dh.charAt(0)==="/"?dh:_path.join(home,".local/share"));
-  (process.env.XDG_DATA_DIRS||"/usr/local/share:/usr/share").split(":").forEach(add);
+  var dh=env.XDG_DATA_HOME;add(dh&&dh.charAt(0)==="/"?dh:_path.join(home,".local/share"));
+  (env.XDG_DATA_DIRS||"/usr/local/share:/usr/share").split(":").forEach(add);
   add(_path.join(home,".local/share/flatpak/exports/share"));add("/var/lib/flatpak/exports/share");
   // Dirs that are normally in XDG_DATA_DIRS but not for a session that skipped
   // the profile scripts: snap, NixOS system + per-user profiles, nix-env.
-  var usr=process.env.USER||process.env.LOGNAME||"";
+  var usr=env.USER||env.LOGNAME||"";
   if(!usr){try{usr=_os.userInfo().username}catch(e){}}
   add("/var/lib/snapd/desktop");add("/run/current-system/sw/share");
   if(usr&&/^[\w.-]+$/.test(usr))add("/etc/profiles/per-user/"+usr+"/share");
@@ -666,7 +735,15 @@ function _appIndex(fresh){
   var now=Date.now(),lp=_lookupPath();
   if(!fresh&&_appIdx&&now-_appIdxAt<APP_IDX_TTL_MS&&_appIdxPath===lp)return _appIdx;
   _appIdxPath=lp;
-  var ents=[];try{ents=_readDesktopEntries(_xdgAppDirs())}catch(e){}
+  var ents=[];
+  if(_tgt&&_tgt.kvm){
+    // Static guest entries only. Never match a guest PID to the host's /proc.
+    ents=globalThis.__cdbVirtualDesktop.guestApps().map(function(a){
+      return{dfn:a.id,name:a.name,base:a.command,aliases:a.aliases,file:"/usr/share/applications/"+a.id+".desktop"};
+    });
+  }else if(!(_tgt&&_tgt.managed&&!_tgt.env)){
+    try{ents=_readDesktopEntries(_xdgAppDirs())}catch(e){}
+  }
   var keys=Object.create(null),byId=Object.create(null),list=[];
   for(var i=0;i<ents.length;i++){
     var e=ents[i],r={id:e.dfn,name:e.name,file:e.file,e:e,noDisplay:!!e.noDisplay,plain:_aplain(e),cand:[]};
@@ -681,6 +758,7 @@ function _appIndex(fresh){
       var q=list[j],en=q.e,o=own(q);
       var add=function(raw,rank){var k=_akey(raw);if(!k)return;var c=raw.trim().replace(/\.desktop$/i,"");if(o.cand.indexOf(c)<0)o.cand.push(c);_aclaim(keys,k,o,rank)};
       add(en.dfn,0);
+      if(_tgt&&_tgt.kvm&&en.aliases)en.aliases.forEach(function(alias){add(alias,1)});
       if(en.wmClass)add(en.wmClass,1);
       if(en.base&&en.base!==en.dfn&&!_genericExe(en.base))add(en.base,2);
       var sm=/^([^_.\s]+)_([^_.\s]+)$/.exec(en.dfn);
@@ -845,18 +923,18 @@ function _hostId(){return _acanon(String(process.env.CHROME_DESKTOP||"").trim()|
 // upstream's denied-app checks (js/cu_exec_ids.js).
 function _aWin(w){
   var r=_aWinId(w);
-  if(r&&!r.host&&globalThis.__cdbCuExecIds)globalThis.__cdbCuExecIds.seen(r.id,w.pid);
+  if(!(_tgt&&_tgt.kvm)&&r&&!r.host&&globalThis.__cdbCuExecIds)globalThis.__cdbCuExecIds.seen(r.id,w.pid);
   return r;
 }
 function _aWinId(w){
   if(!w||typeof w!=="object")return null;
   var idx=_appIndex(),i,r;
-  if(w.pid===process.pid){var h=_hostId();return{id:h,rec:idx.byId[_akey(h)]||null,host:!0}}
+  if(!(_tgt&&_tgt.kvm)&&w.pid===process.pid){var h=_hostId();return{id:h,rec:idx.byId[_akey(h)]||null,host:!0}}
   var own=_aOwnIds(w);
   for(i=0;i<own.length;i++){r=_arec(idx,own[i]);if(r)return{id:r.id,rec:r}}
   r=_aWebWin(idx,own);if(r)return{id:r.id,rec:r};
   for(var p=w.transient_for,n=0;p&&typeof p==="object"&&n<8;p=p.transient_for,n++){var po=_aOwnIds(p);for(i=0;i<po.length;i++){r=_arec(idx,po[i]);if(r)return{id:r.id,rec:r}}}
-  r=_aProc(idx,w.pid);if(r)return{id:r.id,rec:r};
+  if(!(_tgt&&_tgt.kvm)){r=_aProc(idx,w.pid);if(r)return{id:r.id,rec:r}}
   var raw=_aRawFirst(w);
   return raw?{id:raw,rec:null}:null;
 }
@@ -911,9 +989,10 @@ function _spawnWait(cmd,args,opts,mode){
     try{c=_cp.spawn(cmd,args,opts)}catch(e){resolve({ok:false,reason:cmd+": "+(e.message||e)});return}
     c.on("error",function(err){
       var m=cmd+": "+(err&&err.message||err);
-      if(done)globalThis.__cdbDiag("[claude-cu] detached launch failed ("+cmd+"): "+m);
+      if(done)globalThis.__cdbDiag("[claude-cu] detached launch failed");
       fin({ok:false,reason:m});
     });
+    if(mode==="direct"&&_tgt&&_tgt.managed)globalThis.__cdbVirtualDesktop.track(c);
     if(mode==="tool")c.on("exit",function(code){fin(code?{ok:false,reason:cmd+" exited with code "+code}:{ok:true})});
     else c.on("spawn",function(){fin({ok:true,pid:c.pid})});
     tm=setTimeout(function(){fin({ok:true})},mode==="tool"?1500:500);
@@ -929,6 +1008,7 @@ function _spawnWait(cmd,args,opts,mode){
 // which PATH a launch took.
 var _appPathSaid={};
 function _appPathNote(b){
+  if(_tgt&&_tgt.managed)return;
   if(b.indexOf("/")>=0||_startedRaw()===null||_appPathSaid[b]||_walk((process.env.PATH||"").split(":"),b))return;
   _appPathSaid[b]=1;globalThis.__cdbDiag("[claude-cu] openApp: "+b+" -> "+_appWhich(b)+" (found on the PATH Claude Desktop was started with, not on the narrowed one)");
 }
@@ -942,6 +1022,8 @@ async function _launchEntry(e,label){
   // setsid then finds the app on the APP PATH of AE.
   var AE=_envFor("app");
   if(AE)SO.env=AE;
+  var managed=_tgt&&_tgt.managed;
+  if(managed)SO.cwd=AE.HOME;
   function _has(b){return _toolCmd(b,true)}
   var cwdBad=false;
   if(cwd){
@@ -949,9 +1031,12 @@ async function _launchEntry(e,label){
     if(cwdBad)cwd=null;else SO.cwd=cwd;
   }
   if(e.argv&&!e.terminal){
-    var cmd,args,ss=_has("setsid");
+    // detached already gives this child a new process group. A second
+    // setsid would fork and leave the tracked pid pointing at the wrapper.
+    var cmd,args,ss=managed?null:_has("setsid");
     if(ss){cmd=ss;args=e.argv.slice()}else{cmd=e.argv[0];args=e.argv.slice(1)}
-    globalThis.__cdbDiag("[claude-cu] openApp: launching argv "+JSON.stringify([cmd].concat(args))+(cwd?" cwd="+cwd:""));
+    // Desktop entries can include private paths, inline settings and signed URLs.
+    globalThis.__cdbDiag("[claude-cu] openApp: direct launch argc="+args.length);
     if(cwdBad)reasons.push("working directory "+e.path+" not usable");
     else if(!_execResolvable(e.argv[0],cwd,true))reasons.push(e.argv[0]+": command not found");
     else{
@@ -962,7 +1047,7 @@ async function _launchEntry(e,label){
     }
   }else reasons.push(e.terminal?"Terminal=true":e.malformed?"malformed Exec":"no Exec");
   if(_tgt)throw new Error("Could not launch "+label+" on the background display "+_tgt.display+": "+reasons.join("; ")+" (only a plain Exec line can start there; desktop launcher tools would open it on the user's desktop).");
-  globalThis.__cdbDiag("[claude-cu] openApp: "+e.name+" ("+reasons[0]+") - trying desktop launcher tools");
+  globalThis.__cdbDiag("[claude-cu] openApp: trying desktop launcher tools");
   var tiers=[],tc0;
   if(tc0=_has("gio"))tiers.push([tc0,["launch",e.file],"tool"]);
   if(tc0=_has("gtk-launch"))tiers.push([tc0,[e.dfn],"tool"]);
@@ -981,7 +1066,7 @@ async function _launchEntry(e,label){
       if(_execResolvable(tp[0],null,true))tiers.push([tp[0],tp.slice(1).concat(["-e"],e.argv),"term"]);
       else{
         var tm="$TERMINAL ("+tt+"): "+tp[0]+" not found";
-        globalThis.__cdbDiag("[claude-cu] openApp: "+tm);
+        globalThis.__cdbDiag("[claude-cu] openApp: $TERMINAL not found");
         reasons.push(tm);
       }
     }
@@ -996,7 +1081,7 @@ async function _launchEntry(e,label){
     // (_launchDetached) differs: xdg-open picks helper tools by name, not an
     // app the user asked for, so it keeps the TOOL PATH.
     if(AE)to.env=AE;
-    globalThis.__cdbDiag("[claude-cu] openApp: launching argv "+JSON.stringify([tc[0]].concat(tc[1])));
+    globalThis.__cdbDiag("[claude-cu] openApp: "+tc[2]+" launch argc="+tc[1].length);
     var tr=await _spawnWait(tc[0],tc[1],to,tc[2]==="term"?"direct":"tool");
     if(tr.ok)return{via:tc[0]};
     reasons.push(tr.reason);
@@ -1204,7 +1289,17 @@ function _bridge(bin,args,timeoutMs){
 // Shared promisified execFile for every ASYNC bridge call (issue #232). Same
 // contract as _bridge/_x11Bridge: one JSON value on stdout, exit 1 + stderr on
 // error; label names the bridge in the parse error.
+function _guestCommand(args,transport){
+  var t=_tgt,desktop=globalThis.__cdbVirtualDesktop;
+  if(!t||!t.kvm||!desktop||transport&&t.bin!==transport)return Promise.reject(_tgtChangedErr());
+  _assertVirtualControl();
+  return desktop.guestCall(args,t.revision).then(function(result){
+    if(t!==_tgt||desktop.revision()!==t.revision)throw _tgtChangedErr();
+    return result;
+  });
+}
 function _execFileAsync(label,bin,args,timeoutMs){
+  if(bin&&bin.guest===true)return _guestCommand(args,bin);
   return new Promise(function(resolve,reject){
     var kid=null,cap=_capKidSubs[args&&args[0]]===1;
     kid=_cp.execFile(bin,args,_spo({encoding:"utf-8",timeout:timeoutMs||15000,maxBuffer:16*1024*1024},bin),function(err,stdout){
@@ -1523,6 +1618,7 @@ function _gnomeCheckStop(why){var c=globalThis.__cdbCuSessionCheck;if(c)c.stop(w
 function _gnomeCheckTouch(){var c=globalThis.__cdbCuSessionCheck;if(c&&typeof c.touch==="function")c.touch()}
 var _gnomePortalCmds={"zoom":1,"screenshot":1,"pointer-move":1,"pointer-click":1,"pointer-scroll":1,"pointer-drag":1,"left-mouse-down":1,"left-mouse-up":1,"key-sequence":1,"type":1,"hold-key":1};
 function _wlBridgeCall(args){
+  if(_tgt&&_tgt.kvm)throw _capSurface("Synchronous guest commands are unavailable.");
   if(_tgt&&_tgt.refuse)throw _tgtErr();
   var b=_wlBridge();if(!b)throw new Error("no covered Wayland bridge available");
   // The glow overlay's debug trace (CDB_CU_DEBUG=1, js/cu_wl_glow.js): the real
@@ -1986,7 +2082,7 @@ function _cuTargetDims(w,h){
 // known yet. asked = the capture passes an allowlist (a masked capture is the
 // bridge's, downscaled). Read the way _captureRegion picks its tier.
 function _cuShotNative(asked){
-  if(process.env.COWORK_SCREENSHOT_CMD)return !0;
+  if(!(_tgt&&_tgt.managed)&&process.env.COWORK_SCREENSHOT_CMD)return !0;
   if(_tgt||_wayland&&_wlBridge())return !1;
   if(!(_desktopId().indexOf("kde")>=0&&_hasCmd("spectacle")))return !1;
   if(!asked)return !0;
@@ -2104,7 +2200,7 @@ async function _captureRegion(x,y,w,h,sf,displayIdx,mk){
   // Native (non-downscaling) tiers crop to exactly w x h at native resolution
   // and emit PNG.
   function _nativePng(b64){return{base64:b64,imgW:w,imgH:h,mimeType:"image/png"}}
-  if(process.env.COWORK_SCREENSHOT_CMD){
+  if(!(_tgt&&_tgt.managed)&&process.env.COWORK_SCREENSHOT_CMD){
     // Intentionally shell-evaluated: this is a user-supplied command template
     // from the user's own environment (pipes/redirects are part of the
     // contract). Only {FILE}/{X}/{Y}/{W}/{H} are substituted, all local values.
@@ -2238,6 +2334,10 @@ try{_tgtSigLast=typeof globalThis.__cuTargetSigSync==="function"?globalThis.__cu
 _tgtLatch("startup");
 if(_wayland){globalThis.__cdbDiag("[claude-cu] Wayland session detected"+(_isWlrootsCovered()?" (wlroots — wlroots-bridge backend)":_isGnomeCovered()?" (GNOME — gnome-portal-bridge backend)":" (exotic — ydotool/x11-bridge fallback)")+(!_tgt&&_wlrootsProbed()?" - chosen by the wlroots probe, no compositor variable is set":""))}
 (function(){
+  if(_tgt&&_tgt.kvm){
+    globalThis.__cdbDiag("[claude-cu] diagnostics: input and capture use the KVM guest only");
+    return;
+  }
   var _de=_desktopId();var _wlr=_wayland?_isWlroots():false;
   var _isGnome=_de.indexOf("gnome")>=0;var _isKde=_de.indexOf("kde")>=0;
   var _wlrCovered=_isWlrootsCovered();var _gnomeCovered=_isGnomeCovered();
@@ -2272,7 +2372,7 @@ if(_wayland){globalThis.__cdbDiag("[claude-cu] Wayland session detected"+(_isWlr
   else{globalThis.__cdbDiag("[claude-cu] diagnostics: input-backend="+(_x11ok?"x11-bridge":"none ("+_bridgeWhy("x11-bridge","X11_BRIDGE_BIN")+")"))}
   // screenshot-cascade
   var order=[];
-  if(process.env.COWORK_SCREENSHOT_CMD)order.push("COWORK_SCREENSHOT_CMD");
+  if(!(_tgt&&_tgt.managed)&&process.env.COWORK_SCREENSHOT_CMD)order.push("COWORK_SCREENSHOT_CMD");
   if(_wlrCovered&&_wlrok)order.push("wlroots-bridge");
   if(_gnomeCovered&&_gnok)order.push("gnome-portal-bridge");
   if(_isKde&&!globalThis.__cuKwinMode&&_hasCmd("spectacle"))order.push("spectacle");
@@ -2305,7 +2405,24 @@ function _tgtMonitors(){
 // parked at a cloud turn end. Sync and cheap (a flag check); absent or off =
 // nothing.
 function _escAct(){try{globalThis.__cdbCuEscWatch?.toolCall?.()}catch(ee){}}
-async function _tgtPrime(){var g=_tgtGen;await _tgtSync("tool call");if(_tgtGen!==g)throw _tgtChangedErr();if(!_tgt||_tgt.mons||!_tgt.bin||_tgt.refuse)return;var c=_tgt.kind==="x11"?_x11ScreensCache:_wlScreensCache;if(!(Array.isArray(c)&&c.length))await _tgtProbe(_tgt)}
+async function _tgtPrime(input){
+  var g=_tgtGen;
+  await _tgtSync("tool call");
+  if(_tgtGen!==g)throw _tgtChangedErr();
+  _assertVirtualControl();
+  if(!_tgt)return;
+  if(_tgt.managed&&_tgt.why==="down")await _tgtProbe(_tgt);
+  else if(!_tgt.mons&&_tgt.bin&&!_tgt.refuse){
+    var c=_tgt.kind==="x11"?_x11ScreensCache:_wlScreensCache;
+    if(!(Array.isArray(c)&&c.length))await _tgtProbe(_tgt);
+  }
+  if(_tgtGen!==g)throw _tgtChangedErr();
+  _assertVirtualControl();
+  if(_tgt.managed){
+    if(_tgt.refuse)throw _tgtErr();
+    if(input&&_tgt.needsFrame)throw _capSurface("Take a fresh screenshot of the virtual desktop before sending input.");
+  }
+}
 function _getMonitors(){
   if(_tgt)return _tgtMonitors();
   try{
@@ -2787,6 +2904,12 @@ function _escText(t){return typeof t==="string"&&t.indexOf("\x1b")>=0}
 // True when a covered Wayland session (wlroots/GNOME) has a resolved bridge —
 // input/screenshot/windows all route through it and the ydotool path is skipped.
 function _useWlBridge(){return(_tgt||_wayland)&&!!_wlBridge()}
+// A long text or held key must leave the viewer responsive. The lease stays
+// live until the bridge has finished, including its release of held keys.
+function _wlKeyboard(args){
+  if(_tgt&&_tgt.managed)return _wlBridgeCallAsync(args).then(function(){});
+  _wlBridgeCall(args);
+}
 // Target mode has no Electron cursor: cursor_position and a drag without a
 // start use the last position Computer Use moved the pointer to.
 function _tgtCursorSet(x,y){if(_tgt)_tgt.cursor={x:Math.round(x),y:Math.round(y)}}
@@ -2994,7 +3117,7 @@ var _bcCache={};
 // windows=true: the bridge whose window list is used (COWORK_SCREENSHOT_CMD
 // only replaces the capture).
 function _bcBridge(windows){
-  if(!windows&&process.env.COWORK_SCREENSHOT_CMD)return null;
+  if(!windows&&!(_tgt&&_tgt.managed)&&process.env.COWORK_SCREENSHOT_CMD)return null;
   if(_tgt&&(_tgt.refuse||!_tgt.bin))return null;
   if(_useWlBridge()){var b=_wlBridge();return b.name==="wlroots-bridge"?{kind:"wlroots",name:b.name,bin:b.bin}:null}
   if(_wayland&&!_tgt)return null;
@@ -3256,8 +3379,10 @@ function _capNote(res,mk,allowed){
 // could not say whether it can mask.
 async function _maskFor(allowed){
   if(!Array.isArray(allowed))return null;
-  var be=_bcBridge();if(!be)return null;
+  var be=_bcBridge();
+  if(!be){if(_tgt&&_tgt.kvm)throw new Error(MK_TXT_NOCHECK);return null}
   var caps=await _bcProbe(be);
+  if(_tgt&&_tgt.kvm&&(!caps||!caps.mask))throw new Error(MK_TXT_NOCHECK);
   if(caps&&caps.error){
     globalThis.__cdbDiag("[claude-cu] screenshot: not taken via "+be.name+" (mask: could not check whether it can mask: "+caps.error+")");
     throw new Error(MK_TXT_NOCHECK);
@@ -3934,10 +4059,10 @@ async function _typeWlMixed(text){
       if(_nonBmp(p)){
         if(_tgt)await _tgtClipWrite(p);else await _electron.clipboard.writeText(p,"clipboard");
         pasted=!0;
-        _wlBridgeCall(["key-sequence","--keys","ctrl+v"]);
+        await _wlKeyboard(["key-sequence","--keys","ctrl+v"]);
         await new Promise(function(r){setTimeout(r,150)});
       }else{
-        await _escAround(_escText(p),function(){_wlBridgeCall(["type","--text",p])},p.length*12);
+        await _escAround(_escText(p),function(){return _wlKeyboard(["type","--text",p])},p.length*12);
       }
     }
   }finally{
@@ -4081,8 +4206,13 @@ var _ex=globalThis.__linuxExecutor={
     var g=_tgtGen;
     await _tgtSync("tool call",!0);
     if(_tgtBatch>0&&_tgtGen!==g)return _CU_TGT_CHANGED;
+    var denied=_virtualRefusal();
+    if(denied)return denied;
     var t=_tgt;if(!t)return null;
     if(t.bin&&(t.probe||t.why==="down"||!t.checked))await _tgtProbe(t);
+    if(!_tgt||_tgt.key!==t.key)return _CU_TGT_CHANGED;
+    denied=_virtualRefusal();
+    if(denied)return denied;
     if(t.refuse)return t.refuse;
     if(tool==="request_teach_access"||tool==="teach_step"||tool==="teach_batch")return"Teach mode is not available while Computer Use runs on the background display "+t.display+": its overlay would draw on the user's desktop. To use teach mode, "+_CU_TGT_OFF;
     return null;
@@ -4092,6 +4222,8 @@ var _ex=globalThis.__linuxExecutor={
   // not-running refusal for this call (and, via __targetCheck, every following
   // one until it answers). Up -> null, the original error stands.
   async __targetAfterError(err){
+    var denied=_virtualRefusal();
+    if(denied)return denied;
     var t=_tgt;if(!t||!t.bin)return t&&t.refuse||null;
     await _tgtProbe(t);
     return t.refuse||null;
@@ -4106,7 +4238,7 @@ var _ex=globalThis.__linuxExecutor={
   // cu_ax_tools.js refuses input-like AX actions until it lifts.
   __stoppedByUser(){return _gnomeStoppedByUser},
   __axBridge(){
-    if(_tgt&&(_tgt.refuse||!_tgt.bin))return null;
+    if(_virtualRefusal()||_tgt&&(_tgt.managed||_tgt.refuse||!_tgt.bin))return null;
     if(_useWlBridge()){var b=_wlBridge();return{bin:b.bin,name:b.name,env:_spo({},b.bin).env}}
     var x=_x11BridgeBin();
     return x?{bin:x,name:"x11-bridge",env:_spo({},x).env}:null;
@@ -4304,7 +4436,7 @@ var _ex=globalThis.__linuxExecutor={
     if(be.windowList==="none")return[];
     try{
       _logFirstUse("app",be.name);
-      var wins=_appWins(),apps=[],seen={};
+      var wins=_tgt&&_tgt.kvm?await _guestCommand(["windows"]):_appWins(),apps=[],seen={};
       if(Array.isArray(wins)&&wins.length&&_isGnomeCovered()&&_useWlBridge())_gnIntroSet(!0,"window list");
       if(Array.isArray(wins)){
         for(var i=0;i<wins.length;i++){
@@ -4356,7 +4488,7 @@ var _ex=globalThis.__linuxExecutor={
     var wins,act=null;
     try{
       _logFirstUse("window",be.name);
-      wins=_appWins();
+      wins=_tgt&&_tgt.kvm?await _guestCommand(["windows"]):_appWins();
       if(!Array.isArray(wins))throw new Error("the window list is not an array");
       if(gnome&&wins.length)_gnIntroSet(!0,"window list");
       for(var i=0;i<wins.length;i++){var w=wins[i];if(w&&w.is_active===true&&(!act||(w.stacking_order||0)>(act.stacking_order||0)))act=w}
@@ -4435,6 +4567,19 @@ var _ex=globalThis.__linuxExecutor={
   async openApp(name){
     _escAct();
     await _tgtPrime();
+    if(_tgt&&_tgt.kvm){
+      var app=_aResolveName(name);
+      if(!app)return{isError:true,error:"This application is not installed in the virtual machine.",
+        suggestions:globalThis.__cdbVirtualDesktop.guestApps().map(function(a){return a.name})};
+      var windows=await _guestCommand(["windows"]);
+      var existing=windows.find(function(w){return _bundleIdFromWindow(w)===app.bundleId});
+      if(existing){
+        if(!existing.is_active)await _guestCommand(["activate-window","--window",String(existing.id)]);
+        return{action:"activated",app:app.displayName,windowTitle:existing.title};
+      }
+      await _guestCommand(["open",app.bundleId]);
+      return{action:"launch_attempted",app:app.displayName};
+    }
     var _appDirs=_xdgAppDirs();
     // Parse all .desktop entries once (shared parser: [Desktop Entry] group,
     // full Exec argv, TryExec filter) so we can both resolve the launch entry
@@ -4542,7 +4687,7 @@ var _ex=globalThis.__linuxExecutor={
     if(_bridgeOk&&nl){
       var existing=_findWindow(nl,_tgtWins);
       if(existing){
-        globalThis.__cdbDiag("[claude-cu] openApp: activating existing window for "+name+" (id "+existing.id+")");
+        globalThis.__cdbDiag("[claude-cu] openApp: activating existing window (id "+existing.id+")");
         // activate-window is unsupported on gnome-portal-bridge — on failure fall
         // through to the launch path (GIO single-instance apps refocus on launch).
         try{return _activate(existing)}
@@ -4563,7 +4708,7 @@ var _ex=globalThis.__linuxExecutor={
     if(!resolved){
       // Path/URL: hand to xdg-open and return — polling for a matching window is
       // meaningless (it may open a tab in an already-running handler).
-      globalThis.__cdbDiag("[claude-cu] openApp: name looks like a path/URL — setsid xdg-open "+name);
+      globalThis.__cdbDiag("[claude-cu] openApp: opening path or URL with xdg-open");
       try{_launchDetached(["xdg-open",name])}
       catch(e2){throw new Error("Could not open "+name)}
       // xdg-open may open a tab in an already-running handler; we never verify a
@@ -4607,12 +4752,12 @@ var _ex=globalThis.__linuxExecutor={
         var _hit=null;
         for(var _ti=0;!_hit&&_ti<_tw.length;_ti++){var _tc=_tw[_ti];if(!_tgtBefore[String(_tc.id)]&&_mine(_tc))_hit=_tc}
         if(_hit){
-          globalThis.__cdbDiag("[claude-cu] openApp: new window on the background display for "+name+" (id "+_hit.id+")");
+          globalThis.__cdbDiag("[claude-cu] openApp: new window on the background display (id "+_hit.id+")");
           try{var _tr=_activate(_hit);_tr.action="launched";return _tr}
           catch(tae){return{action:"launched",app:_bundleIdFromWindow(_hit)||name}}
         }
       }
-      globalThis.__cdbDiag("[claude-cu] openApp: no window of "+name+" on the background display "+_tgt.display+" within "+TGT_LAUNCH_MS/1000+" s");
+      globalThis.__cdbDiag("[claude-cu] openApp: no window on the background display within "+TGT_LAUNCH_MS/1000+" s");
       var _ho=new Error(resolved.name+" did not show a window on the Computer Use display within "+TGT_LAUNCH_MS/1000+" s. It may still be starting, or it is already running on the user's desktop and opened there. Take a screenshot to check; if it is not there, ask the user to close it on their desktop.");
       _ho.__cdbSurface=!0;throw _ho;
     }
@@ -4622,7 +4767,7 @@ var _ex=globalThis.__linuxExecutor={
         await new Promise(function(r){setTimeout(r,500)});
         var appeared=_findWindow(nl);
         if(appeared){
-          globalThis.__cdbDiag("[claude-cu] openApp: new window appeared for "+name+" (id "+appeared.id+")");
+          globalThis.__cdbDiag("[claude-cu] openApp: new window appeared (id "+appeared.id+")");
           try{var r=_activate(appeared);r.action="launched";return r}
           catch(ae2){return{action:"launched",app:_bundleIdFromWindow(appeared)||name}}
         }
@@ -4637,9 +4782,12 @@ var _ex=globalThis.__linuxExecutor={
   // Upstream's mixin: moveMouse `held?jumpTo(p):glideTo(p)`, then the real
   // move announced by realPointerGoesTo(p).
   async moveMouse(x,y){
-    _escAct();await _tgtPrime();
+    _escAct();await _tgtPrime(true);
     var dp=_dpLive();if(dp){_dpCall(dp,_dpHeld?"jumpTo":"glideTo",x,y);_dpCall(dp,"realPointerGoesTo",x,y)}
-    _moveMouse(x,y);
+    if(_tgt&&_tgt.kvm){
+      _tgtCursorSet(x,y);
+      await _guestCommand(["pointer-move","--x",String(Math.round(x)),"--y",String(Math.round(y))]);
+    }else _moveMouse(x,y);
   },
   // Upstream's click handler glides the drawn pointer to the target first
   // (await executor.showPointerTravel?.(x,y,isAborted), skipped while another
@@ -4669,10 +4817,10 @@ var _ex=globalThis.__linuxExecutor={
   // click; the glide itself came from showPointerTravel.
   async click(x,y,button,count,holdKeys){
     _escAct();
-    await _tgtPrime();
+    await _tgtPrime(true);
     var dp=_dpLive();
     if(dp)_dpCall(dp,"realPointerGoesTo",x,y);
-    _moveMouse(x,y);
+    if(_tgt&&_tgt.kvm)_tgtCursorSet(x,y);else _moveMouse(x,y);
     if(dp)_dpCall(dp,"press");
     var rep=count||1;
     return _escAround(_escKeys(holdKeys),function(){
@@ -4681,6 +4829,7 @@ var _ex=globalThis.__linuxExecutor={
       var _wbtn={left:"left",right:"right",middle:"middle"}[button]||"left";
       var _wcargs=["pointer-click","--x",String(Math.round(x)),"--y",String(Math.round(y)),"--button",_wbtn,"--count",String(rep)];
       if(holdKeys&&holdKeys.length>0){for(var i=0;i<holdKeys.length;i++){_wcargs.push("--modifier",holdKeys[i])}}
+      if(_tgt&&_tgt.kvm)return _guestCommand(_wcargs).then(function(){});
       _wlBridgeCall(_wcargs);
     }else if(_wayland&&_checkYdotool()){
       _logFirstUse("click","ydotool");
@@ -4708,20 +4857,24 @@ var _ex=globalThis.__linuxExecutor={
   // instead of gliding it until mouseUp).
   async mouseDown(){
     _escAct();
-    await _tgtPrime();
+    await _tgtPrime(true);
     var dp=_dpLive();if(dp)_dpCall(dp,"press");
-    if(_useWlBridge()){_logFirstUse("drag",_wlBridge().name);_wlBridgeCall(["left-mouse-down"])}
+    if(_tgt&&_tgt.kvm)await _guestCommand(["left-mouse-down"]);
+    else if(_useWlBridge()){_logFirstUse("drag",_wlBridge().name);_wlBridgeCall(["left-mouse-down"])}
     else if(_wayland&&_checkYdotool()){_logFirstUse("drag","ydotool");_ydotool(["click","0x40"])}
     else{_logFirstUse("drag","x11-bridge");_x11Bridge(["left-mouse-down"])}
+    if(_tgt&&_tgt.managed)globalThis.__cuMouseHeld=true;
     _dpHeld=!0;
   },
   async mouseUp(){
     _escAct();
     await _tgtPrime();
     _dpHeld=!1;
-    if(_useWlBridge()){_wlBridgeCall(["left-mouse-up"])}
+    if(_tgt&&_tgt.kvm)await _guestCommand(["left-mouse-up"]);
+    else if(_useWlBridge()){_wlBridgeCall(["left-mouse-up"])}
     else if(_wayland&&_checkYdotool()){_ydotool(["click","0x80"])}
     else{_x11Bridge(["left-mouse-up"])}
+    if(_tgt&&_tgt.managed)globalThis.__cuMouseHeld=false;
   },
   async getCursorPosition(){
     await _tgtPrime();
@@ -4735,7 +4888,7 @@ var _ex=globalThis.__linuxExecutor={
   },
   async drag(start,end){
     _escAct();
-    await _tgtPrime();
+    await _tgtPrime(true);
     if(_useWlBridge()){
       _logFirstUse("drag",_wlBridge().name);
       var _wcp=start?null:_tgt?_tgtCursor():_electron.screen.getCursorScreenPoint();
@@ -4749,7 +4902,8 @@ var _ex=globalThis.__linuxExecutor={
       var _wdp=_dpLive();
       if(_wdp){if(start)_dpCall(_wdp,"realPointerGoesTo",start.x,start.y);_dpCall(_wdp,"press");_dpCall(_wdp,"jumpTo",end.x,end.y);_dpCall(_wdp,"realPointerGoesTo",end.x,end.y)}
       _wlPtr(end.x,end.y);
-      _wlBridgeCall(["pointer-drag","--from-x",String(_wfx),"--from-y",String(_wfy),"--to-x",String(Math.round(end.x)),"--to-y",String(Math.round(end.y))]);
+      var cmdDrag=["pointer-drag","--from-x",String(_wfx),"--from-y",String(_wfy),"--to-x",String(Math.round(end.x)),"--to-y",String(Math.round(end.y))];
+      if(_tgt&&_tgt.kvm)await _guestCommand(cmdDrag);else _wlBridgeCall(cmdDrag);
     }else if(_wayland&&_checkYdotool()){
       if(start)_moveMouse(start.x,start.y);
       _logFirstUse("drag","ydotool");
@@ -4778,14 +4932,17 @@ var _ex=globalThis.__linuxExecutor={
   // Upstream: glideTo(p) (always a glide), the real move, the wheel.
   async scroll(x,y,horizontal,vertical){
     _escAct();
-    await _tgtPrime();
+    await _tgtPrime(true);
     var dp=_dpLive();if(dp){_dpCall(dp,"glideTo",x,y);_dpCall(dp,"realPointerGoesTo",x,y)}
-    _moveMouse(x,y);
+    if(_tgt&&_tgt.kvm)_tgtCursorSet(x,y);else _moveMouse(x,y);
     if(_useWlBridge()){
       _logFirstUse("scroll",_wlBridge().name);
       var _wdx=horizontal?Math.round(horizontal):0;
       var _wdy=vertical?Math.round(vertical):0;
-      if(_wdx!==0||_wdy!==0){_wlBridgeCall(["pointer-scroll","--x",String(Math.round(x)),"--y",String(Math.round(y)),"--dx",String(_wdx),"--dy",String(_wdy)])}
+      if(_wdx!==0||_wdy!==0){
+        var cmdScroll=["pointer-scroll","--x",String(Math.round(x)),"--y",String(Math.round(y)),"--dx",String(_wdx),"--dy",String(_wdy)];
+        if(_tgt&&_tgt.kvm)await _guestCommand(cmdScroll);else _wlBridgeCall(cmdScroll);
+      }
     }else if(_wayland&&_checkYdotool()){
       _logFirstUse("scroll","ydotool");
       if(vertical&&vertical!==0){var vamt=-Math.round(vertical);_ydotool(["mousemove","-w","--","0",String(vamt)])}
@@ -4799,7 +4956,7 @@ var _ex=globalThis.__linuxExecutor={
   },
   async key(combo,count){
     _escAct();
-    await _tgtPrime();
+    await _tgtPrime(true);
     var n=count||1;
     return _escAround(_escKeys(combo),function(){
     _escExpect(combo,n);
@@ -4808,7 +4965,7 @@ var _ex=globalThis.__linuxExecutor={
       _logFirstUse("key",_wlBridge().name);
       var _wkargs=["key-sequence","--keys",combo];
       if(n>1){_wkargs.push("--repeat",String(n))}
-      _wlBridgeCall(_wkargs);
+      return _wlKeyboard(_wkargs);
     }else if(_wayland&&_checkYdotool()){
       _logFirstUse("key","ydotool");
       var parts=combo.split("+").map(_mapKeyWayland);
@@ -4831,13 +4988,13 @@ var _ex=globalThis.__linuxExecutor={
   },
   async holdKey(keyName,seconds){
     _escAct();
-    await _tgtPrime();
+    await _tgtPrime(true);
     var secs=Math.min(seconds||0.5,10);
     return _escAround(_escKeys(keyName),function(){
     _escExpect([keyName],1);
     if(_useWlBridge()){
       _logFirstUse("key",_wlBridge().name);
-      _wlBridgeCall(["hold-key","--key",keyName,"--duration-ms",String(Math.round(secs*1000))]);
+      return _wlKeyboard(["hold-key","--key",keyName,"--duration-ms",String(Math.round(secs*1000))]);
     }else if(_wayland&&_checkYdotool()){
       _logFirstUse("key","ydotool");
       var k=_mapKeyWayland(keyName);
@@ -4852,12 +5009,12 @@ var _ex=globalThis.__linuxExecutor={
   },
   async type(text,opts){
     _escAct();
-    await _tgtPrime();
+    await _tgtPrime(true);
     if(_tgt&&opts&&opts.viaClipboard){
       // Paste through the target's own clipboard (never the desktop's).
       _logFirstUse("type",(_tgt.kind==="x11"?"x11-bridge":"wlroots-bridge")+" (target clipboard)");
       await _tgtClipWrite(text);
-      if(_useWlBridge())_wlBridgeCall(["key-sequence","--keys","ctrl+v"]);else _x11Bridge(["key-sequence","--keys","ctrl+v"]);
+      if(_useWlBridge())await _wlKeyboard(["key-sequence","--keys","ctrl+v"]);else _x11Bridge(["key-sequence","--keys","ctrl+v"]);
       return;
     }
     if(!(opts&&opts.viaClipboard)&&_wlrootsNative()&&_nonBmp(text)&&await _wlPasteTarget()){
@@ -4872,9 +5029,9 @@ var _ex=globalThis.__linuxExecutor={
       _logFirstUse("type",_wlBridge().name+(opts&&opts.viaClipboard?" (clipboard)":""));
       if(opts&&opts.viaClipboard){
         await _electron.clipboard.writeText(text,"clipboard");
-        _wlBridgeCall(["key-sequence","--keys","ctrl+v"]);
+        await _wlKeyboard(["key-sequence","--keys","ctrl+v"]);
       }else{
-        return _escAround(_escText(text),function(){_wlBridgeCall(["type","--text",text])},text.length*12);
+        return _escAround(_escText(text),function(){return _wlKeyboard(["type","--text",text])},text.length*12);
       }
     }else if(_wayland&&_checkYdotool()){
       _logFirstUse("type","ydotool"+(opts&&opts.viaClipboard?" (clipboard)":""));
@@ -4917,6 +5074,47 @@ var _ex=globalThis.__linuxExecutor={
 (function(){
   var K={moveMouse:function(){return["move"]},click:function(a){var h=a[4];return h&&(Array.isArray(h)?h.length:String(h).trim())?["move","button","key"]:["move","button"]},mouseDown:function(){return["button"]},mouseUp:function(){return["button"]},drag:function(){return["move","button"]},scroll:function(){return["move","wheel"]},key:function(){return["key"]},holdKey:function(){return["key"]},type:function(){return["key"]}};
   Object.keys(K).forEach(function(n){var f=_ex[n];if(typeof f!=="function")return;_ex[n]=function(){var a=arguments;return _markInput(K[n](a),function(){return f.apply(_ex,a)},n==="mouseUp")}});
+  // Cloud sessions can call the executor without going through the local tool
+  // handler. Hand-off must wait for their outstanding operations as well.
+  var calls=Object.keys(K).concat([
+    "screenshot","__resolvePrepareCapture","zoom","listDisplays","getDisplaySize",
+    "findWindowDisplays","listRunningApps","getFrontmostApp","appUnderPoint",
+    "openApp","readClipboard","writeClipboard"
+  ]);
+  calls.forEach(function(name){
+    var original=_ex[name];
+    var capture=name==="screenshot"||name==="__resolvePrepareCapture";
+    _ex[name]=async function(){
+      var desktop=globalThis.__cdbVirtualDesktop;
+      if(!desktop)return original.apply(_ex,arguments);
+      var lease=desktop.enter();
+      if(lease.error)throw _capSurface(lease.error);
+      try{
+        var revision=desktop.revision();
+        // A direct preview or prepared capture has no handler gate. Latch a
+        // completed handoff before choosing a monitor. A change during the
+        // capture, an ongoing batch or a move to the host still fails closed.
+        if(capture&&!_tgtBatch&&desktop.selected()&&_virtualChanged()){
+          await _tgtSync("virtual desktop capture",true);
+          if(revision!==desktop.revision()||!_tgt||!_tgt.managed)throw _tgtChangedErr();
+          _assertVirtualControl();
+        }
+        var result=await original.apply(_ex,arguments);
+        if(capture&&result&&result.base64){
+          if(revision!==desktop.revision())throw _tgtChangedErr();
+          _assertVirtualControl();
+          // The desktop preview and pixel probes also call screenshot().
+          // On Linux those calls can arrive without an isForPreview flag.
+          // Only the tool handler and the upstream prepared model capture
+          // can establish a coordinate reference after a handoff.
+          var opts=arguments[0];
+          var forModel=name==="__resolvePrepareCapture"||opts?.__cdbModelCapture===true;
+          if(_tgt&&_tgt.managed&&forModel&&!opts?.isForPreview&&!result.captureError)_tgt.needsFrame=false;
+        }
+        return result;
+      }finally{lease.release()}
+    };
+  });
 })();
 // Ask the capture bridge's doctor now (async), so the first prompt suffix and
 // supported-features answer (js/cu_consent.js) already know whether it masks.

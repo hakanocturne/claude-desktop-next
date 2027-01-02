@@ -388,8 +388,10 @@ export function executorSection(src) {
   if (a < 0 || b < a) throw new Error("executor PATH helper section not found");
   return src.slice(a, b);
 }
-export function loadExecutorCopy(src, host, env) {
+export function loadExecutorCopy(src, host, env, target = null) {
   const { ctx, diag, proc, clock } = sandbox(host, env);
+  // _tgt lives above the extracted section. Null selects the login desktop.
+  ctx._tgt = target;
   const body = "var _fs=require('fs'),_path=require('path');\n" + executorSection(src) +
     "\nglobalThis.__x={startedRaw:_startedRaw,appPath:_startedPath,appWhich:function(b){return _walk(_lookupPath().split(':'),b)},toolPath:_toolPath,cmd:_toolCmd,trusted:_dirTrusted,ignored:function(b){return Object.prototype.hasOwnProperty.call(_toolIgn,b)?_toolIgn[b]:null}};";
   vm.runInNewContext(body, ctx);
