@@ -241,6 +241,10 @@ async function mainChecks(report) {
   const app = attach(1);
   const cfg = join(userData, "claude-desktop-extra.jsonc");
 
+  r.ok(!app() && windows.length === 0, "no preference: Claude keeps Ctrl+Shift+T");
+  writeFileSync(cfg, "{");
+  r.ok(!app() && windows.length === 0, "invalid preferences never take the shortcut");
+
   writeFileSync(cfg, '{ "themePicker": false }');
   r.ok(app() === false, "switch off: the event is left to upstream");
   r.ok(windows.length === 0, "switch off: no picker opens");
@@ -259,7 +263,7 @@ async function mainChecks(report) {
 
   report.section("start-up log line");
   await startupLogChecks(r.ok, {
-    label: "picker", source, startup: [/^\[ThemePicker\] Ctrl\+Shift\+T armed/],
+    label: "picker", source, startup: [/^\[ThemePicker\] Theme picker shortcut listener installed/],
     electron: () => ({
       ...electron,
       BrowserWindow: class { constructor() { throw new Error("window " + attempt + ";"); } },

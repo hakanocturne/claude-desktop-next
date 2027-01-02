@@ -21,9 +21,8 @@
 # shipped. That is why this feeds Anthropic's own hook instead of rewriting the
 # number literals: one semantic change, no tracking of upstream's values.
 #
-#   A. inject js/transcript_limits_main.js (pref, derivation, IPC, worker env)
-#   B. precondition (asserted, not applied): the generic worker host forks with
-#      main's live env - see below
+#   A. inject js/transcript_limits_main.js (pref, derivation, IPC, worker args)
+#   B. precondition: the generic worker host selects arguments by entry point
 #   P. precondition (asserted, not applied): upstream still READS `loadLimits` -
 #      see below
 #   C. `new <Manager>({[k:v,...]onTranscriptTruncatedChanged:` ->
@@ -34,15 +33,8 @@
 # The worker's own copy of the limits object is
 # add_feature_transcript_limits_worker.nim (one target per patch file).
 #
-# PRECONDITION, not a sub-patch: the heavy-work utility process only sees
-# CDB_TRANSCRIPT_LIMITS if the generic worker host forks with main's live env
-# (utilityProcess.fork() with no `env` hands the child the browser process's
-# INITIAL environment). That change is owned by add_feature_files_quick_open.nim
-# sub-patch B, which runs first in basename order; carrying a copy here would make
-# this patch take an "already" branch on a pristine bundle, and the absorption
-# probe blocks that. So it is asserted instead, and the build fails loudly if the
-# pass-through is ever missing, e.g. if that patch is dropped. The pinned shape is
-#   utilityProcess.fork(r,[],{serviceName:t,stdio:"pipe",env:Object.assign({},process.env)...})
+# add_feature_files_quick_open.nim owns the fork change. Verify the hook
+# and the heavy-work entry here so a renamed worker cannot lose its limits.
 #
 # PRECONDITION, not a sub-patch: upstream still CONSUMES the option. C's end
 # state only proves that WE pass `loadLimits:`. If upstream renamed the option,
@@ -86,7 +78,9 @@ const CTOR_SITES = 2
 # The precondition's end state (written by add_feature_files_quick_open.nim
 # sub-patch B). Quote-agnostic: the style flips between minifier releases.
 let forkEndStateRe =
-  re2"""stdio:["`]pipe["`],env:Object\.assign\(\{\},process\.env\)[,}]"""
+  re2"""\(([\w$]+),globalThis\.__cdbWorkerArgs\?\.\(([\w$]+)\)\?\?\[\],\{serviceName:[\w$]+,stdio:["`]pipe["`][,}]"""
+let heavyEntryRe =
+  re2"""buildName:["`]heavy-work-worker["`],fileName:["`]heavyWorkWorker\.js["`]"""
 
 # Precondition P: upstream's two reads of the option (see the header).
 let limitsCtorReadRe = re2"""new [\w$.]+\([\w$]+\.loadLimits\)"""
@@ -112,7 +106,9 @@ let ctorEndRe =
   re2"""new [\w$.]+\(\{loadLimits:globalThis\.__cdbTranscriptLimits\?\.\(\),(?:[\w$]+:[^{}]*?,)?onTranscriptTruncatedChanged:"""
 
 proc forkEndStateCount(s: string): int =
-  s.findAll(forkEndStateRe).len
+  for m in s.findAll(forkEndStateRe):
+    if s[m.group(0)] == s[m.group(1)]:
+      inc result
 
 proc ctorEndStateCount(s: string): int =
   s.findAll(ctorEndRe).len
@@ -132,6 +128,9 @@ proc apply*(input: string): string =
   # --- A: inject the main-process half -------------------------------------------
   # Idempotency: positive end-state assertion (Rule 6).
   if MARKER in result:
+    if result.count(MARKER) != 1 or MAIN_JS notin result:
+      echo "  [FAIL] transcript limits: stale or duplicate main module"
+      quit(1)
     echo "  [OK] transcript limits: injection already present (idempotent)"
     inc patchesApplied
   else:
@@ -142,21 +141,18 @@ proc apply*(input: string): string =
     else:
       result = MAIN_JS & result
       echo "  [OK] transcript limits prepended"
-    if MARKER notin result:
+    if result.count(MARKER) != 1 or MAIN_JS notin result:
       echo "  [FAIL] transcript limits: injection not present after patching"
     else:
       inc patchesApplied
 
-  # --- precondition: the generic worker host forks with main's live env ----------
-  # Not applied here (see the header): asserted. No "already" wording on purpose.
   let forkSites = forkEndStateCount(result)
-  if forkSites != 1:
-    echo "  [FAIL] transcript limits: expected exactly 1 generic worker-host fork with " &
-      "main's env, found " & $forkSites & " - that change comes from " &
-      "add_feature_files_quick_open.nim (sub-patch B), which must run first; without " &
-      "it CDB_TRANSCRIPT_LIMITS never reaches the heavy-work worker; re-audit"
+  let entries = result.findAll(heavyEntryRe).len
+  if forkSites != 1 or entries != 1 or "globalThis.__cdbTranscriptWorkerArgs?.()" notin result:
+    echo "  [FAIL] transcript limits: expected the shared worker selector and heavy-work entry " &
+      "(selectors " & $forkSites & "/1, entries " & $entries & "/1) - re-audit"
     quit(1)
-  echo "  [OK] transcript limits: worker host forks with main's env (precondition met)"
+  echo "  [OK] transcript limits: found the heavy-work entry and argument selector"
 
   # --- precondition P: upstream still reads the loadLimits option ---------------
   # Without it C would "succeed" into an option nothing reads (see the header).

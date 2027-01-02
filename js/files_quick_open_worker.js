@@ -29,11 +29,8 @@
  *                              is a private field of the scorer's table, so
  *                              the full-set scan passes an unbounded limit.
  *
- * GATE: process.env.CDB_FILES_QUICK_OPEN === "1". The main process mirrors the
- * `filesQuickOpen` pref into that variable (js/files_quick_open_main.js) and
- * Electron's utilityProcess.fork() passes main's env through unchanged, so a
- * worker forked after the pref changed sees the new value. Off / unset means the
- * query reaches upstream's scorer verbatim - a full retreat to stock behaviour.
+ * The main process sends one argument to a newly started index when the
+ * preference is on. Otherwise the original query reaches the scorer unchanged.
  *
  * Utility-process module scope: a top-level function declaration here is
  * visible to the rest of the bundle because the patch splices this file into
@@ -79,8 +76,8 @@ function __cdbQoScorePath(path, pieces) {
 function __cdbQoSearch(index, query, limit) {
   "use strict";
   var raw = String(query == null ? "" : query);
-  var on = false;
-  try { on = typeof process !== "undefined" && process.env && process.env.CDB_FILES_QUICK_OPEN === "1"; } catch (e) { on = false; }
+  var on = typeof process !== "undefined" && Array.isArray(process.argv) &&
+    process.argv.includes("cdb:files-quick-open");
   if (!on) return index.search(raw, limit);
 
   var pieces = raw.split(/\s+/).filter(function (p) { return p.length > 0; });

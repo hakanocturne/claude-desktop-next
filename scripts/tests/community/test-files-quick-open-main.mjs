@@ -21,7 +21,7 @@ const ok = (c, n) => { if (c) { pass++; console.log("  ok   " + n); }
 // userData path at all (electron.app.getPath throwing, e.g. before ready).
 // app.on listeners of the LAST load(), so the dom-ready injection can be driven.
 let appListeners = {};
-function load(profileDir, env) {
+function load(profileDir, env, scope) {
   const handlers = {};
   appListeners = {};
   const electron = {
@@ -39,6 +39,7 @@ function load(profileDir, env) {
   { const __c = vm.createContext(sandbox);
     vm.runInContext(readFileSync(new URL("../../../js/sender_guard.js", import.meta.url), "utf8"), __c);
     vm.runInContext(src, __c); }
+  if (scope) scope.main = sandbox;
   return handlers;
 }
 
@@ -249,59 +250,40 @@ const okSenderEv = sender("https://claude.ai/epitaxy");
      "guard: none of the rejected pref-set calls changed the stored pref");
 }
 
-// The worker half reads process.env.CDB_FILES_QUICK_OPEN; main must mirror the pref
-// into it at load AND on every pref-set, or a toggle would never reach the index.
+// The file index and heavy-work use the same fork site. Only the matching
+// worker may receive the corresponding setting. Nothing depends on live env.
 {
-  const dir = mkdtempSync(join(tmpdir(), "cdb-qopen-main-env-"));
-  const env = {};
-  const h = load(dir, env);
-  ok(env.CDB_FILES_QUICK_OPEN === "0", "env mirror: off at load when the pref is unset (" + env.CDB_FILES_QUICK_OPEN + ")");
+  const dir = mkdtempSync(join(tmpdir(), "cdb-qopen-main-args-"));
+  const env = Object.freeze({ CDB_FILES_QUICK_OPEN: "1", CLAUDE_CODE_SESSION_ACCESS_TOKEN: "private" });
+  const capture = {};
+  const h = load(dir, env, capture);
+  const args = capture.main.__cdbWorkerArgs;
+  const index = "/app.asar/.vite/build/file-index-worker/fileIndexWorker.js";
+  const heavy = "/app.asar/.vite/build/heavy-work-worker/heavyWorkWorker.js";
+  const other = "/app.asar/.vite/build/other/fileIndexWorker.js";
+  const state = async value => {
+    const direct = await h["cdb-qopen:state"](okSenderEv);
+    const read = await h["cdb-qopen:pref-read"](okSenderEv);
+    ok(direct.envGate === value && read.envGate === value, "both IPC reads reflect the next worker: " + value);
+  };
+  await state("0");
+  ok(args(index).length === 0 && args(heavy).length === 0, "off: no arguments, even with an inherited legacy flag");
   await h["cdb-qopen:pref-set"](okSenderEv, true);
-  ok(env.CDB_FILES_QUICK_OPEN === "1", "env mirror: \"1\" after pref-set(true)");
+  await state("1");
+  ok(JSON.stringify(args(index)) === '["cdb:files-quick-open"]', "on: sends one marker to the index");
+  ok(args(heavy).length === 0, "missing transcript hook: no arguments");
+  capture.main.__cdbTranscriptWorkerArgs = () => ["cdb:transcript-limits=1,2,3,4"];
+  ok(JSON.stringify(args(heavy)) === '["cdb:transcript-limits=1,2,3,4"]', "heavy-work gets only its own limits");
+  ok(args(other).length === 0 && args(undefined).length === 0, "unrelated and unknown workers keep the original arguments");
   await h["cdb-qopen:pref-set"](okSenderEv, false);
-  ok(env.CDB_FILES_QUICK_OPEN === "0", "env mirror: back to \"0\" after pref-set(false)");
-  rmSync(dir, { recursive: true, force: true });
-}
-// The gate the WORKER reads must also be reportable back to the page: a live check
-// on 1.40609.0 found the switch on, the patched asar in place and the index still
-// splitting nothing, because the env value never reached the utility process. Both
-// read channels therefore carry envGate - the value the worker gate holds right
-// now ("1"/"0", or null when it was never written).
-{
-  const dir = mkdtempSync(join(tmpdir(), "cdb-qopen-main-env-"));
-  const env = {};
-  const h = load(dir, env);
-  const state0 = await h["cdb-qopen:state"](okSenderEv);
-  const read0 = await h["cdb-qopen:pref-read"](okSenderEv);
-  ok(state0.envGate === "0" && read0.envGate === "0",
-     "envGate reports \"0\" on state and pref-read with the pref unset (" + state0.envGate + "/" + read0.envGate + ")");
-  await h["cdb-qopen:pref-set"](okSenderEv, true);
-  const state1 = await h["cdb-qopen:state"](okSenderEv);
-  const read1 = await h["cdb-qopen:pref-read"](okSenderEv);
-  ok(state1.envGate === "1" && read1.envGate === "1",
-     "envGate reports \"1\" on state and pref-read after pref-set(true) (" + state1.envGate + "/" + read1.envGate + ")");
-  rmSync(dir, { recursive: true, force: true });
-}
-// An env holding something we never wrote (or nothing at all) is reported as null,
-// not passed through - the page must be able to tell "gate unset" from "gate off".
-{
-  const dir = mkdtempSync(join(tmpdir(), "cdb-qopen-main-env-"));
-  const env = {};
-  const h = load(dir, env);
-  env.CDB_FILES_QUICK_OPEN = "yes";
-  const st = await h["cdb-qopen:state"](okSenderEv);
-  ok(st.envGate === null, "envGate is null when the variable holds a value we never wrote (" + st.envGate + ")");
-  delete env.CDB_FILES_QUICK_OPEN;
-  const st2 = await h["cdb-qopen:state"](okSenderEv);
-  ok(st2.envGate === null, "envGate is null when the variable is unset (" + st2.envGate + ")");
-  rmSync(dir, { recursive: true, force: true });
-}
-{
-  const dir = mkdtempSync(join(tmpdir(), "cdb-qopen-main-env-"));
-  writeFileSync(join(dir, "claude-desktop-extra.json"), '{ "filesQuickOpen": true }\n');
-  const env = {};
-  load(dir, env);
-  ok(env.CDB_FILES_QUICK_OPEN === "1", "env mirror: \"1\" at load when the pref is already on");
+  await state("0");
+  ok(args(index).length === 0 && args(heavy).length === 1, "switches are independent");
+  writeFileSync(join(dir, "claude-desktop-extra.json"), '{"filesQuickOpen":true}');
+  const fresh = {};
+  const clean = {};
+  load(dir, clean, fresh);
+  ok(fresh.main.__cdbWorkerArgs(index)[0] === "cdb:files-quick-open", "on at startup");
+  ok(!("CDB_FILES_QUICK_OPEN" in clean), "no environment mutation");
   rmSync(dir, { recursive: true, force: true });
 }
 

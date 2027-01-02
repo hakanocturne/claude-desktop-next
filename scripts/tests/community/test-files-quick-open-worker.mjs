@@ -78,9 +78,12 @@ function fakeIndex(paths, legacy = false) {
   };
 }
 
-function loadHelper(envValue) {
+function loadHelper(enabled) {
   const src = readFileSync(join(ROOT, "js/files_quick_open_worker.js"), "utf8");
-  const sandbox = { process: { env: envValue === undefined ? {} : { CDB_FILES_QUICK_OPEN: envValue } }, console };
+  const argv = ["electron", "fileIndexWorker.js"];
+  if (enabled === "1") argv.push("cdb:files-quick-open");
+  if (enabled === "0") argv.push("cdb:files-quick-open-other");
+  const sandbox = { process: { argv, env: { CDB_FILES_QUICK_OPEN: "1" } }, console };
   vm.runInNewContext(src + "\n;globalThis.__h = __cdbQoSearch;", vm.createContext(sandbox));
   return sandbox.__h;
 }
@@ -175,12 +178,12 @@ const RANK_BOTH = BOTH.concat(["x.ts"]).sort();
 {
   const h = loadHelper("0");
   const idx = fakeIndex(PATHS);
-  eq(h(idx, "user service", 10), [], "env var \"0\": upstream behaviour untouched (space is a literal char -> no hits)");
-  eq(idx.calls, [["user service", 10]], "env var \"0\": the query is passed through verbatim");
+  eq(h(idx, "user service", 10), [], "unrelated argument: upstream behaviour untouched (space is a literal char -> no hits)");
+  eq(idx.calls, [["user service", 10]], "unrelated argument: the query is passed through verbatim");
   const h2 = loadHelper(undefined);
   const idx2 = fakeIndex(PATHS);
   h2(idx2, "user service", 10);
-  eq(idx2.calls, [["user service", 10]], "env var unset: passthrough too (the feature is opt-in)");
+  eq(idx2.calls, [["user service", 10]], "argument omitted: passthrough too (the feature is opt-in)");
 }
 {
   const h = loadHelper("1");
@@ -247,7 +250,7 @@ const RANK_BOTH = BOTH.concat(["x.ts"]).sort();
     for (let i = 1; i < splitParts.length; i += 2) writeFileSync(join(dir, splitParts[i]), splitParts[i + 1]);
     for (const f of ["fileIndexWorker.js", ...siblings]) execFileSync("node", ["--check", join(dir, f)]);
     ok(true, "patched worker passes node --check");
-    process.env.CDB_FILES_QUICK_OPEN = "1";
+    process.argv.push("cdb:files-quick-open");
     const mod = createRequire(import.meta.url)(copy);
     if (mod._test?.loadFileIndexClass) await mod._test.loadFileIndexClass();
     const { FileIndexHost } = mod;
@@ -263,8 +266,8 @@ const RANK_BOTH = BOTH.concat(["x.ts"]).sort();
        "REAL worker: the two files NAMED user*service rank above the path that only matches 'user' across its directories");
     eq(host.search("user service spec", 10).map((r) => r.relativePath.split("/").pop()).sort(), SPEC,
        "REAL worker: 'user service spec' narrows to the paths matching all three pieces");
-    process.env.CDB_FILES_QUICK_OPEN = "0";
-    eq(host.search("user service", 10), [], "REAL worker: env \"0\" restores upstream's behaviour");
+    process.argv.pop();
+    eq(host.search("user service", 10), [], "REAL worker: no marker restores upstream's behaviour");
     rmSync(dir, { recursive: true, force: true });
   }
 }

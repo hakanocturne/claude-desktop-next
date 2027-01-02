@@ -12,18 +12,19 @@
  * The literal is the worker's complete defaults object, so any further keys
  * (the history-window limits since v4.4212.0) are copied through unchanged.
  *
- * The main process decides (js/transcript_limits_main.js) and hands the numbers
- * over as process.env.CDB_TRANSCRIPT_LIMITS = "main,subagent,entry,total" (bytes)
- * before the worker is forked. Unset, malformed or not four positive numbers
- * -> Anthropic's own object comes back untouched, so a bad value can never make
- * the worker worse than stock.
+ * Accept exactly one marker with the four byte counts derived by main.
+ * Missing, conflicting or malformed input leaves the worker defaults intact.
  */
 function __cdbTranscriptLimitsWorker(orig) {
   try {
-    var v = typeof process !== "undefined" && process.env && process.env.CDB_TRANSCRIPT_LIMITS;
-    if (!v) return orig;
-    var p = String(v).split(",").map(Number);
-    if (p.length !== 4 || !p.every(function (n) { return isFinite(n) && n > 0; })) return orig;
+    if (typeof process === "undefined" || !Array.isArray(process.argv)) return orig;
+    var prefix = "cdb:transcript-limits=";
+    var args = process.argv.filter(function (a) { return typeof a === "string" && a.startsWith(prefix); });
+    if (args.length !== 1) return orig;
+    var fields = args[0].slice(prefix.length).split(",");
+    if (fields.length !== 4 || !fields.every(function (s) { return /^[1-9][0-9]*$/.test(s); })) return orig;
+    var p = fields.map(Number);
+    if (!p.every(Number.isSafeInteger)) return orig;
     // Keep the literal's other keys (historyWindowBytes, ... since v4.4212.0):
     // the worker uses this object as its full defaults.
     return Object.assign({}, orig, { mainBytes: p[0], subagentBytes: p[1], cachedEntryBytes: p[2], cachedTotalBytes: p[3] });

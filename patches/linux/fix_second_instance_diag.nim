@@ -16,9 +16,8 @@
 # captures the window state upstream is about to act on, then samples the
 # resulting reveal after upstream's handler returns and again at +500ms/+2s.
 #
-# It records the received argv/cwd, whether Chromium forwarded an
-# --xdg-activation-token (the Wayland raise depends on one, and the bundle
-# itself never reads one), any additionalData, and per-window
+# It records the argument count, whether Chromium forwarded an
+# --xdg-activation-token (the Wayland raise depends on one), and per-window
 # visible/focused/minimized/geometry/display - including the "NO WINDOWS EXIST"
 # case, which is upstream dropping the activation because its `V &&
 # !V.isDestroyed()` guard ran before the main window was created.
@@ -40,13 +39,17 @@ const DIAG_JS = staticRead("../../js/second_instance_diag.js")
 
 # Bumped whenever the snippet's shape changes, so idempotency asserts THIS
 # version's injected end-state rather than "something of ours is present".
-const DIAG_MARKER = "__cdb_si_diag_v1__"
+const DIAG_MARKER = "__cdb_si_diag_v2__"
 
 proc apply*(input: string): string =
   result = input
   var patchesApplied = 0
 
+  if "__cdb_si_diag_v1__" in result:
+    raise newException(ValueError, "stale second-instance logger: use a clean upstream bundle")
   if DIAG_MARKER in result:
+    if result.count(DIAG_MARKER) != 1 or DIAG_JS notin result:
+      raise newException(ValueError, "incomplete or duplicate second-instance logger")
     echo "  [INFO] second-instance diagnostics already injected (" & DIAG_MARKER & ")"
     patchesApplied += 1
   else:
@@ -56,8 +59,7 @@ proc apply*(input: string): string =
     else:
       result = DIAG_JS & result
       echo "  [OK] second-instance diagnostics prepended"
-    # Positive end-state assertion: the marker must be in the output we return.
-    if DIAG_MARKER notin result:
+    if result.count(DIAG_MARKER) != 1 or DIAG_JS notin result:
       echo "  [FAIL] injection did not land (" & DIAG_MARKER & " absent from output)"
       raise newException(
         ValueError, "fix_second_instance_diag: injected marker missing from output"

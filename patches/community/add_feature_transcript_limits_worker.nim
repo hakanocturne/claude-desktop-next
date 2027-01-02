@@ -14,14 +14,14 @@
 # (since v4.4212.0 followed by historyWindowBytes, historyRequestBytes,
 # historyScanChunkBytes and historyReadDeadlineMs; the helper keeps those)
 #
-# and none of the main process's code, so the main half hands the numbers over in
-# process.env.CDB_TRANSCRIPT_LIMITS. This patch prepends
+# and none of the main process's code. The main half passes four byte counts
+# in the heavy-work argument. This patch prepends
 # js/transcript_limits_worker.js and wraps the literal:
 #
 #   -> __cdbTranscriptLimitsWorker({mainBytes:<id>,...})
 #
-# which returns Anthropic's own object untouched unless the variable holds four
-# positive numbers. So with the switch off (variable unset) the worker is stock.
+# which returns Anthropic's own object untouched unless the argument holds four
+# positive numbers. So with the switch off (no argument) the worker is stock.
 #
 # The in-process copy of the limits lives in index.js, not here: that is the main
 # half's `loadLimits` hook (one target per patch file).
@@ -51,6 +51,9 @@ proc hasWrap(s: string): bool =
 proc apply*(input: string): string =
   result = input
   let hasMarker = MARKER in result
+  if hasMarker and (result.count(MARKER) != 1 or HELPER_JS notin result):
+    echo "  [FAIL] stale or duplicate worker helper"
+    quit(1)
   let wrapped = hasWrap(result)
   # Idempotency (Rule 6): BOTH halves of our end-state must be present.
   if hasMarker and wrapped:
@@ -83,7 +86,7 @@ proc apply*(input: string): string =
   let helper = "\n/*" & MARKER & "*/\n" & HELPER_JS & "\n"
   result = result[0 ..< prologue] & helper & result[prologue .. ^1]
 
-  if MARKER notin result or not hasWrap(result):
+  if result.count(MARKER) != 1 or HELPER_JS notin result or not hasWrap(result):
     echo "  [FAIL] transcript limits worker: end-state absent after patching"
     quit(1)
   echo "  [OK] transcript limits worker: helper prepended, limits object wrapped"

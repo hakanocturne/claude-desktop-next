@@ -371,8 +371,9 @@ for (const plat of ["win32", "darwin"]) {
 
   let preventedEvil = false;
   sb.openedUrls.length = 0;
-  wc.emit("will-navigate", { preventDefault: () => { preventedEvil = true; } }, "https://evil.example/");
+  wc.emit("will-navigate", { preventDefault: () => { preventedEvil = true; } }, "https://evil.example/private-id?code=private-code");
   check("will-navigate blocks non-allowlisted URL without openExternal", [preventedEvil, sb.openedUrls.length], [true, 0]);
+  check("blocked navigation does not record the URL", sb.logs.some(line => /private-id|private-code/.test(line)), false);
 }
 
 // ============================================================================

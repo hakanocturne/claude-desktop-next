@@ -357,6 +357,7 @@
 
   // --- placement -------------------------------------------------------------------
   function remove() {
+    stopSampling();
     if (wrap && wrap.parentNode) wrap.parentNode.removeChild(wrap);
   }
 
@@ -374,7 +375,7 @@
       render();
     }
     a.parentNode.insertBefore(wrap, a.nextSibling);
-    tick();
+    startSampling();
   }
 
   function schedule() {
@@ -383,21 +384,38 @@
     pending = setTimeout(function () { pending = null; ensure(); }, delay);
   }
 
-  function onVisibility() { if (document.visibilityState === "visible") tick(); }
+  function stopSampling() {
+    if (timer) clearInterval(timer);
+    timer = null;
+  }
+  function startSampling() {
+    if (!wrap || !wrap.isConnected || document.hidden || timer) return;
+    tick();
+    timer = setInterval(tick, POLL_MS);
+  }
+  function onVisibility() {
+    if (document.hidden) {
+      stopSampling();
+      observer.disconnect();
+      if (pending) clearTimeout(pending);
+      pending = null;
+      return;
+    }
+    observer.observe(document.body, { childList: true, subtree: true });
+    ensure();
+    startSampling();
+  }
 
   observer = new MutationObserver(function (records) {
     for (var i = 0; i < records.length; i++) {
       if (!wrap || !wrap.contains(records[i].target)) { schedule(); return; }
     }
   });
-  observer.observe(document.body, { childList: true, subtree: true });
   document.addEventListener("visibilitychange", onVisibility);
-  timer = setInterval(tick, POLL_MS);
-  ensure();
+  onVisibility();
 
   window.__cdbSystemInfo = {
     stop: function () {
-      clearInterval(timer);
       if (pending) clearTimeout(pending);
       observer.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);

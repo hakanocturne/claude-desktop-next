@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
+import vm from "node:vm";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "..", "..", "..");
@@ -423,6 +424,44 @@ safe("F2", () => {
   check("an explicit usable FONTCONFIG_FILE is kept", own.val, "/etc/fonts/fonts.conf");
   const bad = launch({ FONTCONFIG_FILE: "/nonexistent/claude-test/fonts.conf" }, "bad");
   check("a FONTCONFIG_FILE pointing nowhere is replaced by the private config", bad.val, join(bad.home, ".cache", "claude-desktop", "fontconfig", "fonts.conf"));
+});
+
+console.log("L2: forward launch arguments without logging them");
+safe("L2 launch", () => {
+  const home = join(scratch, "launch-privacy");
+  const fake = fakeTree(join(home, "tree"));
+  const received = join(home, "received");
+  mkdirSync(join(home, ".config"), { recursive: true });
+  mkdirSync(join(home, "run"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(home, ".config", "claude-desktop-flags.conf"), "--test-label=private-config\n");
+  writeFileSync(join(home, "tree", "version"), "45.8.2\n");
+  writeExe(fake, '#!/bin/sh\nprintf "%s\\n" "$@" > "$HOME/received"\n');
+  const url = "claude://oauth?code=private-code&state=private-state";
+  const r = spawnSync(BASH, [launcherPath, url, "--xdg-activation-token=private-token"], {
+    env: { ...baseEnv, HOME: home, DISPLAY: ":99", CLAUDE_ELECTRON: fake, XDG_RUNTIME_DIR: join(home, "run"),
+      CLAUDE_DISABLE_SYSTEMD_SCOPE: "1", CLAUDE_KEEP_TTY: "1" }, encoding: "utf8", timeout: 90000,
+  });
+  check("launcher completed", r.status, 0);
+  const args = readFileSync(received, "utf8").split("\n");
+  check("arguments still reach Electron", [url, "--test-label=private-config", "--xdg-activation-token=private-token"]
+    .every(arg => args.includes(arg)), true);
+  const log = readFileSync(join(home, ".cache", "claude-desktop", "launcher.log"), "utf8");
+  check("launcher still reports a launch", log.includes("Launching: platform="), true);
+  check("no argument values or links", /private-|claude:\/\//.test(log), false);
+});
+
+safe("Hardware Buddy opt-in", () => {
+  const hardware = launcherSrc.match(/^if \[\[ .*CLAUDE_ENABLE_HARDWARE_BUDDY.*\n.*WebBluetooth.*\nfi$/m);
+  check("one Web Bluetooth argument", launcherSrc.split("--enable-blink-features=WebBluetooth").length - 1, 1);
+  const js = readFileSync(join(repo, "js", "growthbook_overrides.js"), "utf8");
+  for (const value of ["", "0", "true", "1"]) {
+    const env = value ? { CLAUDE_ENABLE_HARDWARE_BUDDY: value } : {};
+    const r = spawnSync(BASH, ["-c", "ELECTRON_ARGS=()\n" + hardware[0] + '\nprintf "%s" "${ELECTRON_ARGS[*]}"'], { env, encoding: "utf8" });
+    check("launcher setting " + value, r.stdout, value === "1" ? "--enable-blink-features=WebBluetooth" : "");
+    const box = { process: { platform: "linux", versions: { electron: "fixture" }, env } };
+    vm.runInNewContext(js, box);
+    check("flag setting " + value, box.__cdbGbFlags.builtins()["2358734848"], value === "1" ? true : undefined);
+  }
 });
 
 // A named profile's windows carry com.anthropic.Claude-<name> when its .desktop

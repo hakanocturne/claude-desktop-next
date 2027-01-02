@@ -31,10 +31,10 @@
 # accelerator). Other before-input-event listeners still run. With the switch
 # off the event is left untouched.
 #
-# The shortcut can be switched off with `"themePicker": false` in
+# Opt in to this shortcut with `"themePicker": true` in
 # claude-desktop-extra.jsonc/.json (Settings -> Extra -> Community Features
 # writes it). The key is read from the config file on every press, so the switch
-# needs no restart; absent means enabled. That read is deliberately self-contained
+# needs no restart. Missing or unreadable means off. That read is deliberately self-contained
 # -- the picker must keep working in a build without the Extra settings patch.
 #
 # The page and its preload are staticRead from js/ and written to
@@ -92,18 +92,14 @@ function __cdbPk_strip(s){return String(s).replace(/("(?:[^"\\]|\\.)*")|\/\*[\s\
 function __cdbPk_key(file){try{var c=JSON.parse(__cdbPk_strip(_fs.readFileSync(file,"utf8"))||"{}");if(c&&typeof c==="object"&&!Array.isArray(c))return c.themePicker}catch(e){}return undefined}
 // Read on every press rather than cached: the settings page writes the file
 // directly, and a chord is rare enough that two stats cost nothing. The .jsonc is
-// the human-owned file and wins, like every other consumer of this config. Absent
-// in both means ENABLED, so an install that never touched the key keeps its
-// shortcut.
+// the human-owned file and wins. Leave Ctrl+Shift+T to Claude until enabled.
 function __cdbPk_enabled(){
 try{(globalThis.__cdbCfgMigrate||function(){})()}catch(e){}
-var d;try{d=_app.getPath("userData")}catch(e){return true}
-if(!d)return true;
+var d;try{d=_app.getPath("userData")}catch(e){return false}
+if(!d)return false;
 var j=__cdbPk_key(_path.join(d,__cdbPk_JSONC));
 if(typeof j==="boolean")return j;
-var k=__cdbPk_key(_path.join(d,__cdbPk_JSON));
-if(typeof k==="boolean")return k;
-return true;
+return __cdbPk_key(_path.join(d,__cdbPk_JSON))===true;
 }
 function __cdbPk_api(){return globalThis.__cdbThemes||null}
 function __cdbPk_noEngine(){return {ok:false,error:"the custom themes patch did not install globalThis.__cdbThemes in this build"}}
@@ -194,7 +190,7 @@ __cdbPk_open();
 }catch(e){}
 });
 });
-__cdbPk_log("Ctrl+Shift+T armed ["+__cdbPk_marker+"]");
+__cdbPk_log("Theme picker shortcut listener installed ["+__cdbPk_marker+"]");
 })();"""
 
 # The full IIFE: the page and its preload are spliced in as JS string literals
@@ -206,13 +202,14 @@ const PICKER_JS =
 const EXPECTED_PATCHES = 1
 
 # Positive end-state markers (Rule 6): the build tag, the exported opener, the
-# apply, set-overlay and set-backdrop channels the page calls, and the opt-out
+# apply, set-overlay and set-backdrop channels the page calls, and the opt-in
 # gate on the hotkey followed by the preventDefault that keeps the chord from
-# upstream. An "already applied" run must find all six.
+# upstream. An "already applied" run must find all of them.
 const MARKERS = [
   "__cdb_theme_picker", "globalThis.__cdbOpenThemePicker=", "\"cdb-themes:apply\"",
   "\"cdb-themes:set-overlay\"", "\"cdb-themes:set-backdrop\"",
   "if(!__cdbPk_enabled())return;_e.preventDefault();",
+  "return __cdbPk_key(_path.join(d,__cdbPk_JSON))===true;",
 ]
 
 proc markersPresent(s: string): int =
@@ -227,7 +224,7 @@ proc apply*(input: string): string =
   # Idempotency: assert OUR injected end-state, never merely the absence of
   # something else.
   let present = markersPresent(result)
-  if present == MARKERS.len:
+  if present == MARKERS.len and PICKER_JS in result:
     echo "  [OK] Theme picker already injected (" & $present & "/" & $MARKERS.len &
       " markers present)"
     echo "  [PASS] No changes needed (already patched)"

@@ -22,7 +22,7 @@
  *   - the derivation of the two cache ceilings from those numbers (below);
  *   - globalThis.__cdbTranscriptLimits, read once per session manager when it is
  *     constructed (patches/community/add_feature_transcript_limits.nim);
- *   - the worker gate: process.env.CDB_TRANSCRIPT_LIMITS, for the heavy-work
+ *   - the startup argument for the heavy-work
  *     utility process, which bundles its own copy of the manager
  *     (patches/community/add_feature_transcript_limits_worker.nim);
  *   - the IPC pair behind the Settings -> Extra switch.
@@ -78,7 +78,6 @@
   // Share of the V8 heap limit the parse-cache TOTAL may take, and the point at
   // which one session's load (main + subagents) earns a warning in the log.
   var HEAP_SHARE = 0.4;
-  var ENV_NAME = "CDB_TRANSCRIPT_LIMITS";
   var JSONC_NAME = "claude-desktop-extra.jsonc";
   var JSON_NAME = "claude-desktop-extra.json";
 
@@ -200,22 +199,13 @@
     return active ? Object.assign({}, active) : undefined;
   };
 
-  // The heavy-work utility process gets the same numbers through its
-  // environment. Electron's utilityProcess.fork() with no `env` option hands the
-  // child the browser process's INITIAL environment, not the live process.env -
-  // sub-patch B of add_feature_files_quick_open.nim makes the generic worker host
-  // fork with `env: Object.assign({}, process.env)`, which is what carries this to
-  // the worker (add_feature_transcript_limits.nim asserts that as a precondition
-  // and fails the build if it is ever missing). Unset when off, so an inherited
-  // value can never switch it on behind the pref's back.
-  try {
-    if (active) {
-      process.env[ENV_NAME] = [active.mainBytes, active.subagentBytes,
-        active.cachedEntryBytes, active.cachedTotalBytes].join(",");
-    } else {
-      delete process.env[ENV_NAME];
-    }
-  } catch (e) {}
+  // Only the heavy-work entry point receives these numbers. The session
+  // managers and all future workers use the same startup snapshot.
+  globalThis.__cdbTranscriptWorkerArgs = function () {
+    if (!active) return [];
+    return ["cdb:transcript-limits=" + [active.mainBytes, active.subagentBytes,
+      active.cachedEntryBytes, active.cachedTotalBytes].join(",")];
+  };
 
   function pendingRestart(cfg) {
     if (!!active !== cfg.enabled) return true;

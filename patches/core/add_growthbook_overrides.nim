@@ -86,6 +86,8 @@ proc apply*(input: string): string =
 
   # --- Sub-patch A: helper injection ---------------------------------------
   if result.contains("__CDB_GB_OVERRIDES__"):
+    if OVERRIDES_JS notin result:
+      raise newException(ValueError, "stale GrowthBook module: re-extract the upstream bundle")
     echo "  [OK] growthbook overrides helper already present"
     inc patchesApplied
   else:

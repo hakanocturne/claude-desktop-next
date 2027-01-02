@@ -91,7 +91,7 @@
 
   function openAllowed(url) {
     if (!isAllowedUrl(url)) {
-      log("refused external URL: " + String(url || "").slice(0, 120));
+      log("refused external URL");
       return false;
     }
     try {
@@ -130,7 +130,7 @@
       wc.setWindowOpenHandler(function (details) {
         var u = details && details.url;
         if (isAllowedUrl(u)) openAllowed(u);
-        else if (u) log("blocked window.open: " + String(u).slice(0, 120));
+        else if (u) log("blocked window.open");
         return { action: "deny" };
       });
     }
@@ -139,7 +139,7 @@
         if (isAboutUrl(navUrl)) return;
         if (navEv && typeof navEv.preventDefault === "function") navEv.preventDefault();
         if (isAllowedUrl(navUrl)) openAllowed(navUrl);
-        else log("blocked navigation: " + String(navUrl || "").slice(0, 120));
+        else log("blocked navigation");
       });
     }
   }

@@ -681,15 +681,22 @@
 
   // ---- lifecycle ---------------------------------------------------------------
   var prefTimer = null, started = false;
+  function followVisibility() {
+    if (prefTimer) { clearInterval(prefTimer); prefTimer = null; }
+    if (document.hidden) return;
+    pollPref();
+    prefTimer = window.setInterval(pollPref, STATE_POLL_MS);
+  }
   function start() {
     if (started) return;
     started = true;
     window.addEventListener("keydown", onKeyCapture, true);
-    pollPref();
-    prefTimer = window.setInterval(pollPref, STATE_POLL_MS);
+    document.addEventListener("visibilitychange", followVisibility);
+    followVisibility();
   }
   function stop() {
     window.removeEventListener("keydown", onKeyCapture, true);
+    document.removeEventListener("visibilitychange", followVisibility);
     if (prefTimer) { clearInterval(prefTimer); prefTimer = null; }
     close(); started = false;
   }

@@ -102,7 +102,7 @@ shapes are in its sibling `sdk-*.js`, unchanged, and the worker patch applies to
 | `window["claude.web"].Resources.fetchMentionOptions(q, "files")` **(LOCAL, not remote - greppable in the bundle: `mainView.js` wraps the eIPC channel, `index*.chunk-*.js` registers and implements it over `FileIndexHost.search`)** | search | ≤ 50 `{id: "file-<abs>", label: "<rel>", icon, category: "Files", metadata: JSON {path, isDirectory, positions}}`, ~90 ms; rooted at the FOCUSED session cwd | warning `search-*`; hint "Search unavailable" |
 | `MENU_SEEDS` → `SESSION_MENU_SEL` → the `Files` entry | creating a Files pane when none is open | The session ⋮ is `button[aria-label^="More options for "]`, but ~76 of those exist (one per sidebar session), and it is **not** a sibling of the `Terminal` / `Diff (uncommitted changes)` / `Browser` toolbar buttons. Measured 2026-08-30 on 1.40609.0: climbing from one of those buttons, the ancestor **2 parents up** holds exactly one - that climb (`MENU_CLIMB_HOPS`, refuses on >1 match) is the anchor. Its menu renders async and its entry reads **`FilesCtrlF`** (label + shortcut, no separator, hence the `/^files/i` prefix test); clicking it mounts the pane in ~900 ms. The entry is a **TOGGLE** - only ever pressed when there is no pane. Upstream's own `Ctrl+F` accelerator is unusable from the page: a synthetic key event is untrusted and does nothing. **Nothing the page can dispatch closes that menu either** (measured 2026-08-30: Escape on body/document/the menu itself, an outside pointerdown, and a second click on the ⋮ all leave it open) - it stays mounted behind our own full-screen overlay and disappears together with it when the modal closes, so no menu is ever left over the app. `dismissMenu()` is a best-effort attempt kept for other builds, not a guarantee | the modal degrades to `HINT_NO_PANE`; warnings `no-files-menu-item` / `session-menu-threw` / `files-item-threw`. A relabelled entry means updating `FILES_ITEM_RE` |
 | `Ctrl+P` | hotkey | unbound in upstream's Electron menu (only `CmdOrCtrl+Plus` matches the substring); renderer bindings unknown, hence the capture-phase listener | a conflict shows up as both actions firing - re-check `mainView`/renderer |
-| generic worker-host fork (LOCAL bundle) | the `CDB_FILES_QUICK_OPEN` env gate reaches the file-index worker | `utilityProcess.fork(<path>,[],{serviceName:<name>,stdio:"pipe"` followed by `})` or, since 3.6556.2, by upstream's own opt-in spreads (`,...this.opts.env&&{env:this.opts.env()},...this.opts.disclaim&&!1})`) - exactly ONE occurrence in the staged bundle (1.46388.2; the string quotes flip between backtick and double quote across minifier releases, so the patch matches them with a `["\`]` class), the host that `worker:{buildName:"file-index-worker"` uses. `add_feature_files_quick_open.nim` **sub-patch B rewrites it** to add `env:Object.assign({},process.env)`, because Electron hands a `fork()` with no `env` option the browser's INITIAL environment, not main's live `process.env` (measured live: the key was in main's `/proc/<pid>/environ` and in none of the utility processes). Passing main's LIVE env also forwards whatever upstream writes into it after startup - measured on 1.37937.3: `CLAUDE_CODE_SESSION_ACCESS_TOKEN` and `CLAUDE_CONFIG_DIR` - to every worker that host spawns (file-index, transcript-search, heavy-work, stall-sampler), which the initial-env default did not; same user, same app, so an exposure-surface widening rather than a boundary crossing | the patch **fails the build** (strict count: exactly one match required), so this cannot regress silently; `add_feature_transcript_limits.nim` asserts the same end state as a precondition and fails too (second consumer, see below). Upstream's own `env:` arrived in 3.6556.2 as a conditional spread AFTER `stdio`; the patch inserts its key BEFORE that spread, so a host that opts in (today only `frame-local-worker`) keeps upstream's env and every other host gets ours |
+| Generic worker host (local) | The index receives the quick-open preference and heavy-work receives its own limits | One fork with an empty argument list and the upstream service name and stdio options. Only the argument list changes. | Both main patches require exactly one call. Check the resolved entry paths and preserve all upstream fork options. |
 
 ## The harvest is row-driven, and it retries
 
@@ -117,16 +117,19 @@ non-deferred path (a visible tree with zero rows - an empty folder, or upstream'
 nothing). A `memoizedProps` accessor that THROWS is final, not "not yet": the retry stops, `open-threw`
 is warned once and the hint says the anchor is gone.
 
-## Verifying the `CDB_FILES_QUICK_OPEN` env gate
+## Checking the worker settings
 
-**`/proc/<pid>/environ` is not a valid probe.** Chromium empties the environ block of its utility
-processes - reading it yields `disable-logging` plus NULs regardless of what the process actually
-inherited - so it can neither confirm nor refute that the key reached the file-index worker (it
-produced a false negative on 2026-08-29). The **behavioural** check is the instrument: with the pref
-on, run recipe 3 below with a two-word query,
-`window["claude.web"].Resources.fetchMentionOptions("user service", "files")`. Multi-piece hits
-(50 results, and the same set for the reversed query) mean the gate is on in the worker; zero hits
-mean it is not.
+The older version notes above describe the environment-based implementation.
+For the Next revision following 20.10192.1-1 the two settings travel in
+[utility process arguments](https://www.electronjs.org/docs/latest/api/utility-process).
+Electron receives the original options. In particular, the fork must never
+copy the main process's live environment to deliver these settings.
+
+A running index keeps the choice it started with. After restarting the index
+on a fixture with known paths, run recipe 3 with `user service` and `service user`.
+With Files quick open enabled both queries should match `user-service.spec.ts`.
+When disabled check that the original space-sensitive search is restored.
+The legacy IPC field `envGate` reports the next worker's flag, not the running one's.
 
 ## Console recipes (DevTools on the claude.ai webContents, or CDP `Runtime.evaluate`)
 
@@ -144,42 +147,26 @@ b = p.querySelector('button[aria-label="Show file tree"]'); b && b.getAttribute(
 for (i = 0, f = Object.entries(p.querySelector('[role=treeitem]')).find(([k]) => k.startsWith("__reactFiber$"))[1]; f && i < 60; i++, f = f.return) if (f.memoizedProps && typeof f.memoizedProps.onPreview === "function") { console.log(f.memoizedProps.root); break; }
 ```
 
-## Grep recipe - the generic worker-host fork (env passthrough)
+## Generic worker host
 
-Run in the extracted bundle (`tmp/app.asar.contents*/.vite/build/`). The host that `file-index-worker`
-runs on is where sub-patch B injects `env:`; `CDB_FILES_QUICK_OPEN` reaches the worker only because of
-that injection (a fork with no `env` option gets the browser's INITIAL environment, so the key we set
-at runtime never arrives).
+In the 20.10192.1 Linux bundle, `spawn()` joins the app root, `.vite/build`, the
+build name and the entry file. The fork goes through a wrapper. Check for a
+single occurrence of each name pair before updating the selector.
 
-```bash
-# 1. Which chunk hosts the file-index worker (quotes flip per minifier release - match both)
-grep -alE 'buildName:["`]file-index-worker["`]' index*.js
-# 2. Every fork call site - the one with serviceName + stdio is OUR anchor (exactly one)
-grep -aoE 'utilityProcess\.fork\([^)]{0,160}\)' index*.js | sort -u
-#    3.6556.2 and 4.29.0, UNPATCHED (the generic host line is cut at the first ")" of this.opts.env()):
-#      utilityProcess.fork(r,[],{serviceName:t,stdio:"pipe",...this.opts.env&&{env:this.opts.env()   <- generic worker host (sub-patch B rewrites this)
-#      utilityProcess.fork(e,t,{...o,env:s})                    <- MCP host             (upstream already passes env)
-#      utilityProcess.fork(n,[],{serviceName:"Claude Desktop Shell Environment Extractor"})
-#      utilityProcess.fork(t.ZU("pty-host","ptyHostWorker.js")  <- pty host
-#    (1.46388.2 .. 3.1623.x the generic host read utilityProcess.fork(r,[],{serviceName:t,stdio:"pipe"}))
-#    FOUR lines, not three. Neither of the last two can collide with our anchor:
-#    the pty host's serviceName is a STRING LITERAL, not the [\w$]+ identifier the
-#    regex requires, and the shell extractor has no stdio key.
-#    Use grep -a: the bundle contains NUL bytes and rg returns nothing on it.
-# 3. After patching, the anchor reads (quote char preserved as captured; our env sits BEFORE
-#    upstream's opt-in spreads, so a host that sets opts.env still overrides it):
-#      utilityProcess.fork(r,[],{serviceName:t,stdio:"pipe",env:Object.assign({},process.env),...this.opts.env&&{env:this.opts.env()},...this.opts.disclaim&&!1})
+```sh
+LC_ALL=C grep -ahoE 'buildName:"(file-index|heavy-work)-worker",fileName:"[[:alnum:]]+\.js"' tmp/app.asar.contents/.vite/build/index*.js
 ```
 
-If the anchor shape changes, the patch fails the build with `expected exactly 1 generic worker-host
-fork site` - fix the pattern rather than dropping the sub-patch, or the spaces fix goes silently dead.
+| Entry relative to the build directory | While enabled | While disabled |
+|---|---|---|
+| `file-index-worker/fileIndexWorker.js` | `cdb:files-quick-open` | No arguments |
+| `heavy-work-worker/heavyWorkWorker.js` | `cdb:transcript-limits=` followed by four byte counts | No arguments |
+| Other entries | No additional arguments | No additional arguments |
 
-**Second consumer.** `add_feature_transcript_limits.nim` ("Load large sessions in full") hands its
-numbers to the heavy-work worker as `CDB_TRANSCRIPT_LIMITS` over the same pass-through. It does not
-apply sub-patch B itself (a copy would take an "already" branch on a pristine bundle, which the
-absorption probe blocks); it asserts B's end state as a precondition and fails the build without it,
-so it must keep sorting after `add_feature_files_quick_open.nim` in basename order. Retiring Files
-quick open means **moving** sub-patch B (for example into the transcript-limits patch), not deleting it.
+The two features share the fork insertion in `add_feature_files_quick_open.nim`.
+The transcript patch checks that insertion and the heavy-work name pair. If a
+worker moves, update its selector along with the associated build check. Keep
+this hook available if either consumer still needs it.
 
 ## Warning keys → anchor
 

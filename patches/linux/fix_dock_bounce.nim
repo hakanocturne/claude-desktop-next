@@ -1,7 +1,8 @@
 # @patch-target: app.asar.contents/.vite/build/index.js
 # @patch-type: nim
 #
-# Suppress taskbar attention-flashing (_NET_WM_STATE_DEMANDS_ATTENTION) on Linux.
+# Work around persistent taskbar flashing on affected Linux desktops. Keep
+# upstream's attention preference, remote tags and timers intact by default.
 #
 # Two sub-patches:
 #   1. An early monkey-patch block that neuters `flashFrame(true)` and keeps
@@ -9,7 +10,7 @@
 #   2. A Linux early-return in `requestUserAttention()`. Since v1.46388.2 the
 #      method returns a boolean ("attention was requested") that callers chain
 #      with `&&` to register remote-attention tags, so the guard returns `!1`
-#      (false): on Linux nothing was flashed, so nothing is left to release.
+#      (false) only when this workaround suppressed the flash.
 #
 # Scope is deliberately limited to the attention/flash APIs. The window
 # activation primitives -- `BrowserWindow.show/focus/moveTop`, `app.focus`,
@@ -32,11 +33,11 @@ const EXPECTED_PATCHES = 2
 
 # Bumped whenever the guard's shape changes, so idempotency can positively
 # assert THIS version's end-state rather than "some guard is present".
-const GUARD_MARKER = "__cdb_flashguard_v2__"
+const GUARD_MARKER = "__cdb_flashguard_v3__"
 
 const LINUX_FLASH_GUARD =
   """;(function(){
-if(process.platform!=="linux")return;
+if(process.platform!=="linux"||process.env.CLAUDE_SUPPRESS_WINDOW_ATTENTION!=="1")return;
 /*""" & GUARD_MARKER &
   """*/
 var _e=require("electron");
@@ -76,10 +77,12 @@ proc apply*(input: string): string =
   # activation-suppressing guard (its `_bwShowInactive` shim) must never be
   # mistaken for a patched one - that combination means the staged input was
   # already patched by a different version and the result would be wrong.
-  if GUARD_MARKER in result:
+  if result.count(LINUX_FLASH_GUARD) == 1:
     echo "  [INFO] Linux flash guard already injected (" & GUARD_MARKER & ")"
     applied.add("flash-guard(skip)")
     patchesApplied += 1
+  elif GUARD_MARKER in result or "__cdb_flashguard_v2__" in result:
+    echo "  [FAIL] Stale or incomplete flash guard. Re-extract a clean bundle."
   elif "_bwShowInactive" in result:
     echo "  [FAIL] Input carries the superseded activation-suppressing guard"
     echo "         (_bwShowInactive present). Re-extract a clean bundle."
@@ -95,9 +98,9 @@ proc apply*(input: string): string =
       applied.add("flash-guard(prepend)")
     patchesApplied += 1
 
-  # ── 2. No-op requestUserAttention on Linux ────────────────────────────────
+  # 2. Keep the request result consistent with the Electron override.
   if result.contains(
-    re2"""requestUserAttention\([\w$]*\)\{if\(process\.platform==="linux"\)return!1;"""
+    re2"""requestUserAttention\([\w$]*\)\{if\(process\.platform==="linux"&&process\.env\.CLAUDE_SUPPRESS_WINDOW_ATTENTION==="1"\)return!1;"""
   ):
     echo "  [INFO] requestUserAttention already guarded"
     applied.add("rua-guard(skip)")
@@ -112,8 +115,7 @@ proc apply*(input: string): string =
     # v19.28495.1 gave the method a parameter (`{id, sessionId}`: a session
     # shown in its own floating window flashes that window instead of the main
     # one) and turned the head into `if(<focus check>||<pref off>)return!1;`.
-    # The guard still sits in front of everything, so on Linux neither window
-    # is flashed and no floating flash is recorded.
+    # The workaround must guard both the main and the floating window.
     let ruaPattern =
       re2"(requestUserAttention\([\w$]*\)\{)((?:return |if\()?(?:var [\w$]+;)?this\.isAppFocusedAndVisible\(\)\|\|)"
     var ruaCount = 0
@@ -121,7 +123,9 @@ proc apply*(input: string): string =
       ruaPattern,
       proc(m: RegexMatch2, s: string): string =
         inc ruaCount
-        s[m.group(0)] & "if(process.platform===\"linux\")return!1;" & s[m.group(1)],
+        s[m.group(0)] &
+          "if(process.platform===\"linux\"&&process.env.CLAUDE_SUPPRESS_WINDOW_ATTENTION===\"1\")return!1;" &
+          s[m.group(1)],
     )
     if ruaCount == 1:
       echo &"  [OK] requestUserAttention Linux guard: {ruaCount} match"

@@ -413,6 +413,57 @@ try {
     }
   }
 
+  console.log("\n[7] second-instance logging");
+  {
+    const lines = [];
+    let onLaunch;
+    const app = {
+      on(event, handler) { if (event === "second-instance") onLaunch = handler; },
+      whenReady() { return { then(fn) { fn(); } }; },
+    };
+    vm.runInNewContext(readFileSync(join(repo, "js", "second_instance_diag.js"), "utf8"), {
+      process: { platform: "linux", env: { XDG_SESSION_TYPE: "wayland" } },
+      require: () => ({ app, BrowserWindow: { getAllWindows: () => [] } }),
+      __cdbDiag: line => lines.push(line),
+      setImmediate: fn => fn(),
+      setTimeout: fn => fn(),
+    });
+    const argv = Object.freeze(["claude", "claude://oauth?code=private-code", "--xdg-activation-token=private-token"]);
+    onLaunch({}, argv, "/private-cwd", { nested: ["private-data"] });
+    onLaunch({}, ["claude", "--xdg-activation-token-other=private-value"]);
+    check("Wayland activation is detected", lines.some(l => l.includes("activationToken=present argc=3")), true);
+    check("unrelated flags stay unrelated", lines.some(l => l.includes("activationToken=absent argc=2")), true);
+    check("window reports survive", lines.some(l => l.includes("after+2000ms: NO WINDOWS")), true);
+    check("arguments, callback, cwd and additional data stay out of diagnostics",
+      lines.some(l => /private-|claude:\/\/|argv=|cwd=|additionalData=/.test(l)), false);
+  }
+
+  console.log("\n[8] taskbar attention is an opt-in workaround");
+  {
+    const bin = join(repo, "patches", "linux", "fix_dock_bounce");
+    const f = join(scratch, "attention.js");
+    writeFileSync(f, 'globalThis.windowStub={isAppFocusedAndVisible(){return false},requestUserAttention(e){if(this.isAppFocusedAndVisible()||!e)return!1;return!0}};');
+    try { accessSync(bin, constants.X_OK); } catch { patchMissing = true; }
+    if (!patchMissing) {
+      execFileSync(bin, [f]);
+      const patched = readFileSync(f, "utf8");
+      execFileSync(bin, [f]);
+      check("attention guard is idempotent", readFileSync(f, "utf8"), patched);
+      for (const value of [undefined, "0", "1"]) {
+        let registrations = 0, flashes = 0;
+        class BrowserWindow { isDestroyed() { return false; } flashFrame() { flashes++; } }
+        const app = { whenReady() { registrations++; return { then() {} }; } };
+        const sb = { process: { platform: "linux", env: { CLAUDE_SUPPRESS_WINDOW_ATTENTION: value } },
+          require: () => ({ BrowserWindow, app }) };
+        vm.runInNewContext(patched, sb);
+        new BrowserWindow().flashFrame(true);
+        check("attention preference " + value, sb.windowStub.requestUserAttention(true), value !== "1");
+        check("flashFrame " + value, flashes, value === "1" ? 0 : 1);
+        check("no background cleanup unless requested " + value, registrations, value === "1" ? 1 : 0);
+      }
+    }
+  }
+
   console.log("");
   if (failures.length) {
     console.log(`${failures.length} CHECK(S) FAILED: ${failures.join(", ")}`);

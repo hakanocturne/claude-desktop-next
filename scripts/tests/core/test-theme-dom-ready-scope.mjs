@@ -15,7 +15,7 @@
  * The engine really runs (electron shimmed, fake webContents recording insertCSS and
  * executeJavaScript). For each URL the suite fires web-contents-created + dom-ready with
  * a theme active and checks two independent signals: insertCSS was called, and the
- * engine logged "Injected CSS+JS into <url>". It then switches the theme live through
+ * engine logged "Injected CSS+JS into <origin>". It then switches the theme live through
  * __cdbThemes.apply() and checks that the switch reaches exactly the themed pages.
  *
  * Control: the same engine with the hook's guard swapped back to the old skip list
@@ -40,6 +40,7 @@ const CONFIG = {
 const ASAR = "file:///usr/lib/claude-desktop/resources/app.asar/.vite/renderer/";
 const THEMED = [
   "https://claude.ai/new",
+  "https://claude.ai/chat/private-thread?code=private-login#private-fragment",
   "https://preview.claude.ai/x",
   "https://claude.com/",
   "https://preview.claude.com/",
@@ -84,7 +85,11 @@ const OLD_GUARD =
   'var pop=false;\nif(url.indexOf("devtools://")===0)return;\n' +
   'if(url.indexOf("http://localhost")===0||url.indexOf("http://127.0.0.1")===0||url.indexOf("https://localhost")===0)return;';
 
-const injectedLog = (diag, url) => diag.some((m) => m === "[CustomThemes] Injected CSS+JS into " + url);
+const injectedLog = (diag, url) => {
+  const u = new URL(url);
+  const origin = u.origin === "null" ? u.protocol + "//" + u.host : u.origin;
+  return diag.some((m) => m === "[CustomThemes] Injected CSS+JS into " + origin);
+};
 
 /** A fake webContents whose URL can change, so navigation away can be simulated (goTo). */
 function mkNavWc(url, opts) {
@@ -114,23 +119,29 @@ await runSuite(async () => {
   // ------------------------------------------------------------------ [1] patched engine
   const { themes: T, appEvents, diag } = installEngine({ config: CONFIG });
   r.ok(T.active() === "harness-a", "engine booted with the harness theme active", T.active());
-  const wcs = new Map();
-  for (const url of [...THEMED, ...NOT_THEMED]) wcs.set(url, open(appEvents, url));
   await settle();
+  const wcs = new Map(), reports = new Map();
+  for (const url of [...THEMED, ...NOT_THEMED]) {
+    const at = diag.length;
+    wcs.set(url, open(appEvents, url));
+    reports.set(url, diag.slice(at).filter(m => m.startsWith("[CustomThemes] Injected CSS+JS into ")));
+  }
+  await settle();
+  r.ok(!diag.some(m => /private-thread|private-login|private-fragment/.test(m)), "page paths and parameters stay private");
 
   r.section("[1] app pages get the theme at dom-ready");
   for (const url of THEMED) {
     const wc = wcs.get(url);
-    r.ok(wc.css.length === 1 && injectedLog(diag, url), "themed: " + url,
-      "insertCSS x" + wc.css.length + ", log " + injectedLog(diag, url));
+    r.ok(wc.css.length === 1 && injectedLog(reports.get(url), url), "themed: " + url,
+      "insertCSS x" + wc.css.length + ", log " + reports.get(url));
   }
 
   r.section("[2] everything else is left alone");
   for (const url of NOT_THEMED) {
     const wc = wcs.get(url);
-    r.ok(wc.css.length === 0 && wc.js.length === 0 && !injectedLog(diag, url),
+    r.ok(wc.css.length === 0 && wc.js.length === 0 && reports.get(url).length === 0,
       "not themed: " + (url === "" ? '"" (empty URL)' : url),
-      "insertCSS x" + wc.css.length + ", executeJavaScript x" + wc.js.length + ", log " + injectedLog(diag, url));
+      "insertCSS x" + wc.css.length + ", executeJavaScript x" + wc.js.length + ", log " + reports.get(url));
   }
 
   r.section("[3] a live switch reaches the themed pages and only those");

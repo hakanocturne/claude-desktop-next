@@ -1663,12 +1663,18 @@ These dispatch-era flags were removed from GrowthBook boolean calls (code may st
 
 **Patch 1 - Individual functions:** Remove the `process.platform!=="darwin"` (or compound darwin/win32) gate from the remaining platform-gated feature function(s) (only quietPenguin as of v1.17377; the count varies per release and the patch accepts >=1 match). **Patch 1b (yukonSilver) is a pure regression guard** - upstream's official Linux `.deb` has native Cowork support (linux->"unix" VM-bundle key + `eo.files[e_A("linux")][arch]` gated on the real `are()` KVM probe), so nothing is injected; the guard fails the build loud if that native path ever disappears.
 
-**Patch 3 - merger override (5 keys as of v19.56994.1, re-checked at v20.3155.1: all five keys still in the registry and the Zod schema; `quietPenguin`, `chillingSlothLocal` and `chillingSlothPool` were dropped with their upstream features):** Append to the async merger's return object:
+**Patch 3, capability merger on 20.10192.1.** Three entries follow the
+upstream spreads. The static registry already supplies `chillingSlothFeat`
+through `tno()` and `ccdPlugins` through `lP`. Both currently report support.
+Keep the two keys as registry anchors only and honor future policy changes.
+
 ```javascript
-,louderPenguin:{status:"supported"},chillingSlothFeat:{status:"supported"},ccdPlugins:{status:"supported"},computerUse:{status:"supported"},computerUseRollout:{status:"supported"}
+,louderPenguin:{status:"supported"},computerUse:{status:"supported"},computerUseRollout:{status:"supported"}
 ```
 
-The spread order ensures our values win over the static registry. **`chillingSlothPool` is vestigial since v1.28929.0** - the feature left the registry and the Zod schema (flag `1992087837` survives only as the worktree warm-pool gate). The injected key is harmless: the features schema is a non-strict zod object, so the IPC handler's `safeParse(...).success` guard still passes with the unknown key (verified empirically against the v1.28929.0 zod chunk). Drop the key from the override list the next time the patch is edited. **Deliberately NOT overridden:** `yukonSilver` / `yukonSilverGems` / `coworkKappa` / `coworkArtifacts` status objects - those must reflect upstream's native VM-capability probe (`are()`: /dev/kvm, OVMF, qemu, virtiofsd); force-marking them would mask a real unavailable state and turn the honest "install QEMU" message into a generic VM-spawn failure. The GrowthBook flag force-flips are separate and kept: `coworkKappa` `123929380` (3b), `coworkArtifacts` `2940196192` (3c), `chillingSlothPool` `1992087837` (3d), plus the 3g-3p set (Patch 3f `ENABLE_TOOL_SEARCH` `1129419822` was disabled 2026-07-11 - the forced flag only injected a dead ToolSearch tool into LAM sessions; it follows server rollout now). `markTaskComplete` (former Patch 3e, flag `3732274605`) was removed upstream in v1.17282.0 and the sub-patch was deleted.
+The Hardware Buddy override (`2358734848`) is separate. It is applied only
+with `CLAUDE_ENABLE_HARDWARE_BUDDY=1`, which also opts in to the launcher's
+Web Bluetooth feature. An explicit profile override still takes priority.
 
 **Platform spoofs removed (2026-07-02, issue #173):** former sub-patches 5 (HTTP header `anthropic-client-os-platform: darwin`), 5b (Macintosh User-Agent), 6 (`getSystemInfo` IPC -> `win32`) and 8 (`navigator.platform="Win32"` + Windows userAgentFallback) are GONE. They were MSIX-era workarounds; against the official Linux `.deb` they made the remote claude.ai renderer see Windows and block Cowork ("Cowork is not currently supported on Windows"). The app now reports `linux` everywhere, guarded by a positive assertion that the header builder sends the raw `.platform` read. **The GrowthBook force-flips stay regardless:** a live post-fix session's `/api/desktop/features` payload (disk cache `~/.config/Claude/fcache`) serves all 200 features as `null` with zero rules ("0 changed" vs the spoofed-era cache), so honest platform reporting unlocks nothing server-side - without the flips, every gated lookup returns null and the features switch off.
 

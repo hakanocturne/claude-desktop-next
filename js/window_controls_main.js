@@ -197,7 +197,7 @@
         wc.executeJavaScript(PAGE_SRC).catch(function () {});
         if (!pageLogged) {
           pageLogged = true;
-          log("no controls overlay - header inset fix injected into " + wc.getURL());
+          log("no controls overlay - header inset fix injected");
         }
       } catch (e) {}
     });

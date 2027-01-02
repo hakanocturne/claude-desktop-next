@@ -70,6 +70,8 @@ const PREFS = 'var prefs={sableOtterTerms:[],louderPenguinEnabled:!1,rubberDuckE
 const FIXTURE = REGISTRY + "\n" + MERGER + "\n" + PREFS + "\n";
 
 const OVERRIDES =
+  ',louderPenguin:{status:"supported"},computerUse:{status:"supported"},computerUseRollout:{status:"supported"}';
+const FIVE_OVERRIDES =
   ',louderPenguin:{status:"supported"},chillingSlothFeat:{status:"supported"},ccdPlugins:{status:"supported"},computerUse:{status:"supported"},computerUseRollout:{status:"supported"}';
 const LEGACY_OVERRIDES =
   ',quietPenguin:{status:"supported"},louderPenguin:{status:"supported"},chillingSlothFeat:{status:"supported"},chillingSlothLocal:{status:"supported"},ccdPlugins:{status:"supported"},computerUse:{status:"supported"}';
@@ -120,7 +122,7 @@ try {
     check("no [FAIL] line", /\[FAIL\]/.test(r1.out), false);
     check(
       "merger override reported via dW() with 5 keys",
-      r1.out.includes("[OK] feature merger via dW(): 5 features overridden (1 match)"),
+      r1.out.includes("[OK] feature merger via dW(): 3 features overridden (1 match)"),
       true
     );
     check(
@@ -130,6 +132,9 @@ try {
     );
     patched = readFileSync(file, "utf8");
     check("override run present exactly once", count(patched, OVERRIDES), 1);
+    for (const key of ["chillingSlothFeat:", "ccdPlugins:"]) {
+      check(key + " stays in the upstream registry only", count(patched, key), count(FIXTURE, key));
+    }
     check(
       "override run sits last in the merger return",
       count(patched, "return{...dW(),...me" + OVERRIDES + "}}"),
@@ -182,6 +187,13 @@ try {
     check("does not claim idempotency", r3.out.includes("already present (idempotent)"), false);
     check("file left untouched", readFileSync(legacyFile, "utf8") === legacyFixture, true);
 
+    const five = FIXTURE.replace(ANCHOR, "return{...dW(),...me" + FIVE_OVERRIDES + "}}");
+    writeFileSync(legacyFile, five);
+    const stale = runPatch(legacyFile);
+    check("rejects the five-key run", stale.status, 1);
+    check("names the old five-key run", stale.out.includes("[FAIL] feature merger: stale five-key"), true);
+    check("does not rewrite a stale build", readFileSync(legacyFile, "utf8"), five);
+
     // v6.28899.2: the merger no longer ends `return{...REG(),...LOCALS}}` - the
     // return is a comma sequence that re-reads the remote-download policy first
     // (verbatim tail from .vite/build/index.chunk-CMMDcOF6.js). A decoy spread
@@ -197,7 +209,7 @@ try {
     writeFileSync(v6File, v6Fixture);
     const r5 = runPatch(v6File);
     check("exit 0", r5.status, 0);
-    check("reported via Cz()", r5.out.includes("[OK] feature merger via Cz(): 5 features overridden (1 match)"), true);
+    check("reported via Cz()", r5.out.includes("[OK] feature merger via Cz(): 3 features overridden (1 match)"), true);
     const v6Patched = readFileSync(v6File, "utf8");
     check("override run sits last in the v6 merger", count(v6Patched, "{...Cz(),...we" + OVERRIDES + "}}"), 1);
     check("decoy spread untouched", count(v6Patched, "return{...H(),...x}}"), 1);

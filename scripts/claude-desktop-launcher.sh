@@ -4811,7 +4811,7 @@ if [[ -r "$_conf" ]]; then
     done < "$_conf"
     if (( ${#_conf_args[@]} > 0 )); then
         set -- "${_conf_args[@]}" "$@"
-        log "Loaded flags from $_conf: ${_conf_args[*]}"
+        log "Loaded ${#_conf_args[@]} flags from claude-desktop-flags.conf"
     fi
 fi
 
@@ -4827,14 +4827,10 @@ else
 fi
 
 
-# Enable Chromium Web Bluetooth so the Hardware Buddy (Nibblet BLE) in-app scan
-# can enumerate devices. On macOS/Windows Web Bluetooth is on by default, but on
-# Linux Chromium gates it behind the WebBluetooth Blink feature at the PROCESS
-# level - a per-webContents webPreference does not turn it on, only this switch
-# does (verified: without it navigator.bluetooth is undefined in the renderer;
-# with it requestDevice works). Harmless for users without a Buddy - it only
-# exposes the API; nothing scans until the user opens the Buddy window.
-ELECTRON_ARGS+=('--enable-blink-features=WebBluetooth')
+# Leave Web Bluetooth at Chromium's default unless the user wants Hardware Buddy.
+if [[ ${CLAUDE_ENABLE_HARDWARE_BUDDY:-} == 1 ]]; then
+    ELECTRON_ARGS+=('--enable-blink-features=WebBluetooth')
+fi
 
 # Chromium's setuid sandbox is orthogonal to the display backend, so the
 # decision is made here once rather than per session type. Every package we ship
@@ -5153,7 +5149,8 @@ if [[ ! -f "$APP_ASAR" ]]; then
     exit 1
 fi
 
-log "Launching: $ELECTRON_BIN (auto-loads $APP_ASAR) ${ELECTRON_ARGS[*]} $*"
+# A desktop activation can include a sign-in callback or private file paths.
+log "Launching: platform=$platform_mode electron=$electron_major flags=${#ELECTRON_ARGS[@]} args=$#"
 
 # Launch inside a named systemd user scope. The scope name (cgroup,
 # app-${DESKTOP_ID}-PID.scope) is the identity signal xdg-desktop-portal uses to

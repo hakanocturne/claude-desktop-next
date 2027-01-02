@@ -23,7 +23,7 @@
 // sink is resolved lazily at call time, never at install time.
 ;(function () {
   if (process.platform !== "linux") return;
-  /*__cdb_si_diag_v1__*/
+  /*__cdb_si_diag_v2__*/
   var _e = require("electron");
 
   function diag(msg) {
@@ -81,35 +81,14 @@
   }
 
   try {
-    _e.app.on("second-instance", function (_ev, argv, cwd, extra) {
-      var token = "unknown";
-      try {
-        token = "absent";
-        for (var i = 0; i < (argv || []).length; i++) {
-          if (
-            typeof argv[i] === "string" &&
-            argv[i].indexOf("--xdg-activation-token") === 0
-          ) {
-            token = "present";
-            break;
-          }
-        }
-      } catch (_) {}
-
-      var extraDesc = "none";
-      try {
-        if (extra !== undefined) extraDesc = JSON.stringify(extra);
-      } catch (_) {
-        extraDesc = "unserialisable";
-      }
-
-      diag(
-        "received " + session() +
-        " activationToken=" + token +
-        " additionalData=" + extraDesc +
-        " cwd=" + JSON.stringify(cwd || "") +
-        " argv=" + JSON.stringify(argv || [])
-      );
+    _e.app.on("second-instance", function (_ev, argv) {
+      // A launch may carry an OAuth callback. Never serialize the payload.
+      var args = Array.isArray(argv) ? argv : [];
+      var token = args.some(function (arg) {
+        return typeof arg === "string" && /^--xdg-activation-token(?:=|$)/.test(arg);
+      });
+      diag("received " + session() + " activationToken=" + (token ? "present" : "absent") +
+        " argc=" + args.length);
       snapshot("before:");
       // Upstream's listener runs after ours and reveals synchronously; setImmediate
       // lands right after it returns.

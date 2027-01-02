@@ -23,7 +23,7 @@ const ok = (c, n) => { if (c) { pass++; console.log("  ok   " + n); }
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
 // profileDir: a string for a real profile dir; platform: "linux" unless testing
-// the gate; env: the process.env the module sees (and mutates); heap: the V8
+// the gate; env: the inherited process.env; heap: the V8
 // heap_size_limit (bytes) require("v8") reports - pinned to 8 GiB by default so
 // no assertion depends on the RAM of the machine running the test - or "throw"
 // for a getHeapStatistics() that throws, "missing" for a result without the key.
@@ -76,8 +76,8 @@ const snap = (o) => JSON.stringify(o);
   ok(typeof m.g.__cdbTranscriptLimits === "function", "exposes globalThis.__cdbTranscriptLimits");
   ok(m.g.__cdbTranscriptLimits() === undefined,
      "OFF: __cdbTranscriptLimits() is undefined, so loadLimits stays unset and upstream's numbers stand");
-  ok(!("CDB_TRANSCRIPT_LIMITS" in m.env),
-     "OFF: an inherited CDB_TRANSCRIPT_LIMITS is scrubbed, so the worker cannot be switched on behind the pref's back");
+  ok(m.g.__cdbTranscriptWorkerArgs().length === 0 && m.env.CDB_TRANSCRIPT_LIMITS === "1,2,3,4",
+     "OFF: inherited limits are ignored and the main process environment stays untouched");
   const r = await m.handlers["cdb-tlimits:pref-read"](okEv);
   ok(r.ok === true && r.enabled === false && r.source === "default" && r.lockedByJsonc === false,
      "defaults to off (opt-in), unlocked, source default");
@@ -102,7 +102,9 @@ const snap = (o) => JSON.stringify(o);
   ok(L.cachedTotalBytes === 1120 * MIB, "ON: cache total = 2x the per-session ceiling = 1120 MiB");
   ok(L.cachedEntryBytes >= L.mainBytes + L.subagentBytes,
      "ceiling always covers main + subagents (else the main window is re-truncated)");
-  ok(m.env.CDB_TRANSCRIPT_LIMITS === [L.mainBytes, L.subagentBytes, L.cachedEntryBytes, L.cachedTotalBytes].join(","),
+  ok(!("CDB_TRANSCRIPT_LIMITS" in m.env) && m.g.__cdbTranscriptWorkerArgs().length === 1 &&
+     m.g.__cdbTranscriptWorkerArgs()[0] === "cdb:transcript-limits=" +
+       [L.mainBytes, L.subagentBytes, L.cachedEntryBytes, L.cachedTotalBytes].join(","),
      "ON: the worker gate carries the same four numbers, in order");
   const r = await m.handlers["cdb-tlimits:pref-read"](okEv);
   ok(r.enabled === true && r.activeNow === true && r.pendingRestart === false && r.activeMainMiB === 256,
@@ -214,7 +216,9 @@ for (const [label, val] of [["text", "lots"], ["an empty string", ""], ["null", 
      "small heap (1 GiB): the per-session ceiling stays 1.25x (main + subagents) = 560 MiB");
   ok(L.cachedTotalBytes === 560 * MIB,
      "small heap (1 GiB): the total shrinks to one session (40% of the heap is below the ceiling) instead of 1120 MiB");
-  ok(m.env.CDB_TRANSCRIPT_LIMITS === [L.mainBytes, L.subagentBytes, L.cachedEntryBytes, L.cachedTotalBytes].join(","),
+  ok(!("CDB_TRANSCRIPT_LIMITS" in m.env) && m.g.__cdbTranscriptWorkerArgs().length === 1 &&
+     m.g.__cdbTranscriptWorkerArgs()[0] === "cdb:transcript-limits=" +
+       [L.mainBytes, L.subagentBytes, L.cachedEntryBytes, L.cachedTotalBytes].join(","),
      "small heap: the worker gate carries the capped total too");
   await tick();
   const warns = m.logs.filter((l) => /WARNING/.test(l));

@@ -5,7 +5,7 @@
 # the query as a literal character to find, so "user service" matches nothing.
 # This patch (1) prepends js/files_quick_open_worker.js, which defines
 # __cdbQoSearch(index, query, limit) - VS Code's multi-piece AND search on top of
-# the unchanged scorer, gated by process.env.CDB_FILES_QUICK_OPEN - and
+# the unchanged scorer, gated by the file-index worker argument - and
 # (2) rewrites the ONE call site inside FileIndexHost.search:
 #     search(e,t){let n=[],r=this.builtIndex();if(r)for(let{path:i,positions:a}of r.search(e,t))
 #  -> ...of __cdbQoSearch(r,e,t))
@@ -74,6 +74,9 @@ proc topNCount(s: string): int =
 proc apply*(input: string): string =
   result = input
   let hasMarker = MARKER in result
+  if hasMarker and (result.count(MARKER) != 1 or HELPER_JS notin result):
+    echo "  [FAIL] stale or duplicate worker helper"
+    quit(1)
   let hasCall = hasCallSite(result)
   # Idempotency (Rule 6): BOTH halves of our end-state must be present.
   if hasMarker and hasCall:
@@ -125,7 +128,7 @@ proc apply*(input: string): string =
   let helper = "\n/*" & MARKER & "*/\n" & HELPER_JS & "\n"
   result = result[0 ..< prologue] & helper & result[prologue .. ^1]
 
-  if MARKER notin result or not hasCallSite(result):
+  if result.count(MARKER) != 1 or HELPER_JS notin result or not hasCallSite(result):
     echo "  [FAIL] files quick open worker: end-state absent after patching"
     quit(1)
   echo "  [OK] files quick open worker: helper prepended, FileIndexHost.search rewritten"

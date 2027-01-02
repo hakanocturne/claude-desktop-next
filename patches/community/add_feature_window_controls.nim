@@ -85,7 +85,7 @@ proc apply*(input: string): string =
   # Idempotency: positive end-state assertion - our OWN markers must be there,
   # not merely "the pre-patch shape is gone" (AGENTS.md Rule 6).
   let present = countMarkers(result)
-  if present == EXPECTED_PATCHES:
+  if present == EXPECTED_PATCHES and buildInjection() in result:
     echo "  [OK] window controls: all modules already present (idempotent)"
     return
   if present != 0:
@@ -106,7 +106,7 @@ proc apply*(input: string): string =
   echo "  [OK] window controls injected after \"use strict\""
 
   let applied = countMarkers(result)
-  if applied < EXPECTED_PATCHES:
+  if applied < EXPECTED_PATCHES or buildInjection() notin result:
     echo &"  [FAIL] Only {applied}/{EXPECTED_PATCHES} window-controls modules present exactly once after patching"
     quit(1)
 

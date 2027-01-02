@@ -4,9 +4,7 @@
 # Enable Code and Cowork features on Linux.
 #
 # Two sub-patches:
-#   3  async feature merger overrides (louderPenguin, computerUse,
-#      computerUseRollout, plus two inert safety nets - see the comment at
-#      the sub-patch)
+#   3  Linux Code and Computer Use capabilities
 #   4  preferences default (louderPenguinEnabled)
 #
 # Retired with v19.56994.1 (AGENTS.md Rule 4, feature removed): the merger keys
@@ -62,8 +60,6 @@ proc apply*(input: string): string =
   # group" message.
   #
   # We override the features we genuinely provide the backend for on Linux.
-  # Three of the five are LOAD-BEARING and two are inert safety nets
-  # (re-verified v19.56994.1) - keep the distinction honest:
   #   louderPenguin  NEEDED  darwin/win32 + flag 4116586025 gated
   #   computerUse    NEEDED  since v2.19675.1 the platform Set includes linux,
   #                          but Wayland is only "supported" when upstream's
@@ -90,12 +86,10 @@ proc apply*(input: string): string =
   #                          (web `taint:hipaa_regulated` + the desktop's
   #                          computerUseComplianceGate) BEFORE the rollout, so
   #                          an org compliance lock still wins.
-  #   chillingSlothFeat  inert  already returns {status:"supported"}
-  #   ccdPlugins         inert  registry value is literally {status:"supported"}
-  # The two inert keys are kept deliberately: they cost nothing, and they keep
-  # working if upstream ever re-gates them.
+  # Upstream already supports chillingSlothFeat and ccdPlugins. Let the
+  # registry decide both, including any future platform or policy changes.
   let overrides =
-    ",louderPenguin:{status:\"supported\"},chillingSlothFeat:{status:\"supported\"},ccdPlugins:{status:\"supported\"},computerUse:{status:\"supported\"},computerUseRollout:{status:\"supported\"}"
+    ",louderPenguin:{status:\"supported\"},computerUse:{status:\"supported\"},computerUseRollout:{status:\"supported\"}"
   # The runs this patch injected up to v19.39161.7 opened with this key. A
   # bundle carrying one was patched by an older build and is stale input, not a
   # patched end-state - never report it as success (AGENTS.md Rule 6).
@@ -104,22 +98,26 @@ proc apply*(input: string): string =
   # Idempotency: our overrides are a verbatim literal run, so their presence IS
   # the patched end-state (positive assertion, AGENTS.md Rule 6).
   let overridesCount = result.count(overrides)
-  if overridesCount == 1:
+  let obsolete = ",louderPenguin:{status:\"supported\"},chillingSlothFeat:{status:\"supported\"},ccdPlugins:{status:\"supported\"},computerUse:"
+  if overridesLegacy in result:
+    echo "  [FAIL] feature merger: override run of an older build found (quietPenguin) - stale pre-patched input, re-extract a pristine bundle"
+    quit(1)
+  elif obsolete in result:
+    echo "  [FAIL] feature merger: stale five-key override run - re-extract a pristine bundle"
+    quit(1)
+  elif overridesCount == 1:
     echo "  [OK] feature merger: overrides already present (idempotent)"
     inc patchesApplied
   elif overridesCount > 1:
     echo &"  [FAIL] feature merger: overrides present {overridesCount} times, expected 1"
-    quit(1)
-  elif result.count(overridesLegacy) > 0:
-    echo "  [FAIL] feature merger: override run of an older build found (quietPenguin) - stale pre-patched input, re-extract a pristine bundle"
     quit(1)
   else:
     # The async merger ends `{...STATIC(),...LOCALS}}`: STATIC() is the
     # static feature registry, LOCALS the async-resolved overrides object. We
     # append our overrides LAST so they win over both. Match the merger
     # structurally, then VERIFY the match semantically: the spread callee must
-    # be the static feature registry, i.e. its body lists three of the keys we
-    # override (`chillingSlothFeat:`, `ccdPlugins:`, `computerUseRollout:`).
+    # be the static registry. These identifying keys include two features
+    # whose values are deliberately left to upstream.
     # Minified names are only unique per chunk (v2.19675.1 defines `FU` in four
     # chunks), so look the callee up only inside the chunk holding the match.
     # Shapes:
@@ -162,7 +160,7 @@ proc apply*(input: string): string =
     # Insert immediately before the merger's closing "}}".
     let insertPos = m3End - 1
     result = result[0 ..< insertPos] & overrides & result[insertPos .. ^1]
-    echo &"  [OK] feature merger via {m3Callee}(): 5 features overridden (1 match)"
+    echo &"  [OK] feature merger via {m3Callee}(): 3 features overridden (1 match)"
     inc patchesApplied
 
   # Patch 4: Change the preference default for Code features.

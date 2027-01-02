@@ -133,7 +133,7 @@ proc apply*(input: string): string =
   let haveModule = result.count(MARKER)
   let haveHook = result.count(HOOK)
   let havePopout = result.count(POPOUT_HOOK)
-  if haveModule == 1 and haveHook == 1 and havePopout == 1:
+  if haveModule == 1 and PAGE_JS in result and haveHook == 1 and havePopout == 1:
     if result.findAll(popoutDone).len != 1:
       echo "  [FAIL] window transparency: pop-out wrap present but not in the window manager's shape - re-audit"
       quit(1)
@@ -198,7 +198,7 @@ proc apply*(input: string): string =
   echo "  [OK] window transparency module injected after \"use strict\""
 
   var applied = 0
-  if result.count(MARKER) == 1:
+  if result.count(MARKER) == 1 and PAGE_JS in result:
     inc applied
   if result.count(HOOK) == 1:
     inc applied

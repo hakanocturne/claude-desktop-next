@@ -1000,7 +1000,7 @@ function openPopout(r, opener, name, opts) {
   child.fire("dom-ready");
   await tick();
   ok(win.painted.length === 1 && win.painted[0] === "#151515", "a pop-out that left about:blank is painted opaque (" + J(win.painted) + ")");
-  ok(lines.filter((l) => /pop-out left the app/.test(l)).length === 1 && !lines.some((l) => /x=1/.test(l)), "with one log line, without the query");
+  ok(lines.filter((l) => /pop-out left the app/.test(l)).length === 1 && !lines.some((l) => /example\.com|\/page|x=1/.test(l)), "one log line with no destination");
   win.setBackgroundColor("#262624");
   ok(win.painted.length === 2 && win.painted[1] === "#262624", "its setBackgroundColor reaches the real window again");
   win.setTitleBarOverlay({ color: "#262624", height: 44 });

@@ -1248,7 +1248,9 @@ if(__cdb_state.font){var qf=wc.executeJavaScript("window.__themeFontOverride=tru
 __cdb_spinnerOne(wc);
 var po="";
 if(pop)try{po=__cdb_originOf(new URL(__cdb_openers.get(wc).url))}catch(e){}
-__cdb_log("Injected CSS+JS into "+url+(pop?" (popout child of "+po+")":""));
+// A page path may contain a conversation ID or an OAuth callback.
+var target=pop?"about:blank":__cdb_originOf(new URL(url));
+__cdb_log("Injected CSS+JS into "+target+(pop?" (popout child of "+po+")":""));
 }catch(e){__cdb_log("dom-ready hook error: "+e.message)}
 });
 });
@@ -1279,6 +1281,7 @@ const MARKERS = [
   "window.__cdbBackdropApply", "reload:__cdb_reload", "function __cdb_effective(",
   "setOverlay:__cdb_setOverlay", "setBackdrop:__cdb_setBackdrop",
   "function __cdb_persistKey(", "transcript-bottom-backing-start",
+  "var target=pop?\"about:blank\":__cdb_originOf(new URL(url));",
 ]
 
 proc apply*(input: string): string =

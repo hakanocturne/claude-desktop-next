@@ -163,35 +163,23 @@
     return { ok: true, path: p };
   }
 
-  // ---- worker gate --------------------------------------------------------------
-  // The file-index utility process (.vite/build/file-index-worker/) decides
-  // whether to split queries on whitespace from process.env.CDB_FILES_QUICK_OPEN
-  // (see js/files_quick_open_worker.js).
-  //
-  // Setting it here is only half the gate: Electron's utilityProcess.fork() with
-  // no `env` option hands the child the browser process's INITIAL environment,
-  // NOT the live process.env - so a value written at runtime never reached the
-  // worker (measured 1.40609.0, 2026-08-29: the key was in main's /proc environ
-  // and in none of the utility processes). The other half is sub-patch B of
-  // patches/community/add_feature_files_quick_open.nim, which makes the generic
-  // worker host fork with `env: Object.assign({}, process.env)`. With both in
-  // place, mirroring the pref here reaches every worker forked from now on. A
-  // worker that is already running keeps the value it was born with until
-  // upstream restarts it (idle exit / cwd change) or the app restarts - the
-  // settings row says so.
-  function mirrorEnv(on) {
-    try { process.env.CDB_FILES_QUICK_OPEN = on ? "1" : "0"; } catch (e) {}
-  }
-  // What the worker gate currently reads, reported back over IPC so the switch's
-  // effect on the index is observable without a /proc dig: "1", "0", or null when
-  // the variable is unset or holds something we never wrote.
-  function envGate() {
-    try {
-      var v = process.env.CDB_FILES_QUICK_OPEN;
-      return (v === "1" || v === "0") ? v : null;
-    } catch (e) { return null; }
-  }
-  mirrorEnv(readPrefFromDisk().value === true);
+  // utilityProcess.fork gets an empty argument list from the original host.
+  // Never forward the main process's live environment to deliver a setting.
+  var quickOpen = readPrefFromDisk().value === true;
+  globalThis.__cdbWorkerArgs = function (file) {
+    if (typeof file !== "string") return [];
+    if (file.endsWith("/file-index-worker/fileIndexWorker.js")) {
+      return quickOpen ? ["cdb:files-quick-open"] : [];
+    }
+    if (file.endsWith("/heavy-work-worker/heavyWorkWorker.js")) {
+      return globalThis.__cdbTranscriptWorkerArgs?.() || [];
+    }
+    return [];
+  };
+
+  // Keep the existing IPC field for older pages. A running index keeps its
+  // startup choice until the app replaces the worker.
+  function envGate() { return quickOpen ? "1" : "0"; }
 
   // The IPC sender validator is shared: js/sender_guard.js (issue #318). Looked up
   // at call time; a missing guard fails closed.
@@ -220,7 +208,7 @@
     }
     var w = writePref(enabled);
     if (!w.ok) return w;
-    mirrorEnv(enabled);
+    quickOpen = enabled;
     return { ok: true, enabled: enabled, path: w.path };
   });
 
@@ -266,7 +254,7 @@
   setTimeout(function () {
     var disk = readPrefFromDisk();
     log("installed (main); pref " + PREF_KEY + "=" + disk.value + " (source: " + disk.source +
-      "; worker gate CDB_FILES_QUICK_OPEN=" + envGate() + ")" +
+      "; next file-index worker=" + envGate() + ")" +
       (disk.value ? "" : " - opt-in feature is off: Ctrl+P inert, index untouched"));
   }, 0);
 })();

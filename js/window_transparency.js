@@ -815,7 +815,7 @@
   // of its own, so its text would sit on the desktop. It leaves the pop-out set
   // (and so never gets the stylesheet again), our paint guards stand down and
   // the window is painted opaque in upstream's stock chrome colour.
-  function releasePopout(wc, url) {
+  function releasePopout(wc) {
     popouts.delete(wc);
     styled.delete(wc);
     var st = popState.get(wc);
@@ -831,7 +831,7 @@
         win.setTitleBarOverlay({ color: chrome });
       }
     } catch (e) {}
-    log("pop-out left the app (" + String(url).replace(/[?#].*$/, "").slice(0, 80) + ") - painted opaque " + chrome);
+    log("pop-out left the app - painted opaque " + chrome);
   }
 
   _electron.app.on("web-contents-created", function (_ev, wc) {
@@ -849,7 +849,7 @@
           // A pop-out never gets a stylesheet for another document (an app
           // page included: its window is claimed by otherWindowOwns).
           styled.delete(wc);
-          releasePopout(wc, url);
+          releasePopout(wc);
         } else if (originAllowed(url)) {
           if (!otherWindowOwns(wc)) styleNewDocument(wc);
         } else if (url === "about:blank" && popouts.has(wc)) {

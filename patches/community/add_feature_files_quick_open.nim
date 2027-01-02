@@ -4,46 +4,14 @@
 # Files quick open - main-process half. Two sub-patches:
 #   A) injects js/files_quick_open_main.js with the page module
 #      (js/files_quick_open_page.js) embedded, at the head of the bundle;
-#   B) makes the generic utility-process host fork its workers with main's LIVE
-#      environment, which is what carries the CDB_FILES_QUICK_OPEN gate to the
-#      file-index worker - and the CDB_TRANSCRIPT_LIMITS numbers to the
-#      heavy-work worker (second consumer, see below).
-# Counterparts: patches/community/add_feature_files_quick_open_bridge.nim
-# (preload) and patches/community/add_feature_files_quick_open_worker.nim
-# (file index).
+#   B) supplies a per-worker argument list at the shared utilityProcess.fork
+#      site. The original env options, including an explicit opts.env(), stay
+#      intact. The defaults for a new worker are still [] and Electron's own
+#      environment. Never copy the live main-process env into this host, which
+#      also starts unrelated utilities.
 #
-# WHY SUB-PATCH B (measured live on 1.40609.0, 2026-08-29): Electron's
-# utilityProcess.fork() with no `env` option does NOT hand the child the parent's
-# live process.env - it hands it the browser process's INITIAL environment. The
-# main half sets process.env.CDB_FILES_QUICK_OPEN at runtime, so with upstream's
-# default the key was absent from every utility process (/proc/<pid>/environ: 2062
-# entries in main, 2031-2064 in the workers, the key in none of them) and the
-# spaces fix silently stayed off while every build check was green. Upstream's own
-# MCP host passes `env:` explicitly for exactly this reason. So we pass it too, at
-# the ONE generic worker-host fork site: every worker that host spawns (file-index,
-# transcript-search, heavy-work, stall-sampler, ...) now inherits main's live env -
-# which is what the default was assumed to do anyway.
-#
-# SECOND CONSUMER: add_feature_transcript_limits.nim hands its numbers to the
-# heavy-work worker as CDB_TRANSCRIPT_LIMITS over this same pass-through. It does
-# not carry its own copy of B (that copy would take an "already" branch on a
-# pristine bundle, which the absorption probe blocks); it asserts B's end state as
-# a precondition and fails the build without it, so it must keep sorting AFTER
-# this file in basename order. Retiring Files quick open therefore means MOVING
-# sub-patch B (e.g. into that patch), not deleting it.
-#
-# What that widens: `Object.assign({},process.env)` forwards not just our two
-# keys but everything upstream itself writes into main's env after startup -
-# measured on 1.37937.3: `CLAUDE_CODE_SESSION_ACCESS_TOKEN` and
-# `CLAUDE_CONFIG_DIR` - to all four of those workers, which the initial-env
-# default did not. Same user, same app, same trust domain (no process/user
-# boundary is crossed), so this is an exposure-surface widening rather than a
-# boundary crossing; noted here because it is a side effect of B that neither
-# consumer needs.
-#
-# The other three fork sites in the bundle are NOT touched and cannot match this
-# anchor: `Claude Desktop Shell Environment Extractor` (no stdio option), the MCP
-# host (`{...a,env:s}` - already passes env), and the pty host.
+# add_feature_transcript_limits.nim runs after this file and requires B.
+# Each consumer checks its own buildName/fileName pair in the main bundle.
 #
 # Break risk: VERY LOW for A (stable head-of-bundle anchor, no regex on minified
 # code); LOW for B (minified identifiers are wildcards, string quotes are a
@@ -59,7 +27,7 @@ const MAIN_JS = staticRead("../../js/files_quick_open_main.js")
 const PAGE_JS = staticRead("../../js/files_quick_open_page.js")
 const MARKER = "__CDB_FILES_QUICK_OPEN__"
 const PLACEHOLDER = "\"__CDB_QOPEN_PAGE_SRC__\""
-const EXPECTED_PATCHES = 2 # A: page/main injection, B: worker-host env passthrough
+const EXPECTED_PATCHES = 2 # A: page/main injection, B: per-worker arguments
 
 # Sub-patch B, exactly one occurrence in the staged stub+chunks bundle
 # (1.46388.2 shape; 1.40609.0 emitted the same call with backtick strings):
@@ -67,8 +35,7 @@ const EXPECTED_PATCHES = 2 # A: page/main injection, B: worker-host env passthro
 # 3.6556.2 appends per-worker opt-ins after stdio (only the frame-local worker
 # sets `env`, to a minimal PATH/TMPDIR set):
 #   utilityProcess.fork(r,[],{serviceName:t,stdio:"pipe",...this.opts.env&&{env:this.opts.env()},...})
-# We insert our env right after stdio, BEFORE that spread, so a worker that
-# passes its own env keeps it and every other worker gets main's live env.
+# Only the empty argument array changes. Leave all options after it intact.
 # The string quote style flips between minifier releases, so it is matched with
 # the quote-agnostic ["`] class and re-emitted as captured.
 # Groups: 0 = the worker bundle path, 1 = the service name, 2 = the quote char.
@@ -79,10 +46,16 @@ let forkRe =
 # Our injected end-state, asserted positively (Rule 6) rather than inferred from
 # the absence of the pre-patch shape. Quote-agnostic for the same reason.
 let forkEndStateRe =
+  re2"""\(([\w$]+),globalThis\.__cdbWorkerArgs\?\.\(([\w$]+)\)\?\?\[\],\{serviceName:[\w$]+,stdio:["`]pipe["`][,}]"""
+let indexEntryRe =
+  re2"""buildName:["`]file-index-worker["`],fileName:["`]fileIndexWorker\.js["`]"""
+let oldWorkerEnvRe =
   re2"""stdio:["`]pipe["`],env:Object\.assign\(\{\},process\.env\)[,}]"""
 
 proc endStateCount(s: string): int =
-  s.findAll(forkEndStateRe).len
+  for m in s.findAll(forkEndStateRe):
+    if s[m.group(0)] == s[m.group(1)]:
+      inc result
 
 proc escapeJs(s: string): string =
   result = s
@@ -105,11 +78,17 @@ proc apply*(input: string): string =
 
   # --- A: inject the main-process half (with the page module embedded) ---------
   # Idempotency: positive end-state assertion (Rule 6).
+  let injection = buildInjection()
+  if result.findAll(indexEntryRe).len != 1 or result.findAll(oldWorkerEnvRe).len != 0:
+    echo "  [FAIL] files quick open: missing/ambiguous index entry or stale worker environment patch"
+    quit(1)
   if MARKER in result:
+    if result.count(MARKER) != 1 or injection notin result:
+      echo "  [FAIL] files quick open: stale or duplicate main module"
+      quit(1)
     echo "  [OK] files quick open: injection already present (idempotent)"
     inc patchesApplied
   else:
-    let injection = buildInjection()
     let strictPrefix = "\"use strict\";"
     if result.startsWith(strictPrefix):
       result = strictPrefix & injection & result[strictPrefix.len .. ^1]
@@ -117,20 +96,20 @@ proc apply*(input: string): string =
     else:
       result = injection & result
       echo "  [OK] files quick open prepended"
-    if MARKER notin result:
+    if result.count(MARKER) != 1 or injection notin result:
       echo "  [FAIL] files quick open: injection not present after patching"
     else:
       inc patchesApplied
 
-  # --- B: pass main's live env to the generic worker host ----------------------
+  # --- B: supply the entry point to the argument selector -------------------
   # Also load-bearing for add_feature_transcript_limits.nim, which asserts this
   # end state as a precondition (see the header): keep B even if A ever goes.
   let already = endStateCount(result)
   if already == 1:
-    echo "  [OK] files quick open: worker host already forks with main's env (idempotent)"
+    echo "  [OK] files quick open: worker argument selector present (idempotent)"
     inc patchesApplied
   elif already > 1:
-    echo "  [FAIL] files quick open: worker-host env passthrough present " & $already &
+    echo "  [FAIL] files quick open: worker argument selector present " & $already &
       " times, expected 1 - re-audit"
   else:
     var wrappers: seq[string] = @[]
@@ -158,17 +137,18 @@ proc apply*(input: string): string =
           return s[m.boundaries]
         inc count
         let q = s[m.group(3)]
-        callee & "(" & s[m.group(1)] & ",[],{serviceName:" & s[m.group(2)] & ",stdio:" &
-          q & "pipe" & q & ",env:Object.assign({},process.env)",
+        let entry = s[m.group(1)]
+        callee & "(" & entry & ",globalThis.__cdbWorkerArgs?.(" & entry &
+          ")??[],{serviceName:" & s[m.group(2)] & ",stdio:" & q & "pipe" & q,
     )
     if count != 1:
       echo "  [FAIL] files quick open: expected exactly 1 generic worker-host fork site, found " &
         $count &
-        " - the CDB_FILES_QUICK_OPEN gate would never reach the file-index worker; re-audit"
+        " - the setting would never reach the file-index worker; re-audit"
     elif endStateCount(result) != 1:
-      echo "  [FAIL] files quick open: worker-host env passthrough absent after patching"
+      echo "  [FAIL] files quick open: worker argument selector absent after patching"
     else:
-      echo "  [OK] files quick open: worker host now forks with main's env"
+      echo "  [OK] files quick open: worker argument selector installed"
       inc patchesApplied
 
   if patchesApplied < EXPECTED_PATCHES:
