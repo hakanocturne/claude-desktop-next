@@ -4,14 +4,11 @@
 // can ask to open the window, but receives no paths, lists or mutation handles.
 const path = require("node:path");
 const os = require("node:os");
-const { pathToFileURL } = require("node:url");
+const { localPage } = require("../next_local_page");
 const data = require("./local_data");
 const labels = require("./storage_labels.json");
 
-const PAGE = path.join(__dirname, "storage.html");
-const URL = pathToFileURL(PAGE).href;
-const ALLOWED = new Set(["storage.html", "storage_page.js", "storage.css"].map(file =>
-  pathToFileURL(path.join(__dirname, file)).href));
+const page = localPage(__dirname, "storage", "next-local-storage");
 const TABS = new Set(["volume", "cache", "cli", "backup"]);
 const DISK_OPS = new Set(["create", "mode", "snapshot", "drop", "restore", "grow", "move", "reset", "delete"]);
 const ERRORS = new Set(["busy", "changed", "unsafe", "invalid", "locked", "nothing", "extra", "destination",
@@ -33,18 +30,8 @@ function createStorage({ electron, desktop, volume, withDisplayLock, stripCommen
   const { BrowserWindow, app, session, dialog, shell } = electron;
   const paths = () => data.paths(app.getPath("userData"));
   const cleanup = data.periodic(paths);
-  let current, partition, closing = false, suggestedSlot = "";
+  let current, closing = false, suggestedSlot = "";
   const stopped = () => desktop && ["stopped", "failed"].includes(desktop.getState().phase);
-
-  function privateSession() {
-    if (partition) return partition;
-    partition = session.fromPartition("next-local-storage", { cache: false });
-    partition.setPermissionCheckHandler(() => false);
-    partition.setPermissionRequestHandler((_wc, _permission, answer) => answer(false));
-    partition.on("will-download", event => event.preventDefault());
-    partition.webRequest.onBeforeRequest((req, next) => next({ cancel: !ALLOWED.has(req.url) }));
-    return partition;
-  }
 
   function bind(win, tab, locale) {
     const wc = win.webContents;
@@ -52,11 +39,11 @@ function createStorage({ electron, desktop, volume, withDisplayLock, stripCommen
     const p = paths();
     let busy = false;
     const visible = () => !closing && win === current && !win.isDestroyed() && !wc.isDestroyed() &&
-      wc.getURL() === URL && win.isVisible() && !win.isMinimized() && app.getPath("userData") === p.userData;
+      wc.getURL() === page.url && win.isVisible() && !win.isMinimized() && app.getPath("userData") === p.userData;
     function local(event) {
       return !closing && win === current && !win.isDestroyed() && !wc.isDestroyed() &&
-        event.sender === wc && event.senderFrame === wc.mainFrame && event.senderFrame?.url === URL &&
-        wc.getURL() === URL && app.getPath("userData") === p.userData;
+        event.sender === wc && event.senderFrame === wc.mainFrame && event.senderFrame?.url === page.url &&
+        wc.getURL() === page.url && app.getPath("userData") === p.userData;
     }
     function ensureVisible() {
       if (!visible()) throw new Error("cancelled");
@@ -231,7 +218,7 @@ function createStorage({ electron, desktop, volume, withDisplayLock, stripCommen
       if (current.isMinimized()) current.restore();
       current.show();
       current.focus();
-      if (current.webContents.getURL() === URL) current.webContents.send("next-storage:tab", tab);
+      if (current.webContents.getURL() === page.url) current.webContents.send("next-storage:tab", tab);
       return true;
     }
     const win = new BrowserWindow({
@@ -239,14 +226,14 @@ function createStorage({ electron, desktop, volume, withDisplayLock, stripCommen
       title: dictionary(locale).title, autoHideMenuBar: true,
       backgroundColor: electron.nativeTheme?.shouldUseDarkColors ? "#262624" : "#faf9f6",
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false,
-        devTools: false, spellcheck: false, navigateOnDragDrop: false, session: privateSession(),
+        devTools: false, spellcheck: false, navigateOnDragDrop: false, session: page.getSession(session),
         preload: path.join(__dirname, "storage_preload.js") }
     });
     current = win;
     try {
       win.setMenu(null);
       bind(win, tab, locale);
-      await win.loadFile(PAGE);
+      await win.loadFile(page.file);
       if (current === win && !win.isDestroyed()) win.show();
       return true;
     } catch {

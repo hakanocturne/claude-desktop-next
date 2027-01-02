@@ -131,6 +131,7 @@ async function localWindow(p, ok) {
   const handlers = {};
   const session = Object.assign(new EventEmitter(), {
     setPermissionCheckHandler() {}, setPermissionRequestHandler() {},
+    protocol: { handle(scheme, serve) { assert.equal(scheme, "file"); this.serve = serve; } },
     webRequest: { onBeforeRequest(fn) { filtered = fn; } }
   });
   class Window extends EventEmitter {
@@ -177,6 +178,17 @@ async function localWindow(p, ok) {
     ok(prefs.sandbox && prefs.contextIsolation && !prefs.nodeIntegration && init.words.title === "数据与存储" &&
       !cancel(wc.getURL()) && cancel("https://claude.ai/") && cancel("file:///tmp/unrelated.html"),
       "storage uses an isolated, local-only session and its own dictionary");
+    for (const [name, type] of [["storage.html", "text/html"], ["storage.css", "text/css"], ["storage_page.js", "text/javascript"]]) {
+      const url = new URL(name, wc.getURL());
+      const response = await session.protocol.serve({ url: url.href, method: "GET" });
+      ok(response.ok && response.headers.get("content-type").startsWith(type) &&
+        (await response.text()) === await fs.readFile(url, "utf8"), "storage serves only its packaged " + name);
+    }
+    for (const item of ["storage_preload.js", "../virtual_desktop/viewer.html", "file:///etc/passwd", "https://claude.ai/"]) {
+      const url = new URL(item, wc.getURL()).href;
+      ok(cancel(url) && (await session.protocol.serve({ method: "GET", url })).status === 404,
+        "storage rejects unrelated content: " + item);
+    }
     const input = { generation: "current", parent: "/never", size: 1 };
     assert(!(await invoke("create", input, { sender: wc, senderFrame: { url: wc.getURL() } })).ok);
     assert(!(await invoke("delete", { generation: "old" })).ok);

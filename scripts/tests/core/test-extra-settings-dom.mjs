@@ -1744,6 +1744,7 @@ async function cubgPanel(cuItem) {
   const weston = page.querySelector('.cdbx-cubg-cand[data-display="wayland-weston"]');
   ok(!!weston && weston.querySelector(".cdbx-cubg-select").disabled && /not supported/.test(weston.textContent),
      "an unsupported display cannot be selected and says why");
+  ok(weston.querySelector(".cdbx-cubg-preview").disabled, "unsupported displays cannot request screenshots");
   ok(/Not running/.test(page.querySelector('.cdbx-cubg-cand[data-display=":97"]').textContent), "a dead socket reads Not running");
   ok(page.querySelector(".cdbx-cubg-test").disabled, "Test is disabled until a display is chosen");
   ok(/from the next Computer Use start/.test(document.querySelector(".cdbx-panel .cdbx-sub").textContent),
@@ -1764,6 +1765,11 @@ async function cubgPanel(cuItem) {
      !/not supported/.test(busyRow.textContent), "a busy probe reads Busy - press Refresh, Select not disabled: " + (busyRow ? busyRow.querySelector(".cdbx-state").textContent : ""));
 
   // Copy: the clipboard API when it works, else the text is selected.
+  const help = page.querySelector("details.cdbx-cubg-commands");
+  ok(help && !help.open && !page.querySelector(".cdbx-cubg-recipe"),
+     "setup commands and missing package notices stay collapsed by default");
+  help.querySelector("summary").click();
+  await sleep(50);
   const firstPre = page.querySelector(".cdbx-cubg-pre");
   const firstCopy = page.querySelector(".cdbx-cubg-copy");
   const copied = [];
@@ -1793,6 +1799,8 @@ async function cubgPanel(cuItem) {
   ok(/^Xvfb :100 /.test(codes[0] || "") && /DISPLAY=:100 xfwm4 &$/.test(codes[0] || ""),
      "the Xvfb recipe skips display numbers in use and uses the installed WM: " + JSON.stringify(codes[0]));
   ok(/WLR_BACKENDS=headless WLR_RENDERER=pixman/.test(codes[2] || ""), "the headless sway recipe");
+  ok(codes[4].includes("WAYLAND_DISPLAY=wayland-N ") && !/wayland-\d+ /.test(codes[4]),
+     "the Wayland viewer example never points at a numbered login display");
   ok(!/Install /.test(recipes[0].textContent) && /Install Arch: xorg-server-xephyr/.test(recipes[1].textContent),
      "a missing tool names its packages, an installed one does not");
   ok(Array.prototype.every.call(recipes, function (r) { return !!r.querySelector(".cdbx-cubg-copy"); }), "every recipe has a Copy button");
@@ -1885,17 +1893,40 @@ async function cubgPanel(cuItem) {
   };
   try {
     const action = name => document.querySelector('[data-virtual-action="' + name + '"]');
+    const beforeList = window.__cubgCalls.lists || 0;
+    const beforeTools = window.__cubgCalls.tools || 0;
     const setup = await openSetup(await remount());
     ok(setup && action("check") && !action("start"), "missing Sway offers a dependency recheck");
+    const manual = setup.querySelector(".cdbx-cubg-manual");
+    ok(manual && !manual.open && !setup.querySelector(".cdbx-cubg-cands") &&
+      (window.__cubgCalls.lists || 0) === beforeList, "managed settings do not enumerate manual targets on open");
+    manual.querySelector("summary").click();
+    await sleep(80);
+    ok(manual.querySelector(".cdbx-cubg-cands") && window.__cubgCalls.lists === beforeList + 1 &&
+       (window.__cubgCalls.tools || 0) === beforeTools, "only expanding the manual row probes displays, without checking VNC packages");
+    manual.querySelector("summary").click();
+    await sleep(40);
+    const access = setup.querySelector(".cdbx-sway-scope");
+    ok(access.value === "shared" && [...access.options].map(o => o.textContent).join("|") === "All sessions|Current session only",
+       "Sway defaults to profile-wide access");
+    owner = false;
     missing = [];
     action("check").click();
     await sleep(40);
+    access.value = "session";
+    access.dispatchEvent(new Event("change"));
+    ok(action("start").disabled && !setup.querySelector(".cdbx-virtual input") && setup.textContent.includes("local Code session"),
+       "an unknown session cannot start a scoped desktop or enable automatic start");
+    access.value = "shared";
+    access.dispatchEvent(new Event("change"));
+    owner = true;
     setup.querySelector(".cdbx-virtual-resolution").value = "1600x900";
     setup.querySelector(".cdbx-virtual input").checked = true;
     action("start").click();
     await sleep(60);
     ok(actions.length === 1 && actions[0][0] === "start" && actions[0][1].width === 1600 &&
-       actions[0][1].height === 900 && actions[0][1].autoStart, "the chosen size and startup option travel to main");
+       actions[0][1].height === 900 && actions[0][1].autoStart && actions[0][1].swayScope === "shared",
+       "the chosen size, access and startup option travel to main");
     ok(action("open") && action("stop") && !document.querySelector(".cdbx-cubg-test"),
        "a virtual desktop can be viewed or stopped without exposing the legacy pointer test");
     action("stop").click();
@@ -6664,6 +6695,7 @@ window.cdbExtra = {
     return Promise.resolve({ ok: true, config: window.__cubgState.config, valid: true, envDropped: false });
   },
   cuBackgroundCandidates: function () {
+    window.__cubgCalls.lists = (window.__cubgCalls.lists || 0) + 1;
     return Promise.resolve({ ok: true, own: { display: ":0", wayland: null }, candidates: [
       { kind: "x11", display: ":0", own: true, selectable: false, label: "your desktop" },
       { kind: "x11", display: ":97", own: false, selectable: true, label: "X11 display :97" },
@@ -6684,6 +6716,7 @@ window.cdbExtra = {
       { name: "pointer-move", ok: true, ms: 3, detail: "640,400<img src=z onerror=\\"window.__xss=4\\">" }] });
   },
   cuBackgroundTools: function () {
+    window.__cubgCalls.tools = (window.__cubgCalls.tools || 0) + 1;
     return Promise.resolve({ ok: true, tools: { Xvfb: "/usr/bin/Xvfb", Xephyr: null, sway: "/usr/bin/sway", labwc: null,
       xfwm4: "/usr/bin/xfwm4", openbox: null, i3: null, x11vnc: null, wayvnc: null, xclip: "/usr/bin/xclip", xsel: null,
       "wl-copy": null, "wl-paste": null, xprop: "/usr/bin/xprop" } });

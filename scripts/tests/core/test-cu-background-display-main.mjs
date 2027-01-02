@@ -296,6 +296,14 @@ section("bridge wrappers");
     api.cuVirtualDesktop("retention", { scope: "unsafe" });
     ok(JSON.stringify(calls) === '[["cdb-cubg:virtual","retention",{"scope":"session"}]]',
        "the renderer can request a scope but cannot name a session or disk");
+    calls.length = 0;
+    api.cuVirtualDesktop("start", { width: 1280, height: 800, isolation: "sway", autoStart: true,
+      swayScope: "session", sessionId: "local_forged", env: { DISPLAY: ":1" } });
+    api.cuVirtualDesktop("start", { isolation: "sway", swayScope: "unknown" });
+    api.cuVirtualDesktop("start", { isolation: "kvm", swayScope: "session" });
+    ok(calls.length === 1 && JSON.stringify(calls[0][2]) ===
+      '{"width":1280,"height":800,"autoStart":false,"isolation":"sway","swayScope":"session"}',
+      "Sway access has a fixed vocabulary and never takes a session ID or automatic start from the page");
   }
 }
 
@@ -377,6 +385,42 @@ section("virtual desktop handoff");
   await automatic.restore({ kind: "managed", enabled: true, width: 1280, height: 800, autoStart: true });
   ok(live && automatic.getState().phase === "running" && saved === null, "an opted-in launch creates a fresh display without rewriting settings");
   await automatic.stop();
+
+  section("Sway session access");
+  {
+    const limited = create();
+    const options = { width: 1280, height: 800, isolation: "sway", swayScope: "session", autoStart: true };
+    await limited.restore({ ...options, kind: "managed", enabled: true });
+    ok(!live && !limited.getState().autoStart && limited.getState().swayScope === "session",
+       "restoring a scoped display waits for a local session even with a stale auto-start preference");
+    ok(await denied(limited.start(options)) && await denied(limited.start({ ...options, sessionId: "remote_x" })) &&
+       await denied(limited.start({ ...options, swayScope: "unknown" })) && !live,
+       "an invalid scope or missing local identity cannot create a shared display");
+    await limited.start({ ...options, sessionId: "local_first" });
+    const owner = { sessionType: "ccd", sessionId: "local_first" };
+    ok(live && saved.swayScope === "session" && !saved.autoStart && !JSON.stringify(saved).includes("local_first") &&
+       limited.belongsTo("local_first") && !limited.belongsTo("local_second") && !limited.belongsTo(""),
+       "Sway saves the access preference but keeps its owner in memory");
+    ok(!!limited.refusal() && !!limited.sessionGate(null).error &&
+       !!limited.sessionGate({ ...owner, sessionId: "local_second" }).error &&
+       !!limited.sessionGate({ ...owner, sessionType: "cowork" }).error,
+       "unidentified, unrelated and Cowork calls cannot drive a private Sway desktop");
+    const gate = limited.sessionGate(owner);
+    ok(await gate.run(async () => !limited.refusal() && limited.sessionGate(owner) === null),
+       "the original local Code session can use its Sway desktop without a KVM volume");
+    await limited.open("zh-Hans");
+    await view.command("resize", { width: 1600, height: 900 });
+    ok(saved.swayScope === "session" && !limited.belongsTo("local_second"), "resizing keeps the active owner");
+    await limited.stop();
+    await limited.start({ ...options, sessionId: "local_second" });
+    ok(!limited.belongsTo("local_first") && limited.belongsTo("local_second") &&
+       await gate.run(async () => !!limited.refusal()), "restarting invalidates leases from the previous session");
+    await limited.stop();
+    await limited.start({ ...options, swayScope: "shared", autoStart: false });
+    ok(limited.sessionGate(null) === null && !limited.refusal() && !saved.swayScope,
+       "shared Sway retains the existing unscoped behavior");
+    await limited.stop();
+  }
 
   section("KVM control and startup");
   {
@@ -528,6 +572,7 @@ section("virtual desktop handoff");
     },
     session: { fromPartition(name) {
       return { name, setPermissionCheckHandler() {}, setPermissionRequestHandler() {}, on() {},
+        protocol: { handle(scheme, serve) { this.scheme = scheme; this.serve = serve; } },
         webRequest: { onBeforeRequest(fn) { this.check = fn; } } };
     } },
     dialog: { showMessageBox: async () => ({ response: 0 }) }
@@ -535,7 +580,7 @@ section("virtual desktop handoff");
   const viewerExports = {};
   vm.runInNewContext(readFileSync(join(dir, "viewer.js"), "utf8"), {
     exports: viewerExports, __dirname: dir, require: name => name === "electron" ? mockElectron :
-      name === "./files" ? require2(join(dir, "files.js")) : require2(name)
+      name.startsWith(".") ? require2(join(dir, name)) : require2(name)
   });
   overrides["./viewer"] = viewerExports;
   overrides["node:child_process"].execFile = (_file, args, opts, cb) => {
@@ -585,6 +630,21 @@ section("virtual desktop handoff");
   let cancelled;
   prefs.session.webRequest.check({ url: "https://claude.ai/", resourceType: "image" }, r => { cancelled = r.cancel; });
   ok(cancelled, "viewer cannot send a frame through a remote image URL");
+  const protocol = prefs.session.protocol;
+  ok(protocol.scheme === "file", "the packaged viewer uses a partition-local file handler");
+  for (const [file, type] of [["viewer.html", "text/html"], ["viewer.css", "text/css"], ["viewer_page.js", "text/javascript"]]) {
+    const url = pathToFileURL(join(dir, file)).href;
+    const response = await protocol.serve({ method: "GET", url });
+    ok(response.ok && response.headers.get("content-type").startsWith(type) &&
+       (await response.text()) === readFileSync(join(dir, file), "utf8"), "viewer serves the packaged " + file);
+  }
+  for (const path of ["viewer_preload.js", "../maintenance/storage.html", "viewer.js", "../extra_settings_main.js"]) {
+    ok((await protocol.serve({ method: "GET", url: pathToFileURL(join(dir, path)).href })).status === 404,
+       "viewer denies " + path);
+  }
+  ok((await protocol.serve({ method: "POST", url: local.getURL() })).status === 404 &&
+     (await protocol.serve({ method: "GET", url: local.getURL() + "?page=1" })).status === 404,
+     "only exact GET requests can read the viewer page");
   await fire("fit", { ...rect, x: 600 });
   ok(views.length === 1 && views[0].bounds.x === 770, "resize moves the existing view");
   const invoke = (name, ...args) => local.invoke(name, mounted.revision(), ...args);
@@ -678,6 +738,26 @@ section("candidates");
   ok(c.length > 0 && c.filter((x) => !x.own).every((x) => x.selectable === true), "every other candidate is selectable");
   ok(r.own && r.own.display === ":98" && r.own.wayland === "wayland-0", "own display reported top-level");
   ok(log() === "" && r.ok === true, "listing candidates spawns nothing");
+  const normal = process.env.WAYLAND_DISPLAY;
+  const desktop = process.env.XDG_CURRENT_DESKTOP;
+  try {
+    process.env.XDG_CURRENT_DESKTOP = "niri";
+    await sock(join(runtime, "wayland-0-restricted"));
+    symlinkSync("wayland-0-restricted", join(runtime, "wayland-alias-restricted"));
+    const paired = await m.call("cdb-cubg:candidates");
+    ok(paired.candidates.map(x => x.display).join() === c.map(x => x.display).join(),
+       "niri's restricted socket and its aliases are not extra displays");
+    const probe = await m.call("cdb-cubg:probe", "wlroots", "wayland-0-restricted");
+    ok(!probe.ok && probe.own && log() === "", "no probe runs on the restricted connection to the login desktop");
+    process.env.WAYLAND_DISPLAY = join(runtime, "wayland-0-restricted");
+    const reversed = await m.call("cdb-cubg:candidates");
+    ok(!reversed.candidates.some(x => x.display === "wayland-0") &&
+       reversed.candidates.some(x => x.display === "wayland-5" && x.selectable),
+       "a restricted client cannot choose the matching unrestricted socket");
+  } finally {
+    process.env.WAYLAND_DISPLAY = normal;
+    process.env.XDG_CURRENT_DESKTOP = desktop;
+  }
 }
 
 section("read / set: the settings contract");

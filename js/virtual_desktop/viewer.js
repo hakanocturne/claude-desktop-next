@@ -4,12 +4,9 @@ const { BrowserWindow, WebContentsView, dialog, session } = require("electron");
 const { EventEmitter } = require("node:events");
 const { createHash } = require("node:crypto");
 const path = require("node:path");
-const { pathToFileURL } = require("node:url");
+const { localPage } = require("../next_local_page");
 
-const PAGE = path.join(__dirname, "viewer.html");
-const PAGE_URL = pathToFileURL(PAGE).href;
-const RESOURCES = new Set([PAGE_URL, ...["viewer.css", "viewer_page.js"].map(file =>
-  pathToFileURL(path.join(__dirname, file)).href)]);
+const page = localPage(__dirname, "viewer", "next-virtual-desktop", { allowFrames: true });
 const LIVE = new Set(["running", "manual", "paused"]);
 const SIZES = [[1280, 800], [1600, 900], [1920, 1080]];
 const STOP = {
@@ -28,21 +25,6 @@ const DISCARD = {
   "zh-Hans": "虚拟机将关闭，其中的所有文件都会被清除。",
   "zh-Hant": "虛擬機器將關閉，其中所有檔案都會被清除。"
 };
-
-// The default session has Claude's cookies and a main-frame allowlist of its own.
-let partition;
-function viewerSession() {
-  if (partition) return partition;
-  partition = session.fromPartition("next-virtual-desktop", { cache: false });
-  partition.setPermissionCheckHandler(() => false);
-  partition.setPermissionRequestHandler((_wc, _permission, answer) => answer(false));
-  partition.on("will-download", event => event.preventDefault());
-  partition.webRequest.onBeforeRequest((request, next) => {
-    const jpeg = request.resourceType === "image" && request.url.startsWith("data:image/jpeg;base64,");
-    next({ cancel: !jpeg && !RESOURCES.has(request.url) });
-  });
-  return partition;
-}
 
 // An input describes a point in the original display's pixel grid. No bridge
 // command, socket, display name or environment comes from the page.
@@ -160,7 +142,7 @@ exports.createViewer = function createViewer({ getState, command, runBridge, gue
   function update() {
     if (!window || window.isDestroyed()) return;
     const wc = window.webContents;
-    if (!wc.isDestroyed() && wc.getURL() === PAGE_URL) wc.send("next-viewer:state", state(window));
+    if (!wc.isDestroyed() && wc.getURL() === page.url) wc.send("next-viewer:state", state(window));
   }
 
   function bind(win) {
@@ -178,7 +160,7 @@ exports.createViewer = function createViewer({ getState, command, runBridge, gue
     const active = () => win === window && !win.isDestroyed() && !wc.isDestroyed();
     function local(event) {
       return active() && event.sender === wc && event.senderFrame && event.senderFrame === wc.mainFrame &&
-        event.senderFrame.url === PAGE_URL && wc.getURL() === PAGE_URL;
+        event.senderFrame.url === page.url && wc.getURL() === page.url;
     }
 
     // Scoped handlers die with their WebContents. A claude.ai renderer cannot
@@ -341,7 +323,7 @@ exports.createViewer = function createViewer({ getState, command, runBridge, gue
       return;
     }
     const webPreferences = {
-      session: viewerSession(), preload: path.join(__dirname, "viewer_preload.js"),
+      session: page.getSession(session), preload: path.join(__dirname, "viewer_preload.js"),
       sandbox: true, contextIsolation: true, nodeIntegration: false, webviewTag: false,
       devTools: false, spellcheck: false, navigateOnDragDrop: false
     };
@@ -354,7 +336,7 @@ exports.createViewer = function createViewer({ getState, command, runBridge, gue
       window = win;
       if (!pane) win.setMenu(null);
       bind(win);
-      loading = win.loadFile(PAGE);
+      loading = win.loadFile(page.file);
       await loading;
       if (window === win && !win.isDestroyed()) {
         if (!pane && fullscreen) win.setFullScreen(true);

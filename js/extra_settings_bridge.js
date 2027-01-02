@@ -551,6 +551,11 @@
       var choice = { width: size && size.width, height: size && size.height, autoStart: !!size && size.autoStart === true };
       if (size && size.isolation !== undefined) choice.isolation = String(size.isolation);
       if (choice.isolation === "kvm") choice.network = size.network === true;
+      if (size && size.swayScope !== undefined) {
+        if (choice.isolation === "kvm" || !["shared", "session"].includes(size.swayScope)) return Promise.resolve({ ok: false });
+        choice.swayScope = size.swayScope;
+        if (choice.swayScope === "session") choice.autoStart = false;
+      }
       return ipcRenderer.invoke("cdb-cubg:virtual", String(action || ""), choice);
     },
 

@@ -2676,8 +2676,8 @@
       "Then point a VNC viewer at localhost:5900.",
       "x11vnc -display " + xd + " -localhost -nopw -forever &", tools.x11vnc ? [] : ["x11vnc"]);
     recipe("Watch a Wayland display (wayvnc)",
-      "Use the socket name from the list above; then point a VNC viewer at localhost:5901.",
-      "WAYLAND_DISPLAY=wayland-1 wayvnc 127.0.0.1 5901 &", tools.wayvnc ? [] : ["wayvnc"]);
+      "Replace wayland-N with the second display's socket, then connect to localhost:5901.",
+      "WAYLAND_DISPLAY=wayland-N wayvnc 127.0.0.1 5901 &", tools.wayvnc ? [] : ["wayvnc"]);
   }
 
   function cubgError(detail, display) {
@@ -2757,6 +2757,20 @@
     var requirements = { sway: [], kvm: [] };
     var persistent = false, diskUnavailable = false;
     var scope = "", hasSession = false, otherSession = false;
+    var access = el("select", "cdbx-select cdbx-sway-scope");
+    copyAttr(access, "aria-label", "Session access");
+    [["shared", "All sessions"], ["session", "Current session only"]].forEach(function (entry) {
+      var option = el("option", "", entry[1]);
+      option.value = entry[0];
+      access.appendChild(option);
+    });
+    access.value = state.swayScope === "session" ? "session" : "shared";
+    access.addEventListener("change", function () {
+      picked = true;
+      if (access.value === "session") autoStart.checked = false;
+      draw();
+      access.focus({ preventScroll: true });
+    });
     var retention = el("select", "cdbx-select cdbx-retention");
     copyAttr(retention, "aria-label", "Keep guest data");
     [["temporary", "Until exit"], ["shared", "Shared"], ["session", "Per session"]].forEach(function (entry) {
@@ -2845,13 +2859,15 @@
       button.addEventListener("click", async function () {
         if (working) return;
         working = true;
-        autoStart.disabled = backend.disabled = network.disabled = true;
+        autoStart.disabled = backend.disabled = network.disabled = access.disabled = retention.disabled = true;
         Array.from(buttons.children).forEach(function (node) { node.disabled = true; });
         if (name === "start") copyText(button, "Starting…");
         var pair = size.value.split("x").map(Number);
         try {
-          var choice = { width: pair[0], height: pair[1], autoStart: autoStart.checked && !(backend.value === "kvm" && scope === "session"),
+          var perSession = backend.value === "kvm" ? scope === "session" : access.value === "session";
+          var choice = { width: pair[0], height: pair[1], autoStart: autoStart.checked && !perSession,
             isolation: backend.value, network: backend.value === "kvm" && network.checked };
+          if (name === "start" && backend.value === "sway") choice.swayScope = access.value;
           var res = await api.cuVirtualDesktop(name, choice);
           if (!page.isConnected) return;
           if (res && res.cancelled) return;
@@ -2896,9 +2912,15 @@
       var kvm = backend.value === "kvm";
       var missing = requirements[backend.value];
       var saved = kvm && (live ? state.persistent : persistent);
-      var perSession = kvm && scope === "session";
+      var perSession = kvm ? scope === "session" : access.value === "session";
       clear(storage);
-      if (kvm && typeof api.maintenanceStorage === "function") {
+      if (!kvm) {
+        var use = settingsControlRow(storage, "Session access", perSession
+          ? "Only the local Code session that starts this desktop can use it."
+          : "Sessions in this profile share this desktop.");
+        access.disabled = !idle || locked || working;
+        use.appendChild(access);
+      } else if (typeof api.maintenanceStorage === "function") {
         var note = diskUnavailable ? "Check the KVM data disk in Data and storage."
           : perSession ? "Each local Code session has its own disk. Stop the desktop before switching sessions."
           : scope === "shared" ? "Sessions in this profile share guest files, settings and browser sign-ins."
@@ -2949,7 +2971,8 @@
         } else {
           if (state.error) copyText(problem, state.error);
           if (!perSession) main.appendChild(startup);
-          if (perSession && !hasSession) copyText(problem, "Open settings from a local Code session to use its disk.");
+          if (perSession && !hasSession) copyText(problem, kvm
+            ? "Open settings from a local Code session to use its disk." : "Open settings from a local Code session.");
           if (kvm && !locked) main.appendChild(online);
           buttons.appendChild(size);
           action("start", "Start and view", (locked && !state.selected) || (perSession && !hasSession));
@@ -2965,10 +2988,12 @@
           var res = await api.cuVirtualDesktop(checkTools ? "check" : "state");
           if (!section.isConnected || working || failed(res) || !res.state) return;
           if (res.state.selected !== state.selected) return redraw();
-          if (checkTools || res.state.revision !== state.revision) {
+          if (checkTools || res.state.revision !== state.revision || otherSession !== (res.otherSession === true)) {
+            otherSession = res.otherSession === true;
             if (res.missing) readRequirements(res);
             if (res.state.revision !== state.revision) {
               backend.value = res.state.isolation === "kvm" ? "kvm" : "sway";
+              access.value = res.state.swayScope === "session" ? "session" : "shared";
               network.checked = false;
               size.value = res.state.width + "x" + res.state.height;
               autoStart.checked = res.state.autoStart;
@@ -3023,6 +3048,7 @@
   }
 
   function renderCuBackground(panel) {
+    var expanded = { manual: null, commands: false };
     var scroll = panel.scrollTop;
     var trail = pageTrail("Computer Use", "Background display", function () {
       if (!trail.node.isConnected) return;
@@ -3068,7 +3094,7 @@
           return;
         }
         if (!automated || !st.virtual) copyText(sub, intro + cubgApplies(st));
-        drawCuBackground(current, st, function () {
+        drawCuBackground(current, st, expanded, function () {
           if (!current.isConnected) return;
           var top = content.scrollTop;
           page = el("div", "cdbx-cubg");
@@ -3084,24 +3110,28 @@
     read();
   }
 
-  function drawCuBackground(page, st, redraw) {
-    var locked = !!st.lockedByJsonc;
-    var cfg = st.config;
-    function save(arg, okText) {
-      return api.cuBackgroundSet(arg).then(function (r) {
-        if (failed(r)) { toast(errorCopy("Could not save: ", reason(r)), true); return; }
-        // The env map a settings file carried belongs to one display; the main
-        // side drops it when the display changes and says so.
-        toast(function () {
-          var message = tr(okText, { display: arg.display });
-          return message + (r.envDropped ? tr(" - the env map in the settings file was for the previous display and was removed") : "");
-        });
-        redraw();
-      }, function (err) {
-        toast(errorCopy("Could not save: ", err), true);
-      });
+  // Open once per render so revisiting Settings does not start display probes.
+  function displayDetails(host, expanded, key, title, render) {
+    var details = el("details", "cdbx-cus-what cdbx-cubg-" + key);
+    details.appendChild(el("summary", "", title));
+    host.appendChild(details);
+    var loaded = false;
+    function toggle() {
+      if (!details.isConnected) return;
+      expanded[key] = details.open;
+      if (!details.open || loaded) return;
+      loaded = true;
+      render(details);
     }
+    details.addEventListener("toggle", toggle);
+    if (expanded[key]) {
+      details.open = true;
+      toggle();
+    }
+  }
 
+  function drawCuBackground(page, st, expanded, redraw) {
+    var locked = !!st.lockedByJsonc;
     if (locked) {
       var lock = el("div", "cdbx-notice cdbx-info cdbx-cubg-locked");
       lock.appendChild(el("div", "cdbx-notice-title", "Set in claude-desktop-extra.jsonc - read-only here"));
@@ -3130,6 +3160,31 @@
     if (st.virtual && typeof api.cuVirtualDesktop === "function" && (!locked || st.virtual.selected)) {
       virtualSection(page, st, redraw);
       if (st.virtual.selected) return;
+      if (expanded.manual === null) expanded.manual = !!st.enabled || st.valid === false;
+      displayDetails(page, expanded, "manual", "Connect to a display manually", function (host) {
+        drawManualDisplays(host, st, expanded, redraw);
+      });
+      return;
+    }
+    drawManualDisplays(page, st, expanded, redraw);
+  }
+
+  function drawManualDisplays(page, st, expanded, redraw) {
+    var locked = !!st.lockedByJsonc;
+    var cfg = st.config;
+    function save(arg, okText) {
+      return api.cuBackgroundSet(arg).then(function (r) {
+        if (failed(r)) { toast(errorCopy("Could not save: ", reason(r)), true); return; }
+        // The env map a settings file carried belongs to one display; the main
+        // side drops it when the display changes and says so.
+        toast(function () {
+          var message = tr(okText, { display: arg.display });
+          return message + (r.envDropped ? tr(" - the env map in the settings file was for the previous display and was removed") : "");
+        });
+        redraw();
+      }, function (err) {
+        toast(errorCopy("Could not save: ", err), true);
+      });
     }
 
     // --- status of the configured display ---------------------------------
@@ -3231,12 +3286,8 @@
     page.appendChild(listNote);
     page.appendChild(list);
 
-    // --- recipes ------------------------------------------------------------
-    cubgSection(page, "Start display 2");
-    var recipes = el("div", "cdbx-cubg-recipes");
-    page.appendChild(recipes);
-
     api.cuBackgroundCandidates().then(function (cr) {
+      if (!page.isConnected) return;
       if (failed(cr)) {
         listNote.className = "cdbx-error";
         copyText(listNote, errorCopy("Could not list displays: ", reason(cr)));
@@ -3247,9 +3298,13 @@
       if (others.length) listNote.remove();
       else copyText(listNote, "No second display found. Start one with a recipe below, then Refresh.");
       cands.forEach(function (c) { list.appendChild(candidateRow(c)); });
-      api.cuBackgroundTools().then(function (tr) {
-        cubgRecipes(recipes, failed(tr) ? {} : tr.tools, cands);
-      }, function () { cubgRecipes(recipes, {}, cands); });
+      displayDetails(page, expanded, "commands", "Display setup and VNC commands", function (host) {
+        var recipes = el("div", "cdbx-cubg-recipes");
+        host.appendChild(recipes);
+        api.cuBackgroundTools().then(function (tr) {
+          if (host.isConnected) cubgRecipes(recipes, failed(tr) ? {} : tr.tools, cands);
+        }, function () { if (host.isConnected) cubgRecipes(recipes, {}, cands); });
+      });
     }, function (err) {
       listNote.className = "cdbx-error";
       copyText(listNote, errorCopy("Could not list displays: ", err));
@@ -3295,6 +3350,7 @@
       var aside = el("div", "cdbx-row-aside");
       var prev = el("button", "cdbx-btn cdbx-cubg-preview", "Show preview");
       prev.type = "button";
+      prev.disabled = true;
       var pick = el("button", "cdbx-btn cdbx-cubg-select", chosen ? "Chosen" : "Select");
       pick.type = "button";
       pick.disabled = locked || chosen;
@@ -3310,6 +3366,7 @@
       copyText(line, "Checking...");
       probeLimited(c.kind, c.display).then(function (p) {
         composedText(line, function () { return cubgProbeLine(p); });
+        prev.disabled = failed(p) || !p.running || !p.supported;
         if (!failed(p) && p.running === true && p.supported === false) {
           line.classList.add("cdbx-warn");
           pick.disabled = true;

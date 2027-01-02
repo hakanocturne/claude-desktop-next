@@ -554,6 +554,12 @@ fi
 
 # The local viewer and its supervisor belong to the app, including on NixOS.
 # Use an explicit file list so a developer's local files never enter the ASAR.
+LOCAL_PAGE="$APP_DIR/app.asar.contents/next_local_page.js"
+if [[ -e "$LOCAL_PAGE" || -L "$LOCAL_PAGE" ]]; then
+    log_error "The upstream ASAR already contains next_local_page.js"
+    exit 1
+fi
+install -m644 "$PROJECT_DIR/js/next_local_page.js" "$LOCAL_PAGE"
 VDIR="$APP_DIR/app.asar.contents/next-virtual-desktop"
 mkdir "$VDIR"
 for file in controller.js runtime.js kvm.js volume.js volume.py files.js guest_apps.json supervisor.py pane.js viewer.js viewer_preload.js viewer.html viewer.css viewer_page.js; do
@@ -581,7 +587,7 @@ fi
 # Fan the checks out over all cores (529 files: ~14 s serial, ~1.5 s parallel).
 # xargs exits 123 when any worker failed, which the `if !` turns into the error.
 if ! {
-    for js_file in "$VDIR/"*.js "$MDIR/"*.js "$APP_DIR/app.asar.contents/.vite/build/"*.js \
+    for js_file in "$LOCAL_PAGE" "$VDIR/"*.js "$MDIR/"*.js "$APP_DIR/app.asar.contents/.vite/build/"*.js \
         "$APP_DIR/app.asar.contents/.vite/renderer/"*"/assets/"*.js; do
         if [ -f "$js_file" ]; then printf '%s\0' "$js_file"; fi
     done

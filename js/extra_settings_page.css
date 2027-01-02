@@ -1623,6 +1623,14 @@
 .cdbx-cus-what > summary:is(:hover, :focus-visible) { color: var(--cds-text-primary, inherit); }
 .cdbx-cus-what[open] > summary { margin-bottom: var(--cds-gap-xs, 8px); }
 .cdbx-cus-what > .cdbx-note { margin-top: 6px; }
+.cdbx-cubg-manual > summary,
+.cdbx-cubg-commands > summary {
+  width: 100%;
+  justify-content: space-between;
+  padding-block: var(--cds-pad-sm, 8px);
+  color: var(--cds-text-primary, inherit);
+}
+.cdbx-cubg-commands { border-top: var(--cdbx-line); }
 .cdbx-setting-details > summary {
   width: fit-content;
   color: var(--cdbx-muted);

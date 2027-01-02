@@ -15,11 +15,16 @@ function isolation(config) {
 function preferences(options) {
   const result = { width: options.width, height: options.height, autoStart: options.autoStart === true };
   if (isolation(options) === "kvm") result.isolation = "kvm";
+  else if (options.swayScope === "session") {
+    result.swayScope = "session";
+    result.autoStart = false;
+  }
   return result;
 }
 
 function validSize(size) {
   return !!size && ["sway", "kvm"].includes(isolation(size)) &&
+    (size.swayScope === undefined || (isolation(size) === "sway" && ["session", "shared"].includes(size.swayScope))) &&
     (size.network === undefined || typeof size.network === "boolean" && (size.network === false || size.isolation === "kvm")) &&
     SIZES.some(([w, h]) => w === size.width && h === size.height);
 }
@@ -272,8 +277,12 @@ function createController({ bridge, findTool, save, checkIdentity, ready, volume
     const prior = selected;
     const requested = preferences(options);
     const kvm = requested.isolation === "kvm";
-    const sessionId = kvm && !restoring && options.sessionId || "";
-    const disk = sessionId ? volume.forSession(sessionId) : volume;
+    const scoped = requested.swayScope === "session";
+    const sessionId = !restoring && (kvm || scoped) && options.sessionId || "";
+    if (scoped && (typeof sessionId !== "string" || !/^local_[\w-]{1,160}$/.test(sessionId))) {
+      throw new Error("Open settings from a local Code session.");
+    }
+    const disk = kvm && sessionId ? volume.forSession(sessionId) : volume;
     if (sessionId) requested.autoStart = false;
     selected = true;
     change("starting");
@@ -298,7 +307,7 @@ function createController({ bridge, findTool, save, checkIdentity, ready, volume
       network = kvm && !restoring && options.network === true;
       const session = await instance.start(kvm ? { ...size, network, locale: options.locale,
         volumeGeneration: options.volumeGeneration } : size);
-      if (kvm !== (session.kvm === true) || (sessionId && !session.persistent)) {
+      if (kvm !== (session.kvm === true) || (kvm && sessionId && !session.persistent)) {
         throw new Error("Invalid virtual desktop backend.");
       }
       if (!kvm) await checkIdentity(session);

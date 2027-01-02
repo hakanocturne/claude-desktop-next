@@ -2304,6 +2304,10 @@
       }
       var managed = { kind: "managed", enabled: v.enabled, width: v.width, height: v.height, autoStart: v.autoStart === true };
       if (v.isolation === "kvm") managed.isolation = "kvm";
+      if (v.swayScope === "session") {
+        managed.swayScope = "session";
+        managed.autoStart = false;
+      }
       return { ok: true, value: managed };
     }
     if (v.kind !== "x11" && v.kind !== "wlroots") return { ok: false, error: "kind must be \"x11\" or \"wlroots\"" };
@@ -2356,7 +2360,14 @@
       return p ? _fs.promises.stat(p).then(function (x) { return { st: x }; }, function (e) { return { err: e }; })
         : Promise.resolve({ err: { code: "ENOENT" } });
     }
-    return Promise.all([st(path), st(own.waylandPath)]).then(function (r) {
+    // niri exposes a restricted connection to the same desktop on a second
+    // socket. Compare its identity too, including aliases in the runtime dir.
+    var sibling = "";
+    if (own.waylandPath && (process.env.NIRI_SOCKET || /(?:^|:)niri(?:$|:)/i.test(process.env.XDG_CURRENT_DESKTOP || ""))) {
+      sibling = own.waylandPath.endsWith("-restricted")
+        ? own.waylandPath.slice(0, -11) : own.waylandPath + "-restricted";
+    }
+    return Promise.all([st(path), st(own.waylandPath), sibling ? st(sibling) : null]).then(function (r) {
       var t = r[0], o = r[1];
       if (t.err) {
         if (t.err.code === "ENOENT" || t.err.code === "ENOTDIR") return { own: false, missing: true, path: path, key: "wl:" + path };
@@ -2369,7 +2380,9 @@
         return { own: false, path: path, unsure: true, error: "cannot tell whether " + display + " is your own desktop (Claude's own Wayland socket " + own.wayland + " cannot be checked)" };
       }
       var mine = !!o.st && o.st.dev === t.st.dev && o.st.ino === t.st.ino;
-      return { own: mine, path: path, key: "wl:" + t.st.dev + ":" + t.st.ino };
+      var other = r[2] && r[2].st;
+      var companion = !!other && !mine && other.dev === t.st.dev && other.ino === t.st.ino;
+      return { own: mine || companion, companion: companion, path: path, key: "wl:" + t.st.dev + ":" + t.st.ino };
     });
   }
 
@@ -2686,6 +2699,7 @@
       var value = stored.check && stored.check.value;
       if (size && value && value.kind === "managed" && value.enabled &&
           size.width === value.width && size.height === value.height && size.autoStart === value.autoStart &&
+          size.swayScope === value.swayScope &&
           __cdbEx_virtualModule.isolation(size) === __cdbEx_virtualModule.isolation(value)) return;
       throw new Error("The background display is locked in claude-desktop-extra.jsonc.");
     }
@@ -2706,6 +2720,7 @@
       // Network access is approved at launch only. Even an explicitly
       // auto-started guest starts offline.
       if (size.isolation === "kvm") next.isolation = "kvm";
+      else if (size.swayScope === "session") next.swayScope = "session";
       var saved = managed ? current.previous : current;
       if (saved && (saved.kind === "x11" || saved.kind === "wlroots")) next.previous = saved;
       cfg[__cdbEx_CUBG_KEY] = next;
@@ -2810,7 +2825,15 @@
           "Session disk " + sessionTag + (fresh ? " will be created now. The 4 GiB image allocates space as needed and is not separately encrypted." : " is private to this session.")
         ][language];
       }
-    } else if (!start && __cdbEx_virtual.getState().isolation === "kvm") {
+    } else if (start) {
+      if (choice.swayScope === "session") {
+        message = ["仅允许当前 Code 会话操控此桌面？", "僅允許目前的 Code 工作階段操控此桌面？",
+          "Allow only this Code session to use the Sway desktop?"];
+      } else {
+        detail[language] += "\n\n" + ["此配置下的其他会话也能使用这张桌面。", "此設定檔中的其他工作階段也能使用此桌面。",
+          "Other sessions in this profile can use this desktop too."][language];
+      }
+    } else if (__cdbEx_virtual.getState().isolation === "kvm") {
       var state = __cdbEx_virtual.getState();
       detail = state.persistent
         ? ["来宾主目录中的文件会保留。请先保存已打开的文档。", "客體家目錄中的檔案會保留。請先儲存開啟的文件。",
@@ -2869,7 +2892,7 @@
   async function __cdbEx_virtualAction(ev, action, size) {
     var desktop = __cdbEx_virtual;
     if (!desktop) return { ok: false, error: "Virtual desktop unavailable in this build." };
-    if (action === "state") return { ok: true, state: desktop.getState() };
+    if (action === "state") return { ok: true, state: desktop.getState(), otherSession: !desktop.belongsTo(__cdbEx_codeOwner(ev)) };
     var disk, owner = "", sessionDisk, sessionTag = "";
     var diskError = { ok: false, error: "Check the KVM data disk in Data and storage." };
     var kvmStart = action === "start" && size && size.isolation === "kvm";
@@ -2896,7 +2919,11 @@
       if (!__cdbEx_virtualModule.validSize(size)) return { ok: false, error: "Unsupported virtual desktop resolution." };
       if (size.network && (await __cdbEx_cubgStored()).locked) return { ok: false, error: "The background display is locked in claude-desktop-extra.jsonc." };
       if (kvmStart && !disk) return diskError;
-      if (kvmStart && disk.scope === "session") {
+      if (size.swayScope === "session") {
+        owner = __cdbEx_codeOwner(ev);
+        if (!owner) return { ok: false, error: "Open settings from a local Code session." };
+        size = Object.assign({}, size, { autoStart: false });
+      } else if (kvmStart && disk.scope === "session") {
         owner = __cdbEx_codeOwner(ev);
         if (!owner) return { ok: false, error: "Open settings from a local Code session to use its disk." };
         size = Object.assign({}, size, { autoStart: false });
@@ -2914,7 +2941,7 @@
     var expected = desktop.revision();
     if (action !== "open") {
       var yes = await __cdbEx_confirm(ev.sender, "virtual desktop", function (language) {
-        return __cdbEx_virtualPrompt(action, language, size, !!owner || disk && disk.enabled, sessionTag, owner && !disk.disk);
+        return __cdbEx_virtualPrompt(action, language, size, !!sessionDisk || disk && disk.enabled, sessionTag, sessionDisk && !disk.disk);
       });
       if (!yes) return { ok: false, cancelled: true };
     }
@@ -2933,7 +2960,7 @@
       if (action === "start") {
         if (owner) {
           if (owner !== __cdbEx_codeOwner(ev)) return { ok: false, error: "The virtual desktop changed." };
-          if (!disk.disk) {
+          if (sessionDisk && !disk.disk) {
             try { disk = await sessionDisk.change({ action: "create", size: 4, generation: disk.generation }); }
             catch (_) { return diskError; }
           }
@@ -2941,6 +2968,7 @@
             return { ok: false, error: "The virtual desktop changed." };
         }
         var started = await desktop.start({ width: size.width, height: size.height, autoStart: size.autoStart === true, sessionId: owner,
+          swayScope: size.swayScope,
           isolation: __cdbEx_virtualModule.isolation(size), network: size.network === true, locale: locale,
           volumeGeneration: disk && disk.generation });
         if (started.phase === "stopped") return { ok: true, state: started };
@@ -3105,10 +3133,12 @@
       }).sort(function (a, b) { return Number(a.display.slice(1)) - Number(b.display.slice(1)); });
       return Promise.all(r[1].map(function (s) {
         return __cdbEx_cubgIdentity("wlroots", s.name, rt).then(function (id) {
+          if (id.companion) return null;
           return { kind: "wlroots", display: s.name, socket: s.path, own: !!id.own, selectable: !id.own,
             label: id.own ? "your desktop" : "Wayland socket " + s.name };
         });
       })).then(function (wl) {
+        wl = wl.filter(Boolean);
         wl.sort(function (a, b) { return a.display < b.display ? -1 : a.display > b.display ? 1 : 0; });
         return { ok: true, candidates: x11.concat(wl), own: { display: own.x11 !== null ? ":" + own.x11 : null, wayland: own.wayland } };
       });
