@@ -30,6 +30,7 @@
 // CDB_TRAY_PATCH_BIN runs [A]-[D] against another build of the patch.
 // Exit codes follow the repo convention: 0 = PASS, 3 = SKIP, other = FAIL.
 
+import { extraMenuFixture } from "../lib/extra-menu.mjs";
 import {
   readFileSync,
   writeFileSync,
@@ -533,7 +534,7 @@ section("[E] Extra settings: trayIconAlwaysWhite read / write / lock");
       '"use strict";\nfunction FHa(e=[]){let t=G().type==="3p"&&ou()==="1p"?[...e,j$t]:e;a.app.isPackaged?Mj(!0,t):fj(t)}\n' +
         // ...and the navigation / VM-probe capture anchors (sub-patches C, D).
         'var Hrr,Urr;function Yrr(){return Urr??=(async()=>{let t,n,r,s;return Hrr={qemuPath:t,firmwarePath:n,virtiofsdPath:r,virtiofsdAptInstallable:!0,kvm:s},Hrr})(),Urr}function Xrr(){return Hrr}\n' +
-        'function nav0(){let Uy=go(Hy,"Navigation",Xy,{events:[["navigate",[["path",I]]]]});return Uy}\n'
+        'function nav0(){let Uy=go(Hy,"Navigation",Xy,{events:[["navigate",[["path",I]]]]});return Uy}\n' + extraMenuFixture
     );
     try { chmodSync(EXTRA_BIN, 0o755); } catch {}
     execFileSync(EXTRA_BIN, [mod], { stdio: "ignore" });

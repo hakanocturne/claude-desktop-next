@@ -28,6 +28,7 @@
  *
  * Usage: node scripts/tests/core/test-extra-settings-css.mjs   (exit 3 = SKIP, 1 = FAIL)
  */
+import { extraMenuFixture } from "../lib/extra-menu.mjs";
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, existsSync, chmodSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -77,7 +78,7 @@ function buildModule() {
     // sub-patches (C and D, 4.23118.0 shapes), which the patch also strictly
     // requires. Declarations only: neither function is ever called here.
     "var Hrr,Urr;function Yrr(){return Urr??=(async()=>{let t,n,r,s;return Hrr={qemuPath:t,firmwarePath:n,virtiofsdPath:r,virtiofsdAptInstallable:!0,kvm:s},Hrr})(),Urr}function Xrr(){return Hrr}\n" +
-    "function nav0(){let Uy=go(Hy,\"Navigation\",Xy,{events:[[\"navigate\",[[\"path\",I]]]]});return Uy}\n" +
+    "function nav0(){let Uy=go(Hy,\"Navigation\",Xy,{events:[[\"navigate\",[[\"path\",I]]]]});return Uy}\n" + extraMenuFixture +
     "function nfi(e=[]){a.app.isPackaged?sA(!0,e):Uk(e)}\n");
   execFileSync(PATCH_BIN, [mod], { stdio: "ignore" });
   const src = readFileSync(mod, "utf8");

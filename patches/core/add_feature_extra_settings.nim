@@ -56,6 +56,8 @@
 #      cached per process, so a KVM permission fixed later needs a restart).
 #      D sits after the Yrr/Xrr pair, away from the Promise.all arguments that
 #      fix_cowork_firmware_paths_linux.nim rewrites.
+#   E  Expose the official third-party setup window in File beside Settings,
+#      including on a new profile. Keep the native policy check and click handler.
 # Consumers tolerate each global being absent (one diagnostic line, then a
 # fallback), so a moved anchor fails the build here, never the app.
 #
@@ -111,7 +113,7 @@ const EXTRA_JS =
     "\"__CDB_EX_PAGE_CSS__\"", escapeJson(PAGE_CSS)
   )
 
-const EXPECTED_PATCHES = 4 # A IIFE, B relaunch, C navigation, D VM probe
+const EXPECTED_PATCHES = 5 # A IIFE, B relaunch, C navigation, D VM probe, E setup menu
 
 # Positive end-state markers (Rule 6): the build tag, one handler name per panel
 # from the main half, one class name from the page half, and the sender guard's
@@ -122,6 +124,7 @@ const EXPECTED_PATCHES = 4 # A IIFE, B relaunch, C navigation, D VM probe
 # injection" on a pristine bundle.
 const MARKERS = [
   "__cdb_extra_settings", "\"cdb-flags:set\"", "\"cdb-deploy:mode\"", "cdbx-navgroup",
+  "cdbx-sway-scope", "swayScope", "Connect to a display manually", "drawManualDisplays(",
   "isSettingsNav(nav) && install(", "mounted.container.closest(NAV_OWNER_SEL) === mounted.nav",
   "cdbx-extra-locale", "扩展语言", "擴充語言",
   "cdbx-dialog-trigger", "cdbx-dialog-drill", "cdbx-info-button", "cdbx-dialog-foot",
@@ -393,6 +396,39 @@ proc apply*(input: string): string =
       echo "  [OK] VM probe capture: upstream getter `" & getter & "` (cache `" & cache &
         "`, memo `" & memo & "`) published as globalThis.__cdbCoworkVmProbe"
       patchesApplied.inc
+
+  # E. Both menus must still share a chunk. Reuse the localized label,
+  # organization restrictions and upstream action from the Developer menu.
+  block:
+    let settingsPat = re2"""\{label:[\w$]+\(\)\.formatMessage\(\{defaultMessage:"Settings",id:"qHPWFPPXPZ"\}\),accelerator:"CmdOrCtrl\+,",click:\([\w$]+,[\w$]+,[\w$]+\)=>\{[^{}]+\.dispatchNavigate\([\w$]+\(\)\?"/settings/claude-code":"/settings/desktop"\)\)\}\},"""
+    let setupPat = re2"""\{(label:[\w$]+\(\)\.formatMessage\(\{defaultMessage:"Configure Third-Party Inference\\u2026",id:"9GRz7bC\+rr"\}\)),visible:[\w$]+\(\)&&(!\([\w$]+\(\)\.type==="1p"&&[\w$]+\("1p","other-provider"\)\)),(click:\(\)=>void [\w$]+\("menu"\)\.catch\([\w$]+=>[\w$]+\.info\("\[custom-3p\] Setup window not opened",\{errorType:[\w$]+\([\w$]+\)\}\)\))\}"""
+    let settings = findAll(result, settingsPat)
+    let setup = findAll(result, setupPat)
+    if settings.len != 1 or setup.len != 1:
+      echo "  [FAIL] Expected one Settings action and one guarded third-party setup action"
+      quit(1)
+    let at = settings[0].boundaries.b + 1
+    let m = setup[0]
+    let file = result.rfind("defaultMessage:\"File\",id:\"EfdnINFnIz\"", last = at)
+    if file < 0 or at - file > 1000 or
+        result.rfind("/*__CDB_SPLIT__", last = at) !=
+        result.rfind("/*__CDB_SPLIT__", last = m.boundaries.a):
+      echo "  [FAIL] File menu and third-party setup action no longer share a scope"
+      quit(1)
+    const marker = "id:\"cdb-file-setup-3p\""
+    let item = "...(process.platform===\"linux\"?[{" & marker & "," &
+      result[m.group(0)] & ",visible:" & result[m.group(1)] & "," & result[m.group(2)] & "}]:[]),"
+    let present = result.count(marker)
+    if present == 0:
+      result.insert(item, at)
+    if result.count(marker) != 1 or not result.continuesWith(item, at):
+      echo "  [FAIL] File menu setup action is incomplete, duplicated or misplaced"
+      quit(1)
+    if present == 1:
+      echo "  [OK] File menu setup action already present (idempotent)"
+    else:
+      echo "  [OK] File menu opens the guarded third-party setup window"
+    patchesApplied.inc
 
   if patchesApplied < EXPECTED_PATCHES:
     echo "  [FAIL] Only " & $patchesApplied & "/" & $EXPECTED_PATCHES &

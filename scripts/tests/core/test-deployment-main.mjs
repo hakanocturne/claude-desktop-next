@@ -18,12 +18,14 @@
  *
  * Usage: node scripts/tests/core/test-deployment-main.mjs      (exit 3 = SKIP, 1 = FAIL)
  */
+import { extraMenuFixture } from "../lib/extra-menu.mjs";
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, existsSync, chmodSync, statSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { runInNewContext } from "node:vm";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const PATCH_BIN = join(ROOT, "patches", "core", "add_feature_extra_settings");
@@ -71,7 +73,7 @@ function buildModule() {
     // older D shape), which the patch also strictly requires. Declarations
     // only: neither function is ever called here.
     "var Hrr,Urr;function Yrr(){return Urr??=(async()=>{let t,n,r,s;return Hrr={qemuPath:t,firmwarePath:n,virtiofsdPath:r,virtiofsdAptInstallable:!0,kvm:s}})()}function Xrr(){return Hrr}\n" +
-    "function nav0(){let Uy=go(Hy,\"Navigation\",Xy,{events:[[\"navigate\",[[\"path\",I]]]]});return Uy}\n" +
+    "function nav0(){let Uy=go(Hy,\"Navigation\",Xy,{events:[[\"navigate\",[[\"path\",I]]]]});return Uy}\n" + extraMenuFixture +
     "function FHa(e=[]){let t=G().type===\"3p\"&&ou()===\"1p\"?[...e,j$t]:e;a.app.isPackaged?Mj(!0,t):fj(t)}\n");
   execFileSync(PATCH_BIN, [mod], { stdio: "ignore" });
   const src = readFileSync(mod, "utf8");
@@ -87,6 +89,31 @@ function buildModule() {
     console.error("FAIL: the relaunch capture did not land after the v3.1623.0-shaped stand-in");
     process.exit(1);
   }
+  const start = src.indexOf("function nextMenuFixture()");
+  const end = src.indexOf("return {file,dev}}", start);
+  if (start < 0 || end < 0) throw Error("Missing menu fixture");
+  const menu = src.slice(start, end + "return {file,dev}}".length) + "\nnextMenuFixture()";
+  const opened = [];
+  const inspect = (platform, blocked, developer = false) => runInNewContext(menu, {
+    process: { platform }, K$: () => ({ formatMessage: ({ defaultMessage }) => defaultMessage }),
+    d$: () => developer, N$: () => ({ type: "1p" }),
+    v$: (mode, provider) => blocked && mode === "1p" && provider === "other-provider",
+    g$: async source => { opened.push(source); }
+  });
+  const item = result => result.file.submenu.find(entry => entry.id === "cdb-file-setup-3p");
+  const fresh = inspect("linux", false);
+  ok(item(fresh)?.visible === true && item(fresh).label === fresh.dev.label && !fresh.dev.visible,
+     "File exposes the native setup action before Developer mode is enabled");
+  item(fresh).click();
+  ok(opened.join() === "menu" && !item(inspect("linux", true, true)).visible &&
+     !item(inspect("win32", false)), "the action reuses the native handler, respects policy and stays Linux-only");
+  execFileSync(PATCH_BIN, [mod], { stdio: "ignore" });
+  ok(readFileSync(mod, "utf8") === src, "reapplying settings leaves exactly one File action");
+  const broken = join(dir, "broken-menu.cjs");
+  writeFileSync(broken, src.replace('id:"cdb-file-setup-3p",label:', 'id:"cdb-file-setup-3p",disabled:true,label:'));
+  let rejected = false;
+  try { execFileSync(PATCH_BIN, [broken], { stdio: "ignore" }); } catch (e) { rejected = e.status === 1; }
+  ok(rejected, "partial File menu injections cannot pass the idempotency check");
   return mod;
 }
 

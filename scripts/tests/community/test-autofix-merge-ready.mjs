@@ -5,6 +5,7 @@
 // patches/community/add_feature_autofix_merge_ready (switch gate, containment,
 // idempotency), and the settings half (autoFixMergeReady key, its channels,
 // bridge methods and page row).
+import { extraMenuFixture } from "../lib/extra-menu.mjs";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, accessSync, constants } from "node:fs";
 import { tmpdir } from "node:os";
@@ -328,7 +329,7 @@ await test("settings: autoFixMergeReady predicate, channels, lock and win32 refu
     writeFileSync(mod, '"use strict";\nfunction FHa(e=[]){let t=G().type==="3p"&&ou()==="1p"?[...e,j$t]:e;a.app.isPackaged?Mj(!0,t):fj(t)}\n' +
       // ...and the navigation / VM-probe capture anchors (sub-patches C, D); never called.
       'var Hrr,Urr;function Yrr(){return Urr??=(async()=>{let t,n,r,s;return Hrr={qemuPath:t,firmwarePath:n,virtiofsdPath:r,virtiofsdAptInstallable:!0,kvm:s},Hrr})(),Urr}function Xrr(){return Hrr}\n' +
-      'function nav0(){let Uy=go(Hy,"Navigation",Xy,{events:[["navigate",[["path",I]]]]});return Uy}\n');
+      'function nav0(){let Uy=go(Hy,"Navigation",Xy,{events:[["navigate",[["path",I]]]]});return Uy}\n' + extraMenuFixture);
     execFileSync(EXTRA_BIN, [mod], { stdio: "ignore" });
     const userData = join(dir, "Claude"); mkdirSync(userData, { recursive: true });
     const handlers = {};
@@ -386,9 +387,13 @@ await test("settings: bridge methods and the Community page row", async () => {
   const row = /function renderAutoFixMergeReadyRow\(panel\) \{[\s\S]*?\n {2}\}\n/.exec(page);
   assert.ok(row);
   assert.match(row[0], /title: "Auto-fix notices: ready to merge, comments after merge"/);
-  assert.match(row[0], /passes on new comments after it merges/); assert.match(row[0], /7 days/); assert.match(row[0], /never merges/);
+  assert.match(row[0], /Notify Code when a PR is ready or gets comments after merging\./);
+  assert.match(row[0], /7 days/);
+  assert.match(row[0], /Claude never merges for you\./);
   assert.match(row[0], /read: "autoFixMergeReadyRead",\s*write: "autoFixMergeReadySet"/);
-  assert.match(row[0], /one GitHub read per Auto-fix PR/); assert.match(row[0], /one model turn per notice/); assert.match(row[0], /Applies live/);
+  assert.match(row[0], /Each PR needs a GitHub read and each notice uses a model turn\./);
+  // The handler test above also checks that the new state is read without a restart.
+  assert.match(row[0], /isOn: function \(res\) \{ return res\.enabled === true; \}/);
   assert.equal(row[0].includes(String.fromCharCode(0x2014)), false);
   assert.match(page, /var FEATURE_GROUPS = [\s\S]*?renderAutoFixMergeReadyRow/);
 });

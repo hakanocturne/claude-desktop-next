@@ -44,6 +44,7 @@
 //
 // Exit codes: 0 = PASS, 3 = SKIP (no binaries / extract for [a]/[b]), else FAIL.
 
+import { extraMenuFixture } from "../lib/extra-menu.mjs";
 import {
   readFileSync, writeFileSync, readdirSync, existsSync, mkdtempSync, rmSync,
   accessSync, constants, mkdirSync, chmodSync, unlinkSync, copyFileSync, statSync, symlinkSync,
@@ -1379,7 +1380,7 @@ console.log("\n[g] the community switch: predicate, channels, lock, win32, bridg
     const mod = join(dir, "extra.cjs");
     writeFileSync(mod, '"use strict";\nfunction FHa(e=[]){let t=G().type==="3p"&&ou()==="1p"?[...e,j$t]:e;a.app.isPackaged?Mj(!0,t):fj(t)}\n' +
       'var Hrr,Urr;function Yrr(){return Urr??=(async()=>{let t,n,r,s;return Hrr={qemuPath:t,firmwarePath:n,virtiofsdPath:r,virtiofsdAptInstallable:!0,kvm:s},Hrr})(),Urr}function Xrr(){return Hrr}\n' +
-      'function nav0(){let Uy=go(Hy,"Navigation",Xy,{events:[["navigate",[["path",I]]]]});return Uy}\n');
+      'function nav0(){let Uy=go(Hy,"Navigation",Xy,{events:[["navigate",[["path",I]]]]});return Uy}\n' + extraMenuFixture);
     spawnSync(EXTRA_BIN, [mod], { stdio: "ignore" });
     const userData = join(dir, "Claude"); mkdirSync(userData, { recursive: true });
     const handlers = {};
