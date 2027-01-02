@@ -4,9 +4,9 @@
  * Lists models served by an Anthropic-COMPATIBLE endpoint (DeepSeek's
  * /anthropic API is the reference) in the Code tab's model picker, NEXT TO
  * Anthropic's own models, and routes the CLI's requests for them to that
- * endpoint with the provider's key. The subscription login and every Claude
- * model are untouched: this is additive, unlike the 3p/managed-settings mode,
- * which is exclusive.
+ * endpoint with the provider's key. The subscription login stays available.
+ * Routed Code sessions may have extra subagent definitions and instructions
+ * even when the user selects a subscription model.
  *
  * Two halves, both driven by the `customModels` key of
  * <userData>/claude-desktop-extra.jsonc (hand-owned, wins) / .json (UI):
@@ -28,7 +28,8 @@
  *     embedded ahead of this module) listens on a Unix socket; a local Code
  *     session's CLI is pointed at it (see the routing section below). It
  *     sends requests for our models to their provider with the provider's
- *     key and every other request on to api.anthropic.com unchanged. The
+ *     key. Subscription requests go to api.anthropic.com. See toAnthropic()
+ *     for the cross-provider message and tool ID conversions. The
  *     app's own validator accepts any id in subscription mode; the CLI's
  *     accepts ^claude-\S+$, hence every custom id is exposed as "claude-<id>".
  *
@@ -407,10 +408,9 @@
       warnOnce("ctx" + pid + id, "provider " + pid + ": model " + id + " has context " + JSON.stringify(raw.context) +
         ", not one of " + CONTEXT_MODES.join(", ") + " - the provider's or default size is used");
     }
-    // Its sub-agent type: on unless `agent: false`; an object customises the
-    // name, the description and the prompt (agentDefs fills the rest). The
-    // name is resolved in readConfig, where uniqueness can be checked.
-    m.agent = raw.agent !== false;
+    // A provider in the picker need not add a tool-visible subagent.
+    // Keep the downstream Windows build's existing defaults.
+    m.agent = process.platform === "linux" ? raw.agent === true || isObj(raw.agent) : raw.agent !== false;
     if (isObj(raw.agent)) {
       if (typeof raw.agent.name === "string" && raw.agent.name.trim()) m.agentWanted = raw.agent.name.trim().toLowerCase();
       if (typeof raw.agent.description === "string" && raw.agent.description.trim()) m.agentDescription = raw.agent.description.trim();
@@ -776,11 +776,15 @@
       else warnOnce("sam" + samWant, "subagentModel names " + samWant + ", which " + (sharedNote(samAlias) ||
         "is not a configured model") + " - sub-agents keep the CLI's default");
     }
-    // Whether every new session's system prompt gets the one line that tells
+    // Whether a routed session's system prompt gets the one line that tells
     // Claude these models and sub-agent types exist (announceText).
     var announce = typeof a.announce === "boolean" ? a.announce
-      : (typeof b.announce === "boolean" ? b.announce : true);
+      : (typeof b.announce === "boolean" ? b.announce : process.platform !== "linux");
     var announceLocked = typeof a.announce === "boolean";
+    // Routing, the announcement and the per-model agent definitions are
+    // independent preferences. A direct process cannot change routes in place.
+    var directClaude = process.platform === "linux" &&
+      (typeof a.directClaude === "boolean" ? a.directClaude : b.directClaude !== false);
     // "Prefer Remote Control in new sessions": with the app's own "Remote
     // Control on by default" preference, a new session on a Claude model
     // starts without custom models, so that Remote Control can connect (see
@@ -795,6 +799,7 @@
       smallFastModel: smallFastModel, smallFastModelLocked: sfLocked, searchConflict: searchConflict,
       subagentModel: subagentModel, subagentModelLocked: samLocked,
       announce: announce, announceLocked: announceLocked,
+      directClaude: directClaude, directClaudeLocked: typeof a.directClaude === "boolean",
       preferRemoteControl: preferRemoteControl, preferRemoteControlLocked: preferRemoteControlLocked };
   }
   function activeConfig() {
@@ -1251,7 +1256,7 @@
       }).then(function () {
         var n = 0;
         cfg.providers.forEach(function (p) { n += p.models.length; });
-        log("bootstrap enriched: " + n + " custom model(s) on " + cfg.surfaces.join(",") + " (" + params.request.url + ")");
+        log("bootstrap enriched: " + n + " custom model(s) on " + cfg.surfaces.join(","));
       });
     }).catch(function (e) {
       log("bootstrap: " + (e && e.message ? e.message : String(e)) + " - passing the response through");
@@ -1259,9 +1264,6 @@
     });
   }
 
-  function safeUrl(wc) {
-    try { return wc.getURL() || "(no url yet)"; } catch (e) { return "(no url)"; }
-  }
   // The webContents we attached to, so turning the feature off can detach
   // from them at once instead of pausing (and releasing) the page's requests
   // until the next restart.
@@ -1283,11 +1285,15 @@
           try { onPaused(wc, params); }
           catch (e) { dbg.sendCommand("Fetch.continueRequest", { requestId: params.requestId }).catch(function () {}); }
         } else if (DEBUG && method === "Network.requestWillBeSent") {
-          // CDB_CUSTOM_MODELS_DEBUG=1: every API request the page makes, path
-          // only, so a moved bootstrap endpoint can be found again from the log.
+          // Even debug logs can be attached to a public issue. A path may
+          // contain a workspace or conversation identifier.
           try {
             var u = new _URL(params.request.url);
-            if (/^\/(edge-)?api\//.test(u.pathname)) log("debug: page " + params.request.method + " " + u.pathname);
+            if (/^\/(edge-)?api\//.test(u.pathname)) {
+              var kind = /\/bootstrap(?:\/|$)/.test(u.pathname) ? "bootstrap"
+                : /\/model_selector_state\//.test(u.pathname) ? "model selection" : "other API";
+              log("debug: page " + params.request.method + " " + kind);
+            }
           } catch (e) {}
         }
       });
@@ -1301,7 +1307,7 @@
     dbg.sendCommand("Fetch.enable", {
       patterns: PATTERNS.map(function (u) { return { urlPattern: u, requestStage: "Response" }; })
     }).then(function () {
-      log("watching /api/bootstrap responses on " + safeUrl(wc));
+      log("watching /api/bootstrap responses");
     }, function (e) {
       log("Fetch.enable failed: " + (e && e.message ? e.message : String(e)));
     });
@@ -1395,6 +1401,7 @@
   // The env copies spawnEnv() pointed at the gateway: what sessionRouted()
   // (sub-patch C) and modelGuard() (F) recognise a routed session by.
   var routedEnvs = new WeakSet();
+  var subscriptionEnvs = new WeakSet();
 
   function errText(e) { return e && e.message ? e.message : String(e); }
   // Logging must never make an upstream call path throw.
@@ -1893,23 +1900,24 @@
     });
   }
 
-  // ---- route decision: routed or direct (Remote Control) ---------------------
+  // ---- process routing ------------------------------------------------------
   // Claude Code refuses Remote Control in a process started with the
   // forwarder's variables, and a running process cannot change sides. So at
   // every spawn of a local Code session the side is decided once, first match
   // wins:
   //   0  custom models off, another gateway, not a local session: untouched
-  //   1  the starting model (or fallback, or a model variable) is a custom
-  //      model: routed - decided at E, it beats every Remote Control wish
+  //   1  a custom starting model goes through the forwarder. In direct mode
+  //      a custom fallback or environment slot alone is a configuration
+  //      conflict. All other direct starts retain the original SDK environment.
   //   2  a switch to Remote Control is pending for the session: direct
   //   3  the session was started for Remote Control (phone, claude.ai): direct
   //   4  the user asked for Remote Control in this session: direct
   //   5  "Prefer Remote Control in new sessions" and the app's own "on by
   //      default" preference are on, and the user did not turn it off here:
   //      direct
-  //   6  anything else, an unreadable request included: routed (as before)
+  //   6  otherwise in mixed mode: routed
   // Rules 2-5 are read at B (cliEnv), where the session is known; B hands the
-  // verdict to E in the marker's value ("1" = no wish, "rc<n>" = rule n), and
+  // verdict to E in the marker ("direct" = isolated, "1" = mixed, "rc<n>" = rule n), and
   // E (spawnEnv) applies rule 1 with the query's starting model. The marker
   // is removed at E as always: nothing new reaches the CLI or its children.
   var WISH_TEXT = {
@@ -1932,7 +1940,7 @@
       if (!isObj(req) || typeof req.sessionId !== "string" || !req.sessionId) return;
       var cfg = activeConfig();
       if (!cfg) return;
-      if (DEBUG) safeLog("debug: session start: " + req.sessionId.slice(0, 80) + " recorded for its env");
+      if (DEBUG) safeLog("debug: session start recorded for its env");
       startRequests.delete(req.sessionId);
       startRequests.set(req.sessionId, req);
       while (startRequests.size > START_REQUESTS_MAX) startRequests.delete(startRequests.keys().next().value);
@@ -1976,9 +1984,8 @@
     if (takeSwitchover(id)) return { rule: 2, text: WISH_TEXT[2] };
     if (!isObj(req)) return null;
     try {
-      // A prewarmed spare process has no session yet: it stays routed
-      // (rule 6), whatever the switch says - it may be claimed by a session
-      // on a custom model or one that chose Remote Control off.
+      // A spare has no Remote Control preference yet. Its route follows
+      // directClaude at spawn time, before any later model switch.
       if (req.hiddenPrewarm === true || (isObj(req.spare) && req.spare.mode === "prewarm")) return null;
       var o = isObj(req.options) ? req.options : {};
       var rec = isObj(req.existingSession) ? req.existingSession : (isObj(req.heldFirstStart) ? req.heldFirstStart : null);
@@ -2042,15 +2049,32 @@
       var wish = why || !own ? null : routeWish(sessionId, req, cfg);
       safeLog("session env: " + (why ? "not marked for the local forwarder - " + why
         : wish ? "marked: Remote Control is wanted for this session (rule " + wish.rule + ": " + wish.text + ")"
-        : "marked for the local forwarder"));
+        : cfg.directClaude ? "route depends on the starting model" : "marked for the local forwarder"));
       if (why) { noteForeign(why); return {}; }
       var env = {};
-      env[MARK_VAR] = wish ? "rc" + wish.rule : "1";
+      env[MARK_VAR] = cfg.directClaude ? "direct" : wish ? "rc" + wish.rule : "1";
       return whenRouting().then(function () { return env; }, function () { return env; });
     } catch (e) {
       safeLog("cliEnv: " + errText(e) + " - session left untouched");
       return {};
     }
+  }
+
+  // A prewarmed process has already chosen its transport. Desktop's spare
+  // claim can supply a different model without going through query() again.
+  // Ask Desktop to do its normal cold start when either end uses a custom id
+  // or when the saved route and the new route disagree.
+  function needsFreshProcess(spare, options) {
+    if (process.platform !== "linux") return false;
+    try {
+      var boot = spare?.target?.current;
+      var from = boot?.env?.[MARK_VAR];
+      var to = options?.env?.[MARK_VAR];
+      if (from !== to) return true;
+      if (!from && !switchedOffButKnown(readConfig())) return false;
+      return !!(customId(spare?.bootModel) || customModelIn(boot, boot?.env) ||
+        customModelIn(options, options?.env));
+    } catch (_) { return true; }
   }
 
   // The variables a routed session gets: the gateway's env(), noProxy() in
@@ -2145,6 +2169,18 @@
       else if (!cfg) why = OFF_REASON;
       else why = foreignGateway(env) || settingsForeign(env.CLAUDE_CONFIG_DIR) || optionsForeign(opts) || globalForeign();
       if (why && marked && cfg) noteForeign(why);
+      // Only an explicit starting model can opt this process into the
+      // forwarder. A spare without a model stays direct. Its later setModel
+      // still goes through modelGuard. Never silently forward a subscription
+      // because a fallback, subagent or environment slot names a provider.
+      if (!why && cfg.directClaude && !customId(opts && opts.model)) {
+        if (customModelIn(opts, env)) {
+          why = "direct sessions cannot use a custom fallback or environment slot. Start on a custom model or turn off direct routing";
+        } else {
+          subscriptionEnvs.add(env);
+          return env;
+        }
+      }
       // Route decision (see routeWish): rule 1, a custom starting model,
       // beats B's Remote Control wish; a model that cannot be read counts as
       // a custom one, so a custom id never starts on a direct process.
@@ -2203,6 +2239,7 @@
       var cfg = activeConfig();
       why = !cfg ? OFF_REASON
         : isObj(env) && directForRemoteControl.has(env) ? REMOTE_CONTROL_REASON
+        : isObj(env) && subscriptionEnvs.has(env) ? "this session started on the direct subscription route. Select the custom model before starting a session, or turn off direct routing for mixed sessions in Settings > Extra > Models"
         : "this session's Claude Code was not started through the local forwarder (it started before custom models could be routed, " +
           "runs on another host, or uses another gateway)";
     } catch (e) { why = "the routing state could not be read"; }
@@ -2266,7 +2303,7 @@
       return "unknown";
     }
     if (routedEnvs.has(env)) return "routed";
-    if (directForRemoteControl.has(env)) return "direct";
+    if (directForRemoteControl.has(env) || subscriptionEnvs.has(env)) return "direct";
     return "other";
   }
   function recordWish(s) {
@@ -2356,7 +2393,7 @@
     if (!d) return false;
     rcDeferred.delete(id);
     releaseFlag(d);
-    if (why) safeLog("rc: " + id.slice(0, 80) + ": deferred switch cancelled - " + why);
+    if (why) safeLog("rc: deferred switch cancelled - " + why);
     return true;
   }
   // Sub-patch L: called first in upstream's handleRemoteControlCommand(), the
@@ -2370,7 +2407,7 @@
     if (!id || !rcDeferred.has(id)) return;
     try {
       var off = isObj(opts) && opts.desired === false;
-      if (!rcReplaying.has(id)) safeLog("rc: Remote Control " + (off ? "off" : "pass") + " for " + id.slice(0, 80) + " while its switch waits");
+      if (!rcReplaying.has(id)) safeLog("rc: Remote Control " + (off ? "off" : "pass") + " while its switch waits");
       if (off) dropDeferred(id, "turned off while it waited");
     } catch (e) { safeLog("rc: rcCommand: " + errText(e)); }
   });
@@ -2411,14 +2448,14 @@
     var id = sid(s);
     if (!id) return undefined;
     var kind = passKind(opts, s);
-    safeLog("rc: Remote Control " + (desired ? "on" : "off") + " for " + id.slice(0, 80) + " (" + kind + " pass)");
+    safeLog("rc: Remote Control " + (desired ? "on" : "off") + " (" + kind + " pass)");
     var host = sessionHostRef;
     if (host) sweepDeferred(host.mgr);
     if (!desired) {
       dropDeferred(id, "turned off before its turn ended");
       return undefined;
     }
-    if (rcSwitching.has(id)) { safeLog("rc: " + id.slice(0, 80) + ": a restart for Remote Control is in flight - this pass is left to upstream"); return undefined; }
+    if (rcSwitching.has(id)) { safeLog("rc: a restart for Remote Control is in flight - this pass is left to upstream"); return undefined; }
     if (kind === "adopt" || kind === "unknown") return undefined;
     if (kind === "default" && cfg.preferRemoteControl !== true) return undefined;
     var side = processSide(s.query);
@@ -2429,7 +2466,7 @@
     var model = customId(s.model);
     if (model) {
       dropDeferred(id, "");
-      safeLog("rc: " + id.slice(0, 80) + ": on the custom model " + model + " - Remote Control stays off");
+      safeLog("rc: on the custom model " + model + " - Remote Control stays off");
       // Upstream shows a returned text only for a non-silent pass, and the
       // app's own toggle is silent: the notice is shown here, for the passes
       // a person started, and the pass ends as upstream's own refusal does.
@@ -2438,7 +2475,7 @@
       return { result: { ok: false, error: text, reason: "unavailable" } };
     }
     if (!host) {
-      safeLog("rc: " + id.slice(0, 80) + ": the Code session manager was never handed over - re-audit sub-patch H");
+      safeLog("rc: the Code session manager was never handed over - re-audit sub-patch H");
       emitNotice(lifecycle, s, RC_NOTICE.failed("the app's restart is not available"));
       return { result: { ok: false, error: RC_NOTICE.failed("the app's restart is not available"), reason: "unavailable" } };
     }
@@ -2472,7 +2509,7 @@
         d.connecting = true;
         announce(d);
       }
-      safeLog("rc: " + id.slice(0, 80) + ": busy - switched to Remote Control when its turn has ended" + (had ? " (asked again: a fresh attempt)" : ""));
+      safeLog("rc: busy - switched to Remote Control when its turn has ended" + (had ? " (asked again: a fresh attempt)" : ""));
       // A user's toggle while one waits is a fresh attempt and says so again.
       if (kind === "user" || (!had && kind === "attach")) emitCaption(lifecycle, s, RC_NOTICE.later);
       return { result: { ok: true } };
@@ -2487,14 +2524,14 @@
     setSwitchoverPending(id, true);
     var before = s.query;
     var attempt = { timedOut: false };
-    safeLog("rc: " + id.slice(0, 80) + ": restarting its Claude Code without custom models (upstream's restart, as for a model change)");
+    safeLog("rc: restarting its Claude Code without custom models (upstream's restart, as for a model change)");
     var done = function () { setSwitchoverPending(id, false); rcSwitching.delete(id); };
     var fail = function (why, detail) {
       // A deferred user toggle wrote remoteControlUserEnabled=true; when the
       // switch fails it is taken back (unless something changed it since),
       // so the next start does not go direct by rule 4 with Remote Control off.
       if (undo && s.remoteControlUserEnabled === true) s.remoteControlUserEnabled = undo.before;
-      safeLog("rc: " + id.slice(0, 80) + ": " + why + (detail ? " (" + detail + ")" : "") + " - Remote Control stays off");
+      safeLog("rc: " + why + (detail ? " (" + detail + ")" : "") + " - Remote Control stays off");
       rcFailed.set(id, s.query);
       var text = RC_NOTICE.failed(why);
       emitNotice(lifecycle, s, text);
@@ -2514,7 +2551,7 @@
       restarted.then(function () { resolve("done"); }, function (e) { resolve({ error: e }); });
     });
     restarted.then(function () {
-      if (attempt.timedOut) safeLog("rc: " + id.slice(0, 80) + ": the restart finished after the time limit - not used for Remote Control");
+      if (attempt.timedOut) safeLog("rc: the restart finished after the time limit - not used for Remote Control");
     }, function () {});
     return bounded.then(function (how) {
       if (timer) clearTimeout(timer);
@@ -2529,19 +2566,19 @@
         // during the restart: the new process is plain and can take Remote
         // Control - upstream goes on, nothing to say.
         rcFailed.delete(id);
-        safeLog("rc: " + id.slice(0, 80) + ": restarted without the local forwarder (custom models off or another gateway) - left to upstream");
+        safeLog("rc: restarted without the local forwarder (custom models off or another gateway) - left to upstream");
         return undefined;
       }
       if (side !== "direct") return fail(side === "routed" ? "the restarted process still uses custom models" : "the restarted process could not be checked");
       rcFailed.delete(id);
       rcNoted.add(id);
-      safeLog("rc: " + id.slice(0, 80) + ": restarted without custom models - Remote Control is turned on now");
+      safeLog("rc: restarted without custom models - Remote Control is turned on now");
       // The notice once upstream's transition (the request) has succeeded.
       var t = s.remoteControlTransition;
       if (t && typeof t.then === "function") {
         t.then(function (r) {
           if (r && r.ok) emitNotice(lifecycle, s, RC_NOTICE.on);
-          else safeLog("rc: " + id.slice(0, 80) + ": the restarted session did not connect (" + (r && r.reason ? r.reason : "no reason given") + ")");
+          else safeLog("rc: the restarted session did not connect (" + (r && r.reason ? r.reason : "no reason given") + ")");
         }, function () {});
       }
       return undefined;
@@ -2561,7 +2598,7 @@
     rcNoted.add(id);
     var c = mgr && mgr.sessionClearing;
     if (!c || typeof c.emitSyntheticAssistantMessage !== "function") { safeLog("rc: no notice channel on the session manager - re-audit sub-patch H"); return; }
-    safeLog("rc: " + id.slice(0, 80) + ": runs without custom models for Remote Control (rule " + rule + ") - noted in its transcript");
+    safeLog("rc: runs without custom models for Remote Control (rule " + rule + ") - noted in its transcript");
     try { c.emitSyntheticAssistantMessage(s, RC_NOTE_DIRECT, s.isRunning ? { skipResult: true } : undefined); }
     catch (e) { safeLog("rc: note: " + errText(e)); }
   }
@@ -2602,13 +2639,13 @@
     var id = sid(s);
     if (!id || !rcDeferred.has(id)) return;
     var host = sessionHostRef;
-    if (!host) { safeLog("rc: " + id.slice(0, 80) + ": the turn's result came but the Code session manager was never handed over - re-audit sub-patch H"); return; }
+    if (!host) { safeLog("rc: the turn's result came but the Code session manager was never handed over - re-audit sub-patch H"); return; }
     checkDeferred(s, host.mgr, "its turn's result arrived");
   });
   function checkDeferred(s, mgr, when) {
     var id = sid(s);
     if (!rcDeferred.has(id)) { sweepDeferred(mgr); return; }
-    safeLog("rc: " + id.slice(0, 80) + ": " + when + " - the deferred switch to Remote Control is checked");
+    safeLog("rc: " + when + " - the deferred switch to Remote Control is checked");
     Promise.resolve().then(function () {
       sweepDeferred(mgr);
       var d = rcDeferred.get(id);
@@ -2627,7 +2664,7 @@
       if (why) { dropDeferred(id, why); return; }
       var ready = false;
       try { ready = mgr.canRestartForModelNow(s) === true; } catch (e) { ready = false; }
-      if (!ready) { safeLog("rc: " + id.slice(0, 80) + ": still busy - waits for the turn's result or idle"); return; }
+      if (!ready) { safeLog("rc: still busy - waits for the turn's result or idle"); return; }
       // One try per deferral: a pass that ends without reaching the switch
       // (refused upstream) does not come back at the next turn's end; one
       // that is deferred again holds a new entry, which is kept.
@@ -2647,9 +2684,9 @@
       } catch (e) { rcReplaying.delete(id); throw e; }
       return Promise.resolve(again).then(function (r) {
         var ok2 = r === "connected" || (r && r.ok);
-        safeLog("rc: " + id.slice(0, 80) + ": deferred switch " + (ok2 ? "done" : "ended without Remote Control (" + (r && r.reason ? r.reason : typeof r === "string" ? r : "no reason") + ")"));
+        safeLog("rc: deferred switch " + (ok2 ? "done" : "ended without Remote Control (" + (r && r.reason ? r.reason : typeof r === "string" ? r : "no reason") + ")"));
       }, function (e) {
-        safeLog("rc: " + id.slice(0, 80) + ": deferred switch threw (" + errText(e) + ")");
+        safeLog("rc: deferred switch threw (" + errText(e) + ")");
       }).then(function () { rcReplaying.delete(id); rcUndo.delete(id); if (rcDeferred.get(id) === d) rcDeferred.delete(id); });
     }).catch(function (e) { safeLog("rc: turnEnded: " + errText(e)); });
   }
@@ -2864,6 +2901,10 @@
     out.subagentModelLocked = cfg.subagentModelLocked;
     out.announce = cfg.announce;
     out.announceLocked = cfg.announceLocked;
+    if (process.platform === "linux") {
+      out.directClaude = cfg.directClaude;
+      out.directClaudeLocked = cfg.directClaudeLocked;
+    }
     out.announceText = cfg.enabled && cfg.configured && cfg.announce ? announceText(cfg) : "";
     out.preferRemoteControl = cfg.preferRemoteControl === true;
     out.preferRemoteControlLocked = cfg.preferRemoteControlLocked === true;
@@ -3036,10 +3077,9 @@
     var auto = levels.indexOf("xhigh") !== -1 ? "xhigh" : levels[levels.length - 1];
     if (typeof input.effortDefault === "string" && levels.indexOf(input.effortDefault) !== -1 &&
         input.effortDefault !== auto) out.effortDefault = input.effortDefault;
-    // The sub-agent type: off is written as `agent: false`; on writes only
-    // what differs from the generated name, description and prompt.
+    // Preserve an explicit opt-in even when every field uses its default.
     if (input.agent === false) out.agent = false;
-    else {
+    else if (input.agent === true || process.platform !== "linux") {
       var ag = {};
       var agName = cleanString(input.agentName, 40).toLowerCase();
       if (agName) {
@@ -3052,6 +3092,7 @@
       var agPrompt = cleanString(input.agentPrompt, 6000);
       if (agPrompt) ag.prompt = agPrompt;
       if (Object.keys(ag).length) out.agent = ag;
+      else if (process.platform === "linux") out.agent = true;
     }
     return { value: out };
   }
@@ -3416,18 +3457,29 @@
     return detail(readConfig());
   });
 
-  // Whether new sessions get the system-prompt line (announceText).
+  // The optional line is only available to a routed process.
   _ipc.handle("cdb-cm:announce-set", function (ev, value) {
     if (!okSender(ev)) return { ok: false, error: "rejected: unrecognized sender" };
     if (typeof value !== "boolean") return { ok: false, error: "announce must be a boolean" };
     var cfg = readConfig();
     if (cfg.announceLocked) return { ok: false, error: "announce is set in " + JSONC_NAME + " - edit that file to change it" };
     var w = writeJson(function (cur) {
-      if (value) delete cur.announce; else cur.announce = false;
+      if (process.platform === "linux") cur.announce = value;
+      else if (value) delete cur.announce; else cur.announce = false;
     });
     if (!w.ok) return w;
     return detail(readConfig());
   });
+
+  if (process.platform === "linux") {
+    _ipc.handle("cdb-cm:direct-claude-set", function (ev, value) {
+      if (!okSender(ev)) return { ok: false, error: "rejected: unrecognized sender" };
+      if (typeof value !== "boolean") return { ok: false, error: "directClaude must be a boolean" };
+      if (readConfig().directClaudeLocked) return { ok: false, error: "directClaude is set in " + JSONC_NAME };
+      var w = writeJson(function (cur) { cur.directClaude = value; });
+      return w.ok ? detail(readConfig()) : w;
+    });
+  }
 
   // "Prefer Remote Control in new sessions" (routeWish, rule 5). Off is the
   // default, so off drops the key.
@@ -3852,44 +3904,116 @@
     }, function () { return out; });
   }
 
+  // An endpoint can echo its input in a refusal, even with HTTP 200. For a
+  // model check, only send a diagnosis and the status back to the renderer.
+  function modelTestError(status, err) {
+    if (err) {
+      if (err.name === "AbortError") return "No response within 20 seconds.";
+      if (/^the provider redirected to /.test(err.message)) return "The provider redirected to another origin. Check the base URL.";
+      var code = err.cause && err.cause.code || err.code || "";
+      if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "Could not resolve the provider host.";
+      if (/CERT|TLS|SSL|SELF_SIGNED/.test(code)) return "TLS failed. Check the provider certificate.";
+      return "Could not reach the provider. Check the address and connection.";
+    }
+    if (status === 401) return "Authentication failed. Check the provider key.";
+    if (status === 403) return "Access denied. Check your model permissions.";
+    if (status === 404) return "Check the model ID and the Messages endpoint.";
+    if (status === 429) return "Check the provider quota and rate limits.";
+    if (status >= 500) return "The provider reported a server error. Try again later.";
+    return "The provider refused the request. Check the model ID and API settings.";
+  }
+
+  // Count decoded bytes even when Content-Length is missing or compressed.
+  // A 16-token probe needs only a small Messages response.
+  async function checkModelResponse(res, signal) {
+    var limit = 64 * 1024;
+    var oversized = "The gateway response exceeded 64 KiB. Check the Messages endpoint.";
+    var invalid = "Expected an Anthropic Messages response. Check the gateway protocol.";
+    if (!res.ok || Number(res.headers.get("content-length")) > limit) {
+      if (res.body) res.body.cancel().catch(function () {});
+      return res.ok ? oversized : modelTestError(res.status);
+    }
+    if (!res.body) return invalid;
+    var reader = res.body.getReader();
+    var bytes = Buffer.alloc(limit), count = 0;
+    function cancel() { reader.cancel().catch(function () {}); }
+    signal.addEventListener("abort", cancel, { once: true });
+    try {
+      signal.throwIfAborted();
+      for (;;) {
+        var part = await reader.read();
+        signal.throwIfAborted();
+        if (part.done) break;
+        if (count + part.value.byteLength > limit) { cancel(); return oversized; }
+        bytes.set(part.value, count);
+        count += part.value.byteLength;
+      }
+    } finally {
+      signal.removeEventListener("abort", cancel);
+      reader.releaseLock();
+    }
+    var message;
+    try { message = JSON.parse(bytes.toString("utf8", 0, count)); } catch (_) { return invalid; }
+    return message && message.type === "message" && Array.isArray(message.content) && !message.error ? null : invalid;
+  }
+
   // A minimal round trip to the provider with the stored key, so a typo in
   // the URL or the key shows here and not as a failed session. Costs the
   // provider's minimum billable request. max_tokens 16, not 1: some upstreams
   // refuse fewer than 16 output tokens (OpenRouter's meta/muse-spark answers
   // 400 "`max_output_tokens` The number must be `>= 16`") - the floor the
   // gateway applies to the sessions' requests too.
-  _ipc.handle("cdb-cm:provider-test", function (ev, providerId) {
+  _ipc.handle("cdb-cm:provider-test", async function (ev, providerId, modelId) {
     if (!okSender(ev)) return { ok: false, error: "rejected: unrecognized sender" };
-    providerId = cleanString(providerId, 40);
-    var cfg = readConfig();
-    var p = null;
-    cfg.allProviders.forEach(function (x) { if (x.id === providerId) p = x; });
-    if (!p) return { ok: false, error: "unknown provider " + providerId };
-    if (needsKey(p)) return { ok: false, error: "no API key for provider " + providerId };
-    if (!p.models.length) return { ok: false, error: "add a model first - the test sends a minimal request to it" };
-    var model = p.models[0];
+    // Older callers omit modelId. A stale selection must never bill another
+    // model, so compare both saved IDs verbatim when one was selected.
+    var selected = modelId !== undefined;
+    if (!selected) providerId = cleanString(providerId, 40);
+    var p = readConfig().allProviders.find(function (x) { return x.id === providerId; });
+    if (!p) return { ok: false, error: selected ? "This provider is no longer configured." : "unknown provider " + providerId };
+    if (needsKey(p)) return { ok: false, error: selected ? "Set the provider key first." : "no API key for provider " + providerId };
+    var model = selected ? p.models.find(function (m) { return m.id === modelId; }) : p.models[0];
+    if (!model) return { ok: false, error: selected ? "This model is no longer configured for this provider."
+      : "add a model first - the test sends a minimal request to it" };
     var body = { model: model.id, max_tokens: 16, messages: [{ role: "user", content: "ping" }] };
     var headers = probeHeaders(p);
     var ctl = new AbortController();
     var timer = setTimeout(function () { ctl.abort(); }, 20000);
-    return fetchSameOrigin(p.baseUrl + "/v1/messages", { method: "POST", headers: headers, body: probeBody(p, body), signal: ctl.signal })
-      .then(function (res) {
-        return res.text().then(function (text) {
-          clearTimeout(timer);
-          if (res.ok) return withOllamaContext(p, model, { ok: true, status: res.status, model: model.id });
-          return { ok: false, status: res.status, error: "HTTP " + res.status + ": " + refusalText(p, text, 300) };
-        });
-      }, function (e) {
-        clearTimeout(timer);
-        return { ok: false, error: failureText(p, e, 20) };
+    var started = Date.now();
+    var out = { ok: false };
+    try {
+      var res = await fetchSameOrigin(p.baseUrl + "/v1/messages", {
+        method: "POST", headers: headers, body: probeBody(p, body), signal: ctl.signal
       });
+      out.status = res.status;
+      if (selected) {
+        var problem = await checkModelResponse(res, ctl.signal);
+        if (problem) out.error = problem;
+        else out.ok = true;
+      } else {
+        var text = await res.text();
+        out.ok = res.ok;
+        if (!res.ok) out.error = "HTTP " + res.status + ": " + refusalText(p, text, 300);
+      }
+    } catch (e) {
+      out.error = selected ? modelTestError(out.status, e) : failureText(p, e, 20);
+    } finally {
+      clearTimeout(timer);
+    }
+    // Measure the Messages request alone, before the optional local /api/ps.
+    if (selected || out.ok) out.model = model.id;
+    if (selected) {
+      out.protocol = "Anthropic Messages";
+      out.elapsedMs = Math.max(0, Date.now() - started);
+    }
+    return out.ok ? withOllamaContext(p, model, out) : out;
   });
 
   globalThis.__cdbCustomModels = { cliEnv: cliEnv, spawnEnv: spawnEnv, enrichBootstrap: enrichBootstrap, readConfig: readConfig,
     selectionOutcome: selectionOutcome, rememberServerState: rememberServerState, listedIds: listedIds, syncRoutes: syncRoutes,
     agents: agents, appendSystemPrompt: appendSystemPrompt, remoteSpawn: remoteSpawn, modelGuard: modelGuard,
     routingState: routingState, whenRouting: whenRouting, stopGateway: stopGateway, normId: normId, loopbackUrl: loopbackUrl,
-    spawnStart: spawnStart, setSwitchoverPending: setSwitchoverPending, switchoverPending: switchoverPending,
+    spawnStart: spawnStart, needsFreshProcess: needsFreshProcess, setSwitchoverPending: setSwitchoverPending, switchoverPending: switchoverPending,
     sessionHost: sessionHost, rcGate: rcGate, turnEnded: turnEnded, turnResult: turnResult, rcCommand: rcCommand };
 
   // The files edited by hand (the .jsonc, a key file's secrets.json) are not

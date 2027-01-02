@@ -145,12 +145,12 @@ const hasOurs = (env) => Object.keys(env).some((k) => /^CDB_CUSTOM_MODELS|^BUN_O
 
 function sender(url) { return { sender: { getURL: () => url, isDestroyed: () => false } }; }
 const okSenderEv = sender("https://claude.ai/code");
-// Community features are off by default: a test that wants the feature on
-// says so the way the switch does, in the .json (merged with what is there).
+// These legacy cases exercise the mixed route. The direct defaults have
+// independent cases that omit the key entirely.
 function switchOn(dir) {
   const p = join(dir, "claude-desktop-extra.json");
   const cur = existsSync(p) ? JSON.parse(readFileSync(p, "utf8")) : {};
-  cur.customModels = Object.assign({}, cur.customModels, { enabled: true });
+  cur.customModels = Object.assign({}, cur.customModels, { enabled: true, directClaude: false });
   writeFileSync(p, JSON.stringify(cur, null, 2) + "\n");
 }
 
@@ -1019,7 +1019,7 @@ const SLOTS_CFG = (dir) => {
 // --- context sizes: 200k / 128k declared to the CLI, 1M through [1m]; no 64k ----------
 {
   const dir = mkdtempSync(join(TMP, "cdb-cm-main-"));
-  const write = (models) => writeFileSync(join(dir, "claude-desktop-extra.json"), JSON.stringify({ customModels: { enabled: true, providers: [
+  const write = (models) => writeFileSync(join(dir, "claude-desktop-extra.json"), JSON.stringify({ customModels: { enabled: true, directClaude: false, providers: [
     { id: "ds", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "sk-test-1234567890", models } ] } }));
   write([{ id: "m200", context: "200k" }, { id: "m128", context: "128k" }, { id: "m64", context: "64k" }, { id: "m1m", context: "1m" }, { id: "mboth", context: "both" }]);
   const { api, sandbox, h, diag } = load(dir);
@@ -1225,7 +1225,7 @@ const SLOTS_CFG = (dir) => {
   const dir = mkdtempSync(join(TMP, "cdb-cm-main-"));
   mkdirSync(join(dir, "custom-models"), { mode: 0o700 });
   writeFileSync(join(dir, "custom-models", "aliases.json"), JSON.stringify({ aliases: ["claude-old-model", "claude-ds-flash"] }), { mode: 0o600 });
-  writeFileSync(join(dir, "claude-desktop-extra.json"), JSON.stringify({ customModels: { enabled: true,
+  writeFileSync(join(dir, "claude-desktop-extra.json"), JSON.stringify({ customModels: { enabled: true, directClaude: false,
     webSearch: "claude-old-model", smallFastModel: "CLAUDE-Old-Model", providers: [
       { id: "ds", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "sk-test-1234567890", models: [{ id: "ds-flash" }] }] } }));
   const { api, sandbox, on } = load(dir);
@@ -1326,6 +1326,70 @@ const SLOTS_CFG = (dir) => {
   rmSync(dir, { recursive: true, force: true });
 }
 
+// Explicit provider checks must only use models still saved under this provider.
+{
+  const dir = mkdtempSync(join(TMP, "cdb-cm-main-"));
+  const target = "team/second:latest";
+  const provider = { id: "edge", baseUrl: "https://edge.example/anthropic", apiKey: "stored-test-value",
+    models: [{ id: "first" }, { id: target }] };
+  const save = () => writeFileSync(join(dir, "claude-desktop-extra.json"), JSON.stringify({ customModels: {
+    providers: [provider, { id: "other", baseUrl: "https://other.example", noKey: true, models: [{ id: "unrelated" }] }]
+  } }));
+  save();
+  const { h, sandbox } = load(dir);
+  const check = h["cdb-cm:provider-test"];
+  const test = () => check(okSenderEv, "edge", target);
+  const calls = sandbox.__fetchCalls;
+  const denied = await check(sender("https://example.org"), "edge", target);
+  ok(!denied.ok && /unrecognized sender/.test(denied.error), "the model check applies the IPC sender guard");
+  for (const id of ["", null, "unrelated", "first ", "https://other.example", { id: target }]) {
+    const r = await check(okSenderEv, "edge", id);
+    ok(!r.ok && !calls.length, "no first-model fallback for an invalid or foreign selection: " + JSON.stringify(id));
+  }
+  sandbox.__fetchImpl = () => Promise.resolve(Response.json({ type: "message", role: "assistant", content: [{ type: "text", text: "pong" }] }));
+  const result = await test();
+  ok(result.ok && result.model === target && result.protocol === "Anthropic Messages" && result.status === 200 &&
+     Number.isInteger(result.elapsedMs) && result.elapsedMs >= 0, "the selected model, HTTP status, protocol and duration are reported");
+  const request = calls[0];
+  ok(calls.length === 1 && request.url === provider.baseUrl + "/v1/messages" && request.init.headers["x-api-key"] === provider.apiKey &&
+     JSON.parse(request.init.body).model === target && JSON.parse(request.init.body).max_tokens === 16,
+     "one minimal request uses the second model, the saved provider URL and the stored key");
+  for (const body of ["<html>Sign in</html>", '{"choices":[]}', JSON.stringify({ error: { message: provider.apiKey } })]) {
+    sandbox.__fetchImpl = () => Promise.resolve(new Response(body));
+    const r = await test();
+    ok(!r.ok && r.status === 200 && /protocol/.test(r.error) && !JSON.stringify(r).includes(provider.apiKey),
+       "a 200 response without a Messages envelope is refused without echoing the body");
+  }
+  sandbox.__fetchImpl = () => Promise.resolve(new Response(provider.apiKey, { status: 401 }));
+  const auth = await test();
+  ok(!auth.ok && auth.status === 401 && auth.model === target && /Authentication/.test(auth.error) &&
+     Number.isInteger(auth.elapsedMs) && !JSON.stringify(auth).includes(provider.apiKey), "authentication failure shows safe diagnostics");
+  sandbox.__fetchImpl = async () => new Response(new ReadableStream({
+    start(controller) { controller.error(new DOMException("read", "AbortError")); }
+  }));
+  const aborted = await test();
+  ok(!aborted.ok && /20 seconds/.test(aborted.error), "timeouts reading a response body are reported as a failed test");
+  for (const headers of [{}, { "content-length": "1" }, { "content-length": "70000" }]) {
+    let cancelled = false;
+    sandbox.__fetchImpl = async () => new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array(65536)); controller.enqueue(new Uint8Array(1)); },
+      cancel() { cancelled = true; }
+    }), { headers });
+    const large = await test();
+    ok(!large.ok && cancelled && /64 KiB/.test(large.error), "the size cap cancels oversized bodies regardless of Content-Length");
+  }
+  calls.length = 0;
+  sandbox.__fetchImpl = () => Promise.resolve(new Response(null, { status: 307, headers: { location: "https://other.example/messages" } }));
+  const redirected = await test();
+  ok(!redirected.ok && /another origin/.test(redirected.error) && calls.length === 1, "the selected model check refuses cross-origin redirects");
+  provider.models.pop();
+  save();
+  calls.length = 0;
+  const stale = await test();
+  ok(!stale.ok && /no longer configured/.test(stale.error) && !calls.length, "removal after opening settings is caught before the request");
+  rmSync(dir, { recursive: true, force: true });
+}
+
 // --- another gateway in the query's settings or the project's settings -----------------
 {
   const dir = mkdtempSync(join(TMP, "cdb-cm-main-"));
@@ -1376,7 +1440,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   const dir = mkdtempSync(join(tmpdir(), "cdb-cm-main-"));
   writeFileSync(join(dir, "claude-desktop-extra.jsonc"), PROVIDERS);
   switchOn(dir);
-  const { on } = load(dir);
+  const { on, diag } = load(dir);
   ok(typeof on["web-contents-created"] === "function", "listens for web-contents-created");
 
   const other = fakeWc("https://example.com/");
@@ -1384,7 +1448,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   other.listeners["did-start-navigation"]({ url: "https://example.com/", isMainFrame: true });
   ok(other.wc.debugger.attached === 0, "a non-claude webContents is never attached");
 
-  const f = fakeWc("https://claude.ai/code");
+  const f = fakeWc("https://claude.ai/code/private-session?code=private-query");
   on["web-contents-created"]({}, f.wc);
   f.listeners["did-start-navigation"]({ url: "https://claude.ai/code", isMainFrame: false });
   ok(f.wc.debugger.attached === 0, "a subframe navigation does not attach");
@@ -1413,6 +1477,9 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   await settle();
   const ful = f.sent.find((s) => s.method === "Fetch.fulfillRequest");
   ok(!!ful && ful.params.requestId === "r1" && ful.params.responseCode === 200, "a 200 bootstrap is fulfilled");
+  ok(diag.some(line => line.includes("bootstrap enriched:")) &&
+     !diag.some(line => /private-session|private-query|bootstrap\/org-1/.test(line)),
+     "bootstrap diagnostics omit page and organization paths");
   if (ful) {
     const names = ful.params.responseHeaders.map((h) => h.name.toLowerCase());
     ok(names.join(",") === "content-type", "content-length and content-encoding are dropped: " + names.join(","));
@@ -2403,7 +2470,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   writeFileSync(jp, good);
 
   // A custom sub-agent name survives an unrelated edit in the panel.
-  await h["cdb-cm:model-set"](okSenderEv, "ds", { id: "deepseek-chat", agentName: "ds-coder" });
+  await h["cdb-cm:model-set"](okSenderEv, "ds", { id: "deepseek-chat", agent: true, agentName: "ds-coder" });
   r = await h["cdb-cm:config-read"](okSenderEv);
   const mm = r.providers.find((p) => p.id === "ds").models[0];
   ok(mm.agentName === "ds-coder" && mm.agentDefaults.name === "deepseek-chat",
@@ -2647,23 +2714,80 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   rmSync(dir, { recursive: true, force: true });
 }
 
+// --- subscription isolation (Linux defaults) -------------------------------------
+{
+  const dir = mkdtempSync(join(tmpdir(), "cdb-cm-direct-"));
+  const file = join(dir, "claude-desktop-extra.json");
+  const hand = join(dir, "claude-desktop-extra.jsonc");
+  writeFileSync(hand, PROVIDERS);
+  writeFileSync(file, JSON.stringify({ customModels: { enabled: true,
+    smallFastModel: "deepseek-flash", subagentModel: "deepseek-flash" } }));
+  const { api, h, sandbox } = load(dir);
+  const cfg = await h["cdb-cm:config-read"](okSenderEv);
+  ok(cfg.directClaude === true && !cfg.directClaudeLocked && cfg.announce === false &&
+     !cfg.announceText && cfg.providers[0].models.every(m => !m.agent), "fresh Linux routing and prompt defaults");
+  const original = { PATH: "/bin", CLAUDE_CODE_OAUTH_TOKEN: "fixture-session", HTTPS_PROXY: "http://proxy.invalid" };
+  const env = Object.assign({}, original, await api.cliEnv(original, "fixture", true));
+  const spare = { bootModel: "claude-opus-5", target: { current: { env: { ...env } } } };
+  ok(!api.needsFreshProcess(spare, { model: "claude-sonnet-5", env }), "reusing a direct spare for Claude is unchanged");
+  ok(api.needsFreshProcess(spare, { model: "claude-deepseek-flash", env }), "a direct spare cannot receive the custom launch");
+  ok(api.needsFreshProcess(spare, { env: { ...env, CDB_CUSTOM_MODELS_SESSION: "1" } }),
+    "changing the direct preference cannot reuse an old process");
+  ok(api.needsFreshProcess({ ...spare, bootModel: "claude-deepseek-flash" }, { model: "claude-opus-5", env }),
+    "a subscription cannot inherit a custom spare");
+  const before = api.spawnEnv(env, { model: "claude-opus-5" });
+  const direct = { options: { env } };
+  ok(before === env && JSON.stringify(before) === JSON.stringify(original), "subscription retains the original env, slots and credentials");
+  const prior = { main: { prompt: "preserve" } }, suffix = ["original"];
+  ok(api.agents(prior, direct) === prior && api.appendSystemPrompt(suffix, direct) === suffix,
+     "subscription initialization retains both originals by identity");
+  const alias = "claude-deepseek-flash[1m]";
+  ok(await throws(() => api.modelGuard(alias, direct), /direct subscription route/), "never sends a custom alias via the direct SDK");
+  for (const opts of [{ model: "claude-opus-5", fallbackModel: alias }, { fallbackModel: alias }]) {
+    ok(await throws(() => spawned(api, {}, {}, opts), /custom fallback/), "a fallback alone cannot divert a subscription");
+  }
+  ok(await throws(() => spawned(api, { ANTHROPIC_MODEL: alias }, {}, {}), /environment slot/),
+    "a model variable alone cannot divert a spare");
+  const custom = { options: { env: await spawned(api, {}, {}, { model: alias }) } };
+  ok(routedTo(custom.options.env, sandbox) && api.agents(prior, custom) === prior &&
+    api.appendSystemPrompt(suffix, custom) === suffix, "a custom launch routes without adding prompt or agents");
+  await h["cdb-cm:announce-set"](okSenderEv, true);
+  ok(api.appendSystemPrompt(suffix, direct) === suffix && api.appendSystemPrompt(suffix, custom).length === 2 &&
+    api.agents(prior, custom) === prior, "only routed sessions see the opt-in suffix");
+  const set = h["cdb-cm:direct-claude-set"];
+  ok(!(await set(sender("https://unrelated.invalid/"), false)).ok && !(await set(okSenderEv, "false")).ok,
+     "invalid senders and non-booleans cannot disable direct routing");
+  const mixed = await set(okSenderEv, false);
+  ok(mixed.ok && mixed.directClaude === false && mixed.announce === true && routedTo(await spawned(api), sandbox),
+    "an explicit mixed preference affects only new processes");
+  ok(await throws(() => api.modelGuard(alias, direct), /direct subscription route/), "no live reroute of the old process");
+  ok((await set(okSenderEv, true)).directClaude && !routedTo(await spawned(api), sandbox), "return to direct mode");
+  writeFileSync(hand, PROVIDERS.replace('"providers"', '"directClaude": false, "announce": false, "providers"'));
+  const locked = await h["cdb-cm:config-read"](okSenderEv);
+  ok(locked.directClaudeLocked && locked.directClaude === false && !locked.announce && locked.announceLocked &&
+     !(await set(okSenderEv, true)).ok && !(await h["cdb-cm:announce-set"](okSenderEv, true)).ok,
+    "hand-owned routing and announcement settings win independently");
+  ok(!sandbox.__fetchCalls.length, "no network probes to decide the route");
+  rmSync(dir, { recursive: true, force: true });
+}
+
 // --- sub-agent types and the system-prompt line ----------------------------------
 {
   const dir = mkdtempSync(join(tmpdir(), "cdb-cm-main-"));
   writeFileSync(join(dir, "claude-desktop-extra.jsonc"), JSON.stringify({ customModels: { providers: [
     { id: "deepseek", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "sk-test-1234567890", models: [
-      { id: "deepseek-flash", name: "DeepSeek Flash", context: "1m" },
+      { id: "deepseek-flash", name: "DeepSeek Flash", context: "1m", agent: true },
       { id: "deepseek-pro", name: "DeepSeek Pro", context: "both", agent: { name: "Bad Name!", description: "Judge-free fan-out on Pro" } },
       { id: "quiet", agent: false }
     ] },
     { id: "gw", baseUrl: "http://127.0.0.1:8787", apiKey: "sk-test-1234567890", models: [
-      { id: "gemini-3.8-flash" },
-      { id: "flash2", name: "DeepSeek Flash" },
+      { id: "gemini-3.8-flash", agent: true },
+      { id: "flash2", name: "DeepSeek Flash", agent: true },
       { id: "x", name: "Explore", agent: { prompt: "Tu es Explore sur X." } }
     ] }
   ] } }));
   switchOn(dir);
-  const { api, diag } = load(dir);
+  const { api, diag, h: settings } = load(dir);
   const LOCAL = await local(api);
   const cfg = api.readConfig();
   const names = {};
@@ -2697,6 +2821,9 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
      "the app's own definitions are kept and win a name clash");
   ok(api.agents("nonsense", LOCAL) === "nonsense" && api.agents([1], LOCAL).length === 1, "an unexpected shape from the app is left alone");
 
+  ok(api.appendSystemPrompt("original", LOCAL) === "original", "named agents do not enable an announcement");
+  const optedIn = await settings["cdb-cm:announce-set"](okSenderEv, true);
+  ok(optedIn.ok && optedIn.announce, "explicitly opt in to the prompt suffix");
   const line = api.appendSystemPrompt(undefined, LOCAL);
   ok(typeof line === "string" && /^Custom models available in this app \(claude-desktop-next\)/.test(line), "appendSystemPrompt(): the line, alone when the app has none");
   ok(/claude-deepseek-flash\[1m\] \(DeepSeek Flash, deepseek; sub-agent type deepseek-flash\)/.test(line) &&
@@ -2733,8 +2860,8 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   ok(api2.appendSystemPrompt("keep", LOCAL2) === "keep" && api2.appendSystemPrompt(undefined, LOCAL2) === undefined, "and the suffix is left exactly as the app had it");
   ok(api2.agents(undefined, LOCAL2)["deepseek-flash"], "the types are still defined - only the line is off");
   r = await h["cdb-cm:announce-set"](okSenderEv, true);
-  ok(r.ok === true && r.announce === true && !("announce" in (JSON.parse(readFileSync(join(dir, "claude-desktop-extra.json"), "utf8")).customModels || {})),
-     "announce on again is the default, so the key is dropped");
+  ok(r.ok && r.announce && JSON.parse(readFileSync(join(dir, "claude-desktop-extra.json"), "utf8")).customModels.announce === true,
+     "the opt-in is persisted explicitly");
   const det = await h["cdb-cm:config-read"](okSenderEv);
   const pro = det.providers[0].models[1];
   ok(pro.agent === true && pro.agentName === "deepseek-pro" && pro.agentDescription === "Judge-free fan-out on Pro" && pro.agentPrompt === "" &&
@@ -2749,8 +2876,8 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
 {
   const dir = mkdtempSync(join(tmpdir(), "cdb-cm-main-"));
   writeFileSync(join(dir, "claude-desktop-extra.jsonc"), JSON.stringify({ customModels: {
-    enabled: true, subagentModel: "deepseek-flash", smallFastModel: "deepseek-flash", providers: [
-      { id: "deepseek", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "sk-test-1234567890", models: [{ id: "deepseek-flash" }] }] } }));
+    enabled: true, directClaude: false, subagentModel: "deepseek-flash", smallFastModel: "deepseek-flash", providers: [
+      { id: "deepseek", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "sk-test-1234567890", models: [{ id: "deepseek-flash", agent: true }] }] } }));
   const { api, diag, sandbox } = load(dir, { BUN_OPTIONS: "--smol" });
   const LOCAL = await local(api);
   const cowork = { options: { env: { PATH: "/usr/bin", CLAUDE_CODE_OAUTH_TOKEN: "t" } } };
@@ -2801,7 +2928,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
 {
   const dir = mkdtempSync(join(tmpdir(), "cdb-cm-main-"));
   writeFileSync(join(dir, "claude-desktop-extra.jsonc"), JSON.stringify({ customModels: {
-    enabled: true, subagentModel: "deepseek-flash", providers: [
+    enabled: true, directClaude: false, subagentModel: "deepseek-flash", providers: [
       { id: "deepseek", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "sk-test-1234567890", models: [{ id: "deepseek-flash" }] }] } }));
   const { api } = load(dir, { BUN_OPTIONS: "--from-process-env" });
   // The user's Code-tab variables are in upstream's env, not in process.env.
@@ -2814,7 +2941,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
 {
   // A profile path with a space was refused by BUN_OPTIONS; the socket has no such limit.
   const dir = mkdtempSync(join(tmpdir(), "cdb cm main "));
-  writeFileSync(join(dir, "claude-desktop-extra.jsonc"), JSON.stringify({ customModels: { enabled: true, providers: [
+  writeFileSync(join(dir, "claude-desktop-extra.jsonc"), JSON.stringify({ customModels: { enabled: true, directClaude: false, providers: [
     { id: "deepseek", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "sk-test-1234567890", models: [{ id: "deepseek-flash" }] }] } }));
   const { api, diag } = load(dir);
   const env = await spawned(api);
@@ -2832,7 +2959,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
   r = await h["cdb-cm:model-set"](okSenderEv, "ds", { id: "deepseek-flash", name: "DeepSeek Flash", agent: true, agentName: "", agentDescription: "", agentPrompt: "" });
   ok(r.ok === true && r.providers[0].models[0].agentName === "deepseek-flash", "a model added with empty agent fields gets the generated type");
   let written = JSON.parse(readFileSync(join(dir, "claude-desktop-extra.json"), "utf8")).customModels.providers[0].models[0];
-  ok(!("agent" in written), "and nothing about it is written (the defaults are not stored)");
+  ok(written.agent === true, "the explicit opt-in survives when the type uses generated fields");
   r = await h["cdb-cm:model-set"](okSenderEv, "ds", { id: "deepseek-pro", agent: true, agentName: "Fan-Out", agentDescription: "Fan-out only", agentPrompt: "Do the step." });
   ok(r.ok === true && r.providers[0].models[1].agentName === "fan-out", "a typed name is lowercased and used");
   written = JSON.parse(readFileSync(join(dir, "claude-desktop-extra.json"), "utf8")).customModels.providers[0].models[1];
@@ -3211,7 +3338,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
 // id, cliEnv() puts the Remote Control verdict (rules 2-5) into the marker's
 // value, and E applies it with the starting model (rule 1 first).
 {
-  const ROUTE_CFG = PROVIDERS.replace('"providers"', '"smallFastModel": "deepseek-flash",\n    "subagentModel": "deepseek-flash",\n    "providers"');
+  const ROUTE_CFG = PROVIDERS.replace('"context1m": true', '"context1m": true, "agent": true').replace('"providers"', '"smallFastModel": "deepseek-flash",\n    "subagentModel": "deepseek-flash",\n    "providers"');
   const mk = (opts) => {
     const dir = mkdtempSync(join(TMP, "cdb-cm-route-"));
     writeFileSync(join(dir, "claude-desktop-extra.jsonc"), ROUTE_CFG);
@@ -3482,7 +3609,7 @@ async function settle() { await new Promise((r) => setTimeout(r, 10)); }
     ok(call(api, "rcGate", life(notes), unread, {}, true) === undefined && notes.length === 0 &&
        diag.filter((l) => /does not expose its spawn env/.test(l)).length === 1, "rcGate: a process whose spawn env cannot be read - left to upstream, one line");
     ok(call(api, "rcGate", life(notes), { sessionId: "x", query: null }, {}, true) === undefined, "rcGate: no process - left to upstream");
-    ok(call(api, "rcGate", life(notes), unread, { auto: true }, false) === undefined && diag.some((l) => /rc: Remote Control off for local_rc_unread \(default pass\)/.test(l)),
+    ok(call(api, "rcGate", life(notes), unread, { auto: true }, false) === undefined && diag.some((l) => /rc: Remote Control off \(default pass\)/.test(l)),
        "rcGate: turning off is upstream's alone, with one line naming the pass");
     // Anything unexpected in the gate is "nothing of ours", never a rejected upstream transition.
     const throwingOpts = {};

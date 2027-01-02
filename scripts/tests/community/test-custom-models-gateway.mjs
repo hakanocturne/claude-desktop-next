@@ -976,7 +976,8 @@ const REPLAY = {
   id = fresh();
   x = await run(id, [(b) => b.thinking?.type === "enabled" && "no thinking\nbudget  here " + "z".repeat(300)]);
   const steps = gw.logs.filter((l) => /-> retry/.test(l));
-  ok(steps.length === x.n - 1 && steps.at(-1) === "400 from tr for " + id + " -> retry with adaptive thinking: no thinking budget here " + "z".repeat(175), "one line per step: " + steps.at(-1).slice(0, 90));
+  ok(steps.length === x.n - 1 && steps.at(-1) === "400 from tr for " + id + " -> retry with adaptive thinking" &&
+     !gw.logs.some(l => l.includes("zzzzzzzz")), "one line per step without the provider response: " + steps.at(-1).slice(0, 90));
   const sse = ["message_start", "content_block_start", "content_block_delta", "content_block_stop", "message_stop"].map((type) => "event: " + type + "\ndata: " + S(
     type === "message_start" ? { type, message: { id: "m", usage: { input_tokens: 1 } } } : type === "content_block_start" ? { type, index: 0, content_block: { type: "text", text: "" } }
       : type === "content_block_delta" ? { type, index: 0, delta: { type: "text_delta", text: "OK" } } : type === "content_block_stop" ? { type, index: 0 } : { type }) + "\n\n").join("");
@@ -1448,7 +1449,7 @@ const REPLAY = {
   const many = fresh(), usedT9 = usedTool("mcp__srv__t9");
   x = await run(many, [long(8, 16), fine()], usedT9);
   ok(x.status === 200 && names(x.sent[1]) === "t0,t1,t2,t3,t4,t9,Bash,Read" && x.learned === "" && (await run(many, [long(8, 16), fine()], usedT9)).learned === "tool limit for M: 8", "used tools and the CLI's own stay, then MCP tools in their order: " + names(x.sent[1]));
-  ok(gw.logs.some((l) => /-> retry with 8 tools \(8 left out, 8 of them from MCP servers\): Invalid 'tools'/.test(l)), "the log says how many went: " + gw.logs[1]);
+  ok(gw.logs.some((l) => /-> retry with 8 tools \(8 left out, 8 of them from MCP servers\)$/.test(l)), "the log says how many went: " + gw.logs[1]);
   ok(names((await run(many, [], { tools: list, tool_choice: { type: "tool", name: "mcp__srv__t12" } })).sent[0]) === "t0,t1,t2,t3,t4,t12,Bash,Read", "remembered; a forced tool stays");
   ok(names((await run(many, [], { tools: list.slice(0, 3) })).sent[0]) === "t0,t1,t2", "a shorter list is not touched");
   const nine = Array.from({ length: 9 }, (_, i) => "mcp__srv__t" + (i + 4));
@@ -1613,7 +1614,7 @@ const REPLAY = {
   for (const [where, body] of [["inside the error", { error: { message: "Provider returned error", metadata: { raw: "RAW" } } }], ["next to it", { type: "error", error: { type: "invalid_request_error", message: "Provider returned error" }, metadata: { raw: "RAW" } }]]) {
     for (const [form, raw] of [["as text", "supports at most 1500 completion tokens"], ["as JSON", S({ error: { message: "supports at most 1500 completion tokens" } })], ["as an array", S([{ error: { message: "supports at most 1500 completion tokens" } }])]]) {
       x = await run(fresh(), [reply(400, S(body).replace("\"RAW\"", () => S(raw))), fine()]);
-      ok(x.status === 200 && x.sent[1].max_tokens === 1500 && gw.logs.some((l) => /retry with max_tokens 1500: supports at most/.test(l)), "metadata " + where + ", " + form);
+      ok(x.status === 200 && x.sent[1].max_tokens === 1500 && gw.logs.some((l) => /retry with max_tokens 1500$/.test(l)), "metadata " + where + ", " + form);
     }
     x = await run(fresh(), [reply(400, S(body).replace("\"RAW\"", () => S("y".repeat(17000) + " supports at most 1500 completion tokens"))), fine()]);
     ok(x.sent.length === 1, "and only 16 KB of it");
@@ -1927,8 +1928,8 @@ const REPLAY = {
   const body = res.json();
   ok(prov.calls.length === 1 && res.status === 400 && body.error.type === "invalid_request_error" &&
      /the key stored for provider "deepseek" was rejected by that provider/.test(body.error.message) && !/api key is invalid/.test(body.error.message) &&
-     gw.logs.some((l) => /HTTP 401 .*api key is invalid/.test(l)),
-     "a provider 401 comes back as a plain 400 in our words; the provider's text is in the log line only");
+     gw.logs.some((l) => /HTTP 401$/.test(l)) && !gw.logs.some(l => l.includes("api key is invalid")),
+     "a provider 401 becomes a plain 400 and the diagnostic contains only the status");
   prov.queue.push(reply(403, { error: { message: "forbidden" } }));
   const r2 = await msg(gw, { model: "claude-deepseek-flash", max_tokens: 10, messages: [{ role: "user", content: "hi" }] });
   ok(r2.status === 400 && /was rejected by that provider/.test(r2.json().error.message), "so does a 403");
@@ -2581,7 +2582,8 @@ const shape = (text) => events(text).map((o) => o.type === "content_block_start"
       prov.queue.push(reply(status, anthBody));
       const r = await msg(gw, { model, max_tokens: 10, messages: [{ role: "user", content: "x" }] });
       ok(clean(r), name + " provider, HTTP " + status + ": our 400, no sign-in trigger in it, not retried: " + r.text.slice(0, 220));
-      ok(gw.logs.some((l) => l.includes("HTTP " + status) && l.includes("invalid x-api-key")), name + " " + status + ": the provider's text is in the log line");
+      ok(gw.logs.some((l) => l.endsWith("HTTP " + status)) && !gw.logs.some(l => l.includes("invalid x-api-key")),
+        name + " " + status + ": no provider response body in diagnostics");
     }
     await gw.stop();
   }
@@ -3102,6 +3104,8 @@ const shape = (text) => events(text).map((o) => o.type === "content_block_start"
   const raw = '{"model":"claude-opus-5","max_tokens":10,"n":12345678901234567890,"f":1.0,"diagnostics":{"x":1,"previous_message_id":"gen-abc"},"messages":[]}';
   await call(gw, { body: raw });
   ok(anth.calls[0].body.toString() === raw.replace('"gen-abc"', "null"), "a foreign previous_message_id becomes null and nothing else changes (2^64-sized integers, 1.0 kept): " + anth.calls[0].body.toString());
+  ok(gw.logs.some(l => l.includes("previous_message_id")) && !gw.logs.some(l => l.includes("gen-abc")),
+     "the gateway reports the conversion without logging the message ID");
   const gz = zlib.gzipSync(Buffer.from(raw));
   await call(gw, { raw: gz, headers: { "content-type": "application/json", "content-encoding": "gzip", authorization: BEARER } });
   const c = anth.calls[1];

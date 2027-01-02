@@ -15,7 +15,8 @@
  * Authorization. A request for one of the configured custom models is sent to
  * its provider with the provider's key (never the OAuth token); a request for
  * a custom id that is no longer configured is refused; everything else is
- * forwarded unchanged to the fixed upstream origin (https://api.anthropic.com).
+ * forwarded to the fixed upstream origin (https://api.anthropic.com).
+ * A configured search model or cross-provider IDs may require a body edit.
  *
  * Interface (one global, defined on the last line of this file):
  *   globalThis.__cdbCmGateway.create(opts) -> gateway
@@ -1150,11 +1151,11 @@
   var COUNT_BLOCK_MS = 60000;
   function keyRefusedText(pid) {
     return "claude-desktop-next custom models: the key stored for provider \"" + pid + "\" was rejected by that provider " +
-      "(an access-denied answer) - replace it in Settings > Extra > Models. The provider's answer is in logs/custom-models.log.";
+      "(an access-denied answer) - replace it in Settings > Extra > Models.";
   }
   function keylessRefusedText(pid) {
     return "claude-desktop-next custom models: provider \"" + pid + "\" refused the request (an access-denied answer) - it is " +
-      "set to need no key; check in Settings > Extra > Models whether it needs one. The provider's answer is in logs/custom-models.log.";
+      "set to need no key; check in Settings > Extra > Models whether it needs one.";
   }
   function readsAsLoginFailure(text) {
     var t = String(text).toLowerCase();
@@ -1353,17 +1354,19 @@
   // One line per answered request with what the provider counted (input,
   // prompt-cache read and write). Passes every byte on unchanged.
   function usageTap(p, m, isSse, log) {
+    // Providers control every field of this response, including usage.
+    function count(n) { return Number.isSafeInteger(n) && n >= 0 ? n : 0; }
     function line(u, end) {
       if (!u || typeof u !== "object") return;
       if (end && u.cache_read_input_tokens === undefined && u.cache_creation_input_tokens === undefined) {
-        log("<- " + p.id + "/" + m.id + " usage: input=" + (u.input_tokens || 0) + " output=" + (u.output_tokens || 0) +
+        log("<- " + p.id + "/" + m.id + " usage: input=" + count(u.input_tokens) + " output=" + count(u.output_tokens) +
           " (end of stream, no cache figures sent)");
         return;
       }
       var cc = u.cache_creation && typeof u.cache_creation === "object" ? u.cache_creation : null;
-      log("<- " + p.id + "/" + m.id + " usage: input=" + (u.input_tokens || 0) + " cache_read=" + (u.cache_read_input_tokens || 0) +
-        " cache_write=" + (u.cache_creation_input_tokens || 0) +
-        (cc ? " (1h " + (cc.ephemeral_1h_input_tokens || 0) + ", 5m " + (cc.ephemeral_5m_input_tokens || 0) + ")" : ""));
+      log("<- " + p.id + "/" + m.id + " usage: input=" + count(u.input_tokens) + " cache_read=" + count(u.cache_read_input_tokens) +
+        " cache_write=" + count(u.cache_creation_input_tokens) +
+        (cc ? " (1h " + count(cc.ephemeral_1h_input_tokens) + ", 5m " + count(cc.ephemeral_5m_input_tokens) + ")" : ""));
     }
     function counted(u) {
       return !!u && typeof u === "object" && !!(u.input_tokens || u.cache_read_input_tokens || u.cache_creation_input_tokens);
@@ -1861,7 +1864,7 @@
           if (body && !retried && !ctx.ended && staleReuse(up, e, answered)) return attempt(true);
           if (res.headersSent || ctx.ended) { ctx.kill(); return; }
           var net = isNetworkError(e);
-          log("forward error: " + (e && e.code ? e.code : "") + " " + (e && e.message ? e.message : String(e)));
+          log("forward error: " + (e && e.code || "unknown"));
           // The CLI retries both connection errors and 5xx itself; a 502 that
           // names the cause reads better in the session than a bare reset.
           sendError(res, 502, "api_error", "claude-desktop-next custom models gateway: " + (net ? "cannot reach " : "error forwarding to ") +
@@ -2167,7 +2170,8 @@
           }
           var next = nextStep(said, text, got.up.statusCode);
           if (!next) break;
-          log(got.up.statusCode + " from " + p.id + " for " + m.id + " -> retry " + next.what + ": " + said.slice(0, 200).replace(/\s+/g, " "));
+          // A refusal can echo a credential, prompt or tool input.
+          log(got.up.statusCode + " from " + p.id + " for " + m.id + " -> retry " + next.what);
           next.request.proven = Object.assign({}, now.proven);
           last = { said: said, same: same, request: now, options: next.options };
           now = next.request;
@@ -2182,12 +2186,11 @@
           if (!err) err = await readError(up);
           if (err.tooLarge) return tooLarge();
           var t2 = err.buf.toString("utf8");
-          log("<- " + p.id + "/" + m.id + " HTTP " + status + " " + t2.slice(0, 300));
+          log("<- " + p.id + "/" + m.id + " HTTP " + status);
           // A provider 401/403 must not reach the CLI as such: it would take it
           // for its own OAuth token expiring (and the app for its login gone).
-          // The provider's own words go to the log line above only: quoted
-          // here they would read as the user's Claude login failing (see
-          // LOGIN_FAILURE_TRIGGERS), and so would the status number.
+          // Retain only the HTTP status locally. Preserve the CLI's usual
+          // error handling without quoting a provider's sign-in message.
           if (status === 401 || status === 403) {
             if (isCount) {
               // The context gauge asks often: a local estimate, and the
@@ -2202,7 +2205,7 @@
             var part = !native && status === 403 ? refusedParameter(errorMessage(t2)) : null;
             if (part !== null) {
               return sendError(res, 400, "invalid_request_error", "claude-desktop-next custom models: provider \"" + p.id + "\" refused the request: " +
-                (!part || LOGIN_FAILURE_PROSE.test(part) || readsAsLoginFailure(part) ? "a parameter is not allowed (see logs/custom-models.log)" : "parameter '" + part + "' is not allowed"), { "x-should-retry": "false" });
+                (!part || LOGIN_FAILURE_PROSE.test(part) || readsAsLoginFailure(part) ? "a parameter is not allowed" : "parameter '" + part + "' is not allowed"), { "x-should-retry": "false" });
             }
             return sendError(res, 400, "invalid_request_error", keyless ? keylessRefusedText(p.id) : keyRefusedText(p.id), { "x-should-retry": "false" });
           }
@@ -2210,7 +2213,7 @@
           // is said in our words too.
           if (readsAsLoginFailure(t2)) {
             return sendError(res, 400, "invalid_request_error", "claude-desktop-next custom models: provider \"" + p.id +
-              "\" answered with an error (HTTP " + status + ") whose text is in logs/custom-models.log - check the provider in Settings > Extra > Models",
+              "\" answered with an error (HTTP " + status + ") - check the provider in Settings > Extra > Models",
               { "x-should-retry": "false" });
           }
           if (status === 400 || status === 413) {
@@ -2251,14 +2254,14 @@
         if (ctx.ended) return;
         if (res.headersSent) { ctx.kill(); return; }
         if (isNetworkError(e)) {
-          log("<- " + p.id + "/" + m.id + " cannot reach the provider: " + e.code + " " + e.message);
+          log("<- " + p.id + "/" + m.id + " cannot reach the provider: " + e.code);
           return sendError(res, 502, "api_error", "claude-desktop-next custom models: cannot reach provider \"" + p.id + "\" (" +
             e.code + ")", { "x-should-retry": "true" });
         }
         // A configuration error (a key or header with a line break, ...): a
         // retry cannot fix it. The message names the header, never its value.
         st.refused++;
-        log("<- " + p.id + "/" + m.id + " request not sent: " + (e && e.code ? e.code + " " : "") + (e && e.message ? e.message : String(e)));
+        log("<- " + p.id + "/" + m.id + " request not sent: " + (e && e.code || "configuration error"));
         sendError(res, 400, "invalid_request_error", "claude-desktop-next custom models: the request to provider \"" + p.id +
           "\" could not be sent (" + (e && e.code ? e.code : "error") + ": " + String(e && e.message || "").slice(0, 200) +
           ") - check its settings in Settings > Extra > Models", { "x-should-retry": "false" });
@@ -2316,7 +2319,7 @@
         var de = entryOf(objectEntries(info.text, 0), "diagnostics").e;
         var pe = de ? entryOf(objectEntries(info.text, de.vs), "previous_message_id").e : null;
         if (!pe) throw new Error("previous_message_id not found in the raw body");
-        log("previous_message_id " + d.previous_message_id.slice(0, 24) + " is not Anthropic's -> sent as null (model " + body.model + ")");
+        log("foreign previous_message_id sent as null");
         edits.push({ vs: pe.vs, ve: pe.ve, raw: "null" });
       }
       var ids = foreignIdEdits(info.text, body);

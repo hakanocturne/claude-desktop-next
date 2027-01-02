@@ -68,7 +68,8 @@ try {
     "[OK] custom models: rcGate() guards the Remote Control transition before whyUnavailable() (1 match)",
     "[OK] custom models: turnEnded() called at the start of markIdleAndNotify() (1 match)",
     "[OK] custom models: turnResult() called at every top-level result of the session's own query (1 match)",
-    "[OK] custom models: rcCommand() called at the start of handleRemoteControlCommand() (1 match)"]) {
+    "[OK] custom models: rcCommand() called at the start of handleRemoteControlCommand() (1 match)",
+    "[OK] custom models: claimSpare() checks the process route (1 match)"]) {
     ok(first.out.includes(line), "first run reports: " + line);
   }
   ok(!/already|\[FAIL\]/.test(first.out), "a first run reports nothing as already present and nothing failed");
@@ -87,7 +88,7 @@ try {
   // --- idempotent ------------------------------------------------------------
   const second = patch(first.text);
   ok(second.status === 0 && second.text === first.text, "a second run changes nothing (exit " + second.status + ")");
-  ok(count(second.out, "(idempotent)") === 12, "and reports the twelve sub-patches as already present: " + count(second.out, "(idempotent)"));
+  ok(count(second.out, "(idempotent)") === 13, "and reports the thirteen sub-patches as already present: " + count(second.out, "(idempotent)"));
 
   // --- A: the gateway is defined before the main module uses it ----------------
   const index = out[0].text;
@@ -271,6 +272,9 @@ try {
     "L: handleRemoteControlCommand() reshaped": staged.replace(/async handleRemoteControlCommand\(e,n\)\{if\(/, "async handleRemoteControlCommand(e,n){if(0||"),
     "K: the result handler no longer runs before the Remote Control step": staged.replace(".turnResultHandler().handleResultMessage(", ".turnResultHandlerX().handleResultMessage("),
     "K: raiseOwedLapseNotice() called elsewhere too": staged + "\n;class Zk{q(e){this.deps.remoteControlLifecycle().raiseOwedLapseNotice(e)}}\n",
+    "M: the fallback from a spare changed": staged.replace('("not_claimable","launcher")', '("not_claimable","renamed")'),
+    "M: a second claim method appeared": staged + "\n;class Zm{async claimSpare(a,b){}}",
+    "M: a damaged guard is never accepted": first.text.replace("?.needsFreshProcess(", "?.needsFreshProcess(bad,"),
     // B: a third caller of buildSessionEnv (which flag would it pass?).
     "B: a third caller of buildSessionEnv": staged + "\n;class Zb{async q(n,c){await this.deps.buildSessionEnv(n,c,!0,{})}}\n"
   };
@@ -459,7 +463,7 @@ try {
     function profile(opts) {
       const dir = fs.mkdtempSync(path.join("/tmp", "cdb-rc-prof-"));
       homes.push(dir);
-      fs.writeFileSync(path.join(dir, "claude-desktop-extra.json"), JSON.stringify({ customModels: Object.assign({ enabled: opts.on !== false,
+      fs.writeFileSync(path.join(dir, "claude-desktop-extra.json"), JSON.stringify({ customModels: Object.assign({ enabled: opts.on !== false, directClaude: false,
         providers: [{ id: "deepseek", baseUrl: "https://api.deepseek.com/anthropic", apiKey: "sk-test-1234567890",
           models: [{ id: "deepseek-flash", name: "DeepSeek Flash" }] }] }, opts.prefer ? { preferRemoteControl: true } : {}) }));
       return dir;
@@ -572,7 +576,7 @@ try {
       ok(fnOf(r0.api, "switchoverPending")(r0.s.sessionId) === false && r0.s.remoteControlUserEnabled === true,
          "rc idle: the pending flag is gone, upstream recorded the user's wish");
       ok(r0.log.stopWhy === "model_restart", "rc idle: the restart is upstream's model restart path (reason model_restart): " + r0.log.stopWhy);
-      ok(r0.diag.some((l) => /\[custom-models\] rc: Remote Control on for local_rc_1 \(user pass\)/.test(l)), "rc idle: the hook logs one line on entry");
+      ok(r0.diag.some((l) => /\[custom-models\] rc: Remote Control on \(user pass\)/.test(l)) && !r0.diag.some(l => l.includes("local_rc_1")), "rc idle: the entry log omits session ids");
     }
 
     // A running turn: deferred, then switched at the turn's end without a second question.

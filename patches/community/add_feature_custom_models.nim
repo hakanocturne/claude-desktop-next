@@ -46,8 +46,8 @@
 #      appendSystemPrompt,...,agents:this.initConfig?.agents,...}`, in a
 #      code-split chunk) through `agents()` / `appendSystemPrompt()` of the
 #      main module. Those are the Agent SDK's programmatic sub-agent
-#      definitions and system-prompt suffix: one sub-agent type per custom
-#      model and one line that tells Claude the models exist. That request
+#      definitions and system-prompt suffix. Both are opt-in on Linux,
+#      independently of the route and of each other. That request
 #      belongs to the Agent SDK's generic Query, which every SDK session
 #      goes through (Cowork, Dispatch, SSH...), so the query's transport is
 #      passed along: its options.env is the env copy the CLI was spawned
@@ -70,9 +70,9 @@
 #      before the transport spawns the CLI and is held by the transport alone
 #      (`new X({...,env:I,...})`, asserted here), so no upstream reader of the
 #      session env ever sees what is added to it. spawnEnv() touches only a
-#      copy that carries B's marker: it removes the marker and, while the
-#      feature is on, the gateway listens and no other gateway is in the env,
-#      adds what the gateway's env() returns (unix transport:
+#      copy that carries B's marker. Default Linux subscription launches
+#      remove the marker and stay direct. A custom launch, or mixed routing
+#      with a live forwarder, adds the gateway's env() (unix transport:
 #      ANTHROPIC_UNIX_SOCKET, ANTHROPIC_BASE_URL=http://cm-gateway.invalid,
 #      _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL=1), the model slots and
 #      CLAUDE_CODE_MAX_CONTEXT_TOKENS. A query that is NOT routed and names a
@@ -114,6 +114,8 @@
 #      handleRemoteControlCommand(), the entry of every Remote Control pass:
 #      an off pass cancels a switch that waits for its turn's end (which
 #      shows upstream's "connecting" state meanwhile) at once.
+#   M. Use claimSpare's existing cold start path if a prewarmed process
+#      cannot be safely reused with the new session's model or route.
 #
 # Break risk: VERY LOW for A (stable "use strict"; anchor). LOW for B - a
 # method name and a property name with an exact-count check; if upstream
@@ -777,7 +779,46 @@ proc commandEndSites(s: string): seq[int] =
         s[m.group(5)] == n:
       result.add m.boundaries.a
 
-const EXPECTED_PATCHES = 12 # A, B, C, D, E, F, G, H, I, J, K, L
+# M. Verify the rejection path, the boot options and the actual claim in
+# the same method. A moved claim must not silently bypass the spawn guard.
+const SPARE_HOOK = "globalThis.__cdbCustomModels?.needsFreshProcess("
+
+proc spareSite(s: string): tuple[at: int, call: string] =
+  let heads = s.reAll(re2"""async claimSpare\(([\w$]+),([\w$]+)\)\{""")
+  if heads.len != 1:
+    return
+  let h = heads[0]
+  let record = s[h.group(0)]
+  let request = s[h.group(1)]
+  let start = h.boundaries.b + 1
+  let body = s[start ..< min(start + 3200, s.len)]
+  let gates = body.reAll(
+    re2"""if\(([\w$]+)\.throughLauncher\)return ([\w$]+)\("not_claimable","launcher"\);"""
+  )
+  if gates.len != 1:
+    return
+  let gate = gates[0]
+  let miss = body[gate.group(1)]
+  let claim = body.find(".claim({prompt:" & request & ".inputStream,options:")
+  if body[gate.group(0)] != request or claim <= gate.boundaries.b or
+      body.find(record & ".target.current=" & request & ".sdkOptions;") notin
+        gate.boundaries.b .. claim or
+      body.find("bootModel:" & record & ".bootModel,bootEnv:", claim) < 0:
+    return
+  let call =
+    "if(" & SPARE_HOOK & record & "," & request & ".sdkOptions))return " & miss &
+    "(\"not_claimable\",\"model route\");"
+  let at = start + gate.boundaries.b + 1
+  let after = at + (if s.continuesWith(call, at): call.len else: 0)
+  if s.continuesWith("let ", after) and
+      s.find("=" & request & ".sdkOptions.cwd??\"\"", after, after + 80) != -1:
+    return (at, call)
+
+proc spareGuarded(s: string): bool =
+  let site = spareSite(s)
+  site.at > 0 and s.count(SPARE_HOOK) == 1 and s.continuesWith(site.call, site.at)
+
+const EXPECTED_PATCHES = 13 # A through M
 
 proc buildInjection(): string =
   if GATEWAY_DEF == "":
@@ -791,19 +832,20 @@ proc buildInjection(): string =
 
 proc mainInjected(s: string): bool =
   ## A's end state: both halves present.
-  MARKER in s and GATEWAY_DEF != "" and GATEWAY_DEF in s
+  MARKER in s and GATEWAY_DEF != "" and GATEWAY_DEF in s and GATEWAY_JS in s and
+    MAIN_JS in s
 
 proc apply*(input: string): string =
   result = input
   var patchesApplied = 0
 
   # A. gateway + main module injection. Idempotency: positive end-state
-  # (Rule 6) - both halves, the gateway by its defining line.
+  # (Rule 6) - require the current version of both modules.
   if mainInjected(result):
     echo "  [OK] custom models: gateway and main module already present (idempotent)"
     inc patchesApplied
   elif MARKER in result:
-    echo "  [FAIL] custom models: main module present without the gateway module - re-audit"
+    echo "  [FAIL] custom models: incomplete or stale modules - re-audit"
   else:
     let injection = buildInjection()
     let strictPrefix = "\"use strict\";"
@@ -1302,7 +1344,24 @@ proc apply*(input: string): string =
         echo "  [OK] custom models: rcCommand() called at the start of handleRemoteControlCommand() (1 match)"
         inc patchesApplied
 
-  if patchesApplied < EXPECTED_PATCHES:
+  block patchM:
+    let site = spareSite(result)
+    if site.at <= 0:
+      echo "  [FAIL] custom models: claimSpare() boot or fallback path changed"
+    elif spareGuarded(result):
+      echo "  [OK] custom models: spare route guard already present (idempotent)"
+      inc patchesApplied
+    elif SPARE_HOOK in result:
+      echo "  [FAIL] custom models: misplaced or duplicate spare route guard"
+    else:
+      result.insert(site.call, site.at)
+      if spareGuarded(result):
+        echo "  [OK] custom models: claimSpare() checks the process route (1 match)"
+        inc patchesApplied
+      else:
+        echo "  [FAIL] custom models: spare route guard missing after insertion"
+
+  if patchesApplied != EXPECTED_PATCHES:
     echo "  [FAIL] Only " & $patchesApplied & "/" & $EXPECTED_PATCHES &
       " patches applied"
     quit(1)
@@ -1331,7 +1390,7 @@ when isMainModule:
         turnEndSites(output).len != 1 or
         output.count("globalThis.__cdbCustomModels.rcGate)") != 1 or
         output.count("globalThis.__cdbCustomModels.turnResult)") != 1 or
-        commandEndSites(output).len != 1:
+        commandEndSites(output).len != 1 or not spareGuarded(output):
       echo "  [FAIL] No changes made and injection is absent"
       quit(1)
     echo "  [OK] Already applied (no changes needed)"
