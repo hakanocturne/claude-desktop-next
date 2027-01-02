@@ -65,7 +65,8 @@ linux/fix_cowork_device_icon_web: \
 linux/fix_quick_write_hud_host: ../js/quick_write_hud_host.js
 linux/fix_quick_write_settings_icon: \
   ../js/quick_write_settings_icon_main.js \
-  ../js/quick_write_settings_icon_page.js
+  ../js/quick_write_settings_icon_page.js \
+  ../js/quick_write_settings_zh.json
 
 community/add_feature_autofix_merge_ready: ../js/autofix_merge_ready.js
 community/add_feature_cu_escape_abort: ../js/cu_esc_watch.js

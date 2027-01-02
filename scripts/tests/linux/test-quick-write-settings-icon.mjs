@@ -39,7 +39,8 @@ import { ROOT, Skip, findChromium, dumpDom, readProbe, reporter, runSuite } from
 
 const KEEP = process.argv.includes("--keep");
 const src = (f) => readFileSync(join(ROOT, "js", f), "utf8");
-const PAGE_JS = src("quick_write_settings_icon_page.js");
+const TEMPLATE = src("quick_write_settings_icon_page.js");
+const PAGE_JS = TEMPLATE.replace('"__CDB_QW_ZH__"', () => src("quick_write_settings_zh.json"));
 const MAIN_JS = src("quick_write_settings_icon_main.js");
 const BIN = join(ROOT, "patches/linux/fix_quick_write_settings_icon");
 const nodeRequire = createRequire(import.meta.url);
@@ -663,7 +664,7 @@ await runSuite(async () => {
 
   // ---------------------------------------------------------------- [main]
   r.section("[main] injection");
-  r.ok(/^[\x00-\x7f]*$/.test(PAGE_JS), "the page module is ASCII");
+  r.ok(/^[\x00-\x7f]*$/.test(TEMPLATE), "the page template is ASCII");
   const real = rig().raw;
   const used = [...new Set([...PAGE_JS.matchAll(/\bapi\.(\w+)/g)].map((m) => m[1]))];
   r.ok(used.length === 7 && used.every((k) => typeof real[k] === "function"), "every bridge method the page calls exists: " + used.join(", "));
@@ -713,7 +714,7 @@ await runSuite(async () => {
   const chromium = findChromium();
   if (!chromium) throw new Skip("no chromium/chrome on this machine");
   const html = `<!doctype html><meta charset="utf-8"><body><pre id="out"></pre><script>
-var SRC = ${JSON.stringify(PAGE_JS).replace(/<\//g, "<\\/")}, CSS = ${JSON.stringify(CSS)}, V = ${JSON.stringify(views).replace(/</g, "\\u003c")}, CMD = ${JSON.stringify(CMD).replace(/</g, "\\u003c")};
+var QW_ZH = ${JSON.stringify(src("quick_write_settings_zh.json"))};\nvar SRC = ${JSON.stringify(PAGE_JS).replace(/<\//g, "<\\/")}, CSS = ${JSON.stringify(CSS)}, V = ${JSON.stringify(views).replace(/</g, "\\u003c")}, CMD = ${JSON.stringify(CMD).replace(/</g, "\\u003c")};
 (${pageMain.toString()})();
 </script></body>`;
   const file = join(out, "page.html");
@@ -913,6 +914,21 @@ function pageMain() {
     t = await scene(V.sway); t.head().click();
     ok(!t.d.querySelector('[role="radiogroup"]') && /nothing to choose/.test(t.panel().textContent), "one version only: no control, one sentence why");
     // --- own hold keys: to their page, and back to the menu here
+    const notes = Object.keys(JSON.parse(QW_ZH)).filter(k => /^(While you hold a function key|Above a fullscreen app niri|A click on the Quick write bar|niri reads its configuration|If Ctrl, Shift or Alt is your Quick write key|A shortcut that another app registered itself|In apps that run through XWayland)/.test(k));
+    ok(notes.length === 7, "all niri bridge notes have translations");
+    t = await scene({ ...V.ownKey, desktop: "niri", lines: notes, resets: ["dictate", "talk", "card"] });
+    t.d.documentElement.lang = "zh-CN"; await sleep(150);
+    t.head().click();
+    ok(t.head().textContent.includes("扩展") && t.panel().textContent.includes("niri (Wayland) 上的快速写作") &&
+       !!t.btn("听写使用此处设置的按键") && !!t.btn("更改快速写作按键"), "localized niri heading and shortcut controls");
+    t.btn("显示全部").click();
+    ok(!/While you hold|Quick write|on this desktop/.test(t.panel().textContent) &&
+       t.panel().textContent.includes("XWayland"), "expanded notes use Simplified Chinese");
+    t.d.documentElement.lang = "zh-Hant"; await sleep(150);
+    ok(t.panel().textContent.includes("快速寫作") && !!t.btn("收合") && !!t.btn("語音使用這裡設定的按鍵"),
+      "language changes update an open panel in place");
+    t.d.documentElement.lang = "en"; await sleep(150);
+    ok(t.panel().textContent.includes("niri reads its configuration") && !!t.btn("Show less"), "English returns without closing the panel");
     t = await scene(V.ownKey); t.head().click();
     t.btn("Change the Quick write keys").click();
     ok(t.opened.join() === "shortcuts", "the button opens Settings > Extra > Custom Shortcuts");

@@ -25,10 +25,22 @@
 #
 # Idempotency: a rerun requires the exact current injection to be present once.
 
-import std/[os, strutils]
+import std/[json, os, strutils]
 
 const MAIN_JS = staticRead("../../js/quick_write_settings_icon_main.js")
-const PAGE_JS = staticRead("../../js/quick_write_settings_icon_page.js")
+const PAGE_TEMPLATE = staticRead("../../js/quick_write_settings_icon_page.js")
+const ZH = staticRead("../../js/quick_write_settings_zh.json")
+const SLOT = "\"__CDB_QW_ZH__\""
+static:
+  doAssert PAGE_TEMPLATE.count(SLOT) == 1
+  let entries = parseJson(ZH)
+  doAssert entries.hasKey("Quick write") and entries.hasKey("Show all")
+  for key, pair in entries:
+    doAssert pair.kind == JArray and pair.len == 2, "need both Chinese variants for " & key
+    for value in pair:
+      doAssert value.kind == JString and value.getStr.len > 0, "empty label for " & key
+
+const PAGE_JS = PAGE_TEMPLATE.replace(SLOT, ZH)
 const MARKER = "/*__CDB_QUICK_WRITE_ICON__*/"
 const PLACEHOLDER = "\"__CDB_QUICK_WRITE_ICON_PAGE_SRC__\""
 const STRICT = "\"use strict\";"
@@ -43,7 +55,7 @@ proc escapeJs(s: string): string =
 proc injection(): string =
   if MAIN_JS.count(PLACEHOLDER) != 1 or MAIN_JS.count(MARKER) != 1:
     raise newException(ValueError, "main module lost its placeholder or marker")
-  for c in PAGE_JS:
+  for c in PAGE_TEMPLATE:
     if ord(c) > 127:
       raise newException(ValueError, "page module must be ASCII")
   MAIN_JS.replace(PLACEHOLDER, "\"" & escapeJs(PAGE_JS) & "\"")

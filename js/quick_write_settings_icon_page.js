@@ -65,6 +65,59 @@
   var PREF = { sableOtterDictateHold: "dictate", sableOtterTalkHold: "talk", sableOtterCardHold: "card" };
   var ROLES = ["dictate", "talk", "card"];
   var ROLE_NAMES = { dictate: "Dictate", talk: "Speak", card: "Type" };
+  var ZH = "__CDB_QW_ZH__";
+  function language() {
+    var lang = (document.documentElement.lang || navigator.language || "").replace(/_/g, "-");
+    return !/^zh(?:-|$)/i.test(lang) ? -1 : /^zh-(Hant|TW|HK|MO)(?:-|$)/i.test(lang) ? 1 : 0;
+  }
+  var locale = language();
+  function word(key, fields) {
+    var text = locale >= 0 && Object.hasOwn(ZH, key) ? ZH[key][locale] : key;
+    return fields ? text.replace(/\{(\w+)\}/g, function (m, k) { return Object.hasOwn(fields, k) ? fields[k] : m; }) : text;
+  }
+  // Keep commands, key names and unknown helper diagnostics literal. The
+  // status IPC remains language-neutral so the control logic never parses UI copy.
+  function translate(text) {
+    if (locale < 0 || !text) return text;
+    if (Object.hasOwn(ZH, text)) return word(text);
+    var m;
+    if ((m = /^(Dictate|Speak|Type): use the key chosen here$/.exec(text)))
+      return word("{role}: use the key chosen here", { role: word(m[1]) });
+    if ((m = /^Extra: note on the (Dictate|Speak|Type) key$/.exec(text)))
+      return word("Extra: note on the {role} key", { role: word(m[1]) });
+    if ((m = /^(\d+) steps needed$/.exec(text))) return word("{count} steps needed", { count: m[1] });
+    if ((m = /^Quick write on (.+)$/.exec(text)) && !m[1].startsWith("this desktop"))
+      return word("Quick write on {desktop}", { desktop: m[1] });
+    if ((m = /^(.+) \(default\)$/.exec(text))) return word("{version} (default)", { version: m[1] });
+    if ((m = /^(This menu has no effect here\. |Only Off has an effect in this menu here\. )(.+)$/.exec(text))) {
+      var which = /^(Dictate|Speak|Type) is on (.+?) \((hold it|press to start, press again to stop)\)\. (.+)$/.exec(m[2]);
+      return word(m[1]) + (which ? word("{role} uses {key}.", { role: word(which[1]), key: which[2] }) +
+        word(which[3] === "hold it" ? "Hold to use." : "Press once to start and again to stop.") + word(which[4]) : word(m[2]));
+    }
+    if ((m = /^(.+) is already used\.$/.exec(text))) return word("{key} is already used.", { key: m[1] });
+    if ((m = /^(.+) has not given Quick write its keys yet, so none of them works\. If it has a window open that asks for them, answer it\.$/.exec(text)))
+      return word("{desktop} is waiting for shortcut approval.", { desktop: m[1] });
+    if ((m = /^(.*?)(?: )?Not applied yet: nothing runs until Claude restarts\.$/.exec(text)))
+      return word(m[1]) + word("No version runs before restart.");
+    if ((m = /^(Last problem|This could not be saved|This could not be changed): (.+)$/.exec(text)))
+      return word(m[1]) + "\uff1a" + word(m[2]);
+    if ((m = /^Your own key (.+) is used instead of this one\. Off still turns the mode off\.$/.exec(text)))
+      return word("Using {key} instead. Off still disables this mode.", { key: m[1] });
+    if ((m = /^(.+) is used instead of this one here\. Off still turns the mode off\. (.+)$/.exec(text)))
+      return word("Using {key} instead. Off still disables this mode.", { key: m[1] }) + word(m[2]);
+    if ((m = /^(Dictate|Speak|Type) key does not work: (.+)$/.exec(text)))
+      return word("Key unavailable for {role}", { role: word(m[1]) }) + "\uff1a" + word(m[2]);
+    if ((m = /^Quick write on this desktop is provided by Claude Desktop Next, not by Anthropic\. Anthropic's version supports GNOME Shell 46 to 50 and this is (.+), so there is nothing to choose\.$/.exec(text)))
+      return word("Next provides Quick write on GNOME {version}.", { version: m[1] });
+    if ((m = /^Waiting for (.+) to set the keys\.$/.exec(text))) return word("Waiting for {desktop} to set keys.", { desktop: m[1] });
+    if ((m = /^(.*?)(?: )?Not applied yet: (.+)'s version is used until Claude restarts\.$/.exec(text)))
+      return word(m[1]) + word("Using {version} until restart.", { version: m[2] });
+    if ((m = /^(.*) Not applied yet\.$/.exec(text))) return translate(m[1]) + word("Not applied yet.");
+    if ((m = /^Done\. (.+)$/.exec(text))) return word("Done.") + word(m[1]);
+    if ((m = /^(Quick write is off: |Quick write will be off after the restart: |This key does not work here: )(.+)$/.exec(text)))
+      return word(m[1]) + translate(m[2]);
+    return text;
+  }
   var MAX_HOPS = 60;
   var DEBOUNCE_MS = 60;
   var POLL_MS = 3000;    // only while the section is on screen
@@ -81,7 +134,7 @@
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
-    if (text !== undefined) n.textContent = String(text);
+    if (text !== undefined) n.textContent = tag === "code" ? String(text) : translate(String(text));
     return n;
   }
   function arr(v) { return Array.isArray(v) ? v : []; }
@@ -234,6 +287,16 @@
       return null;
     }
     if (!b) b = marks[key] = makeMark(key);
+    tipText = translate(tipText);
+    if (key === "head" && locale >= 0) {
+      var about = view.route ? "Choose who provides Quick write on this desktop"
+        : view.rollout ? "Switch on Quick write for this desktop" : "What is different on this desktop";
+      label = (view.attention ? translate(view.attention) + " " : "") + word("Extra") + " \u00b7 " + word(about);
+    } else label = translate(label);
+    if (key === "head") {
+      var badge = b.querySelector(".cdb-qw-rainbow");
+      if (badge.textContent !== word("Extra")) badge.textContent = word("Extra");
+    }
     // Not data-tip: claude.ai draws a tooltip of its own for that name.
     if (b.getAttribute("data-cdb-qw-tip") !== tipText) b.setAttribute("data-cdb-qw-tip", tipText);
     if (b.getAttribute("aria-label") !== label) b.setAttribute("aria-label", label);
@@ -246,8 +309,8 @@
   // ---- panel -----------------------------------------------------------------
   function copy(text, box, btn) {
     function done(t) {
-      btn.textContent = t;
-      setTimeout(function () { btn.textContent = "Copy"; }, 2000);
+      btn.textContent = word(t);
+      setTimeout(function () { btn.textContent = word("Copy"); }, 2000);
     }
     function select() {
       try {
@@ -262,13 +325,12 @@
     var steps = arr(view.setup), actions = arr(view.actions), problems = arr(view.problems), help = arr(view.help), lines = arr(view.lines);
     // Everything but the steps counts towards the few lines shown at once.
     var room = Math.max(0, MAX_LINES - (view.intro ? 1 : 0) - problems.length - help.length);
-    var sig = JSON.stringify([view.desktop, view.intro, steps, actions, problems, lines, help, view.recheck, busy, result, showAll, failedStep, view.rollout, switchError, view.route, routeError, view.keysPage, view.resets, keyError]);
+    var sig = JSON.stringify([locale, view.desktop, view.intro, steps, actions, problems, lines, help, view.recheck, busy, result, showAll, failedStep, view.rollout, switchError, view.route, routeError, view.keysPage, view.resets, keyError]);
     if (!panel) {
       panel = el("div", "cdb-qw-panel");
       panel.id = "cdb-qw-panel";
       panel.tabIndex = -1;
       panel.setAttribute("role", "region");
-      panel.setAttribute("aria-label", "Claude Desktop Next: Quick write on this desktop");
       // Inside the open panel Escape closes the panel; anywhere else it is
       // upstream's and closes Settings.
       panel.addEventListener("keydown", function (ev) {
@@ -284,6 +346,7 @@
     }
     if (sig === panelSig) return;
     panelSig = sig;
+    panel.setAttribute("aria-label", word("Claude Desktop Next: Quick write on this desktop"));
     var focused = panel.contains(document.activeElement) ? document.activeElement.getAttribute("data-k") : null;
     panel.textContent = "";
 
@@ -369,7 +432,7 @@
     var btn = el("button", "cdb-qw-btn", "Copy");
     btn.type = "button";
     btn.setAttribute("data-k", key);
-    btn.setAttribute("aria-label", "Copy the command");
+    btn.setAttribute("aria-label", word("Copy the command"));
     btn.addEventListener("click", function () { copy(command, code, btn); });
     row.appendChild(code);
     row.appendChild(btn);
@@ -590,7 +653,9 @@
       t.setAttribute("aria-level", "3");
       own.appendChild(el("div", "cdb-qw-own-t"));
     }
-    var text = String(view.own);
+    var ownTitle = own.querySelector('[role="heading"]');
+    if (ownTitle && ownTitle.textContent !== word("Quick write")) ownTitle.textContent = word("Quick write");
+    var text = translate(String(view.own));
     if (own.children[1].textContent !== text) own.children[1].textContent = text;
     if (first.nextSibling !== own) first.parentNode.insertBefore(own, first.nextSibling);
     return own;
@@ -605,6 +670,8 @@
   }
 
   function apply() {
+    var lang = language();
+    if (locale !== lang) { locale = lang; hideTip(); }
     var title = document.querySelector(TITLE) ? findTitle() : null;
     var sec = title && title.closest("section");
     if (!sec) {
@@ -718,10 +785,11 @@
     if (!t) return;
     watched = t.closest('[role="dialog"]') || t.closest("main") || document.body;
     inner = new MutationObserver(function (records) {
-      if (timer || !foreign(records)) return;
+      if (timer || !records.some(function (r) { return r.type === "attributes"; }) && !foreign(records)) return;
       timer = setTimeout(function () { timer = null; look(); if (watched) safeApply(); }, DEBOUNCE_MS);
     });
     inner.observe(watched, { childList: true, subtree: true });
+    inner.observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
     safeApply();
   }
   function start() {
