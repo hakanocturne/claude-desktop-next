@@ -2,7 +2,7 @@
 
 [文档目录](../README.md) · [English](../en/jira-tracker.md)
 
-在「设置 → 扩展 → 社区功能 → Code」里打开「**Jira 工单跟踪**」。默认关闭，切换后立即生效。点击主窗口 Code 标签页侧边栏的 **Jira**，或在任意标签页按 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>，就能在内容区域打开 Jira Cloud 工单页，查看列表和详情、修改状态，或选择「**发送给代理**」。如果在「**编辑侧边栏**」中取消了固定，可以从「**更多**」里打开。仅支持 Jira Cloud（`*.atlassian.net`），不支持 Jira Server 和 Data Center。
+在「设置 → 扩展 → 社区功能 → Code」里打开「**Jira 工单**」。默认关闭，切换后立即生效。点击主窗口 Code 标签页侧边栏的 **Jira**，或在任意标签页按 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>，就能在内容区域打开 Jira Cloud 工单页，查看列表和详情、修改状态，或选择「**发送给代理**」。如果在「**编辑侧边栏**」中取消了固定，可以从「**更多**」里打开。仅支持 Jira Cloud（`*.atlassian.net`），不支持 Jira Server 和 Data Center。
 
 对应补丁为 [`add_feature_jira_tracker.nim`](../../patches/community/add_feature_jira_tracker.nim)，页面定位依据见 [baseline/JIRA_TRACKER_ANCHORS.md](../../baseline/JIRA_TRACKER_ANCHORS.md)。
 
@@ -23,9 +23,9 @@
    | 移至看板（Scrum） | `POST /rest/agile/1.0/sprint/{id}/issue` | `write:sprint:jira-software`（未验证） |
 
    权限依据为 [Jira Software 看板 API 文档](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/)和上面的权限列表。2026-11-12 的测试中，缺少 `read:issue-details:jira` 和 `read:board-scope.admin:jira-software` 的令牌能查找看板，但读取待办和看板配置时收到 401。
-2. 打开「**Jira 工单跟踪**」，填写站点、Atlassian 邮箱和令牌。粘贴看板或工单链接时，应用会提取 `https://<name>.atlassian.net`。点击「**保存站点、邮箱和令牌**」，再点击「**测试连接**」。
+2. 开启「**Jira 工单**」，点击旁边的「**配置**」。首次开启时会自动打开配置窗口。填写站点、Atlassian 邮箱和令牌。粘贴看板或工单链接时，应用会提取 `https://<name>.atlassian.net`。点击「**保存更改**」。再次打开「**配置**」，点击「**测试连接**」。
 
-   「API 令牌（仅可写入）」旁的 **i** 会按上表的功能分组列出所需权限。悬停或聚焦即可查看，点击可保持展开，方便复制权限名。「**测试连接**」先验证邮箱和令牌并显示令牌类型。经典令牌走站点地址，限定范围的令牌走 `api.atlassian.com`。随后逐项调用接口，最多发出 4 个请求，Scrum 看板最多 5 个。测试内容包括工单搜索、看板与待办（查找看板并读取页面上次选择项目的待办，如无记录则用搜索结果中的第一个项目）、看板列配置，以及 Scrum 看板的活跃冲刺。
+   「API 令牌」旁的 **i** 会按上表的功能分组列出所需权限。悬停或聚焦即可查看，点击可保持展开，方便复制权限名。「**测试连接**」先验证邮箱和令牌并显示令牌类型。经典令牌走站点地址，限定范围的令牌走 `api.atlassian.com`。随后逐项调用接口，最多发出 4 个请求，Scrum 看板最多 5 个。测试内容包括工单搜索、看板与待办（查找看板并读取页面上次选择项目的待办，如无记录则用搜索结果中的第一个项目）、看板列配置，以及 Scrum 看板的活跃冲刺。
 
    每项会显示 OK、Not checked 及原因，或列出可能缺少的权限和仍可使用的功能。Jira 的 401 不说明具体权限，应用根据接口表推断。测试只读，日志只记录请求方法、路径和状态。
 3. 令牌经过系统密钥环加密后保存在当前配置中。没有 GNOME Keyring 或 KWallet 时，设置项会提示并拒绝保存。
@@ -79,7 +79,7 @@
 5. 应用在选定目录中新建一个普通的用户发起的 Code 会话，使用默认权限模式。若该文件夹是至少有一次提交的 Git 仓库，会话会使用独立工作树。
 6. Jira 页面关闭，应用打开新会话，或提示「`Started <KEY> in <folder>`」。
 
-第一条消息来自设置项里的提示词模板。可用占位符为 `{{key}}`、`{{summary}}`、`{{url}}`、`{{type}}`、`{{priority}}` 和 `{{description}}`（Markdown 格式的描述，最多 20,000 个字符）。工单文字作为数据放在 `<ticket>...</ticket>` 内，正文中的 `</ticket>` 会替换为 `</ticket_>`。点击「**重置模板**」恢复默认值。
+在「**配置 Jira → 发送给智能体时的提示词**」中可以编辑首条消息模板。点击「**保存更改**」会保存模板并回到账号设置。可用占位符为 `{{key}}`、`{{summary}}`、`{{url}}`、`{{type}}`、`{{priority}}` 和 `{{description}}`（Markdown 格式的描述，最多 20,000 个字符）。工单文字作为数据放在 `<ticket>...</ticket>` 内，正文中的 `</ticket>` 会替换为 `</ticket_>`。点击「**恢复默认**」即可重置模板。
 
 ## 限制
 

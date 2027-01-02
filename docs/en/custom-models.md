@@ -12,30 +12,46 @@ Step-by-step guides for single gateways and for a local model server are in [the
 
 ## Setup
 
-1. Open **Settings → Extra → Models** and click **Add a provider**. Pick a preset, or enter an id and the provider's base URL yourself, paste the API key and save. A server that needs no key is added with the **Ollama (local)** preset, or with **This endpoint needs no API key** ticked: see [Providers without a key](#providers-without-a-key).
-2. On the provider's card, click **Fetch models** and tick the models you want, or click **Add a model** and type an id.
+1. Open **Settings → Extra → Models** and click **Add a provider**. Pick a preset, or enter an id and the provider's base URL yourself, paste the API key and save. A server that needs no key is added with the **Ollama (local)** preset, or with **This endpoint needs no API key** ticked: see [Providers without a key](#providers-without-a-key). Use **Advanced settings** for the model list URL, request headers and effort levels.
+2. On the provider's card, click **Fetch models** and tick the models you want, or click **Add a model** and type an id. In the model editor, choose **Model capabilities** for reasoning, images, web search and context. Use **Sub-agent settings** for the name, description and prompt. Choose **Done** to return, then add or save the model.
 3. Turn on the **Custom models** switch at the top of the page.
 4. Click **Reload the Code tab**. The new models appear in the picker after the Claude models. After turning the switch off, the picker keeps listing them until you click **Reload the Code tab** (or reload the view).
 
-**test** on a provider card sends a minimal request with the stored key, so a wrong URL or key shows up there rather than in a session. For a provider that needs no key or runs on this computer, a test that succeeded also asks Ollama's `/api/ps` (no key sent) which context the tested model runs with and adds it to the line, for example "Provider ollama answered (qwen3-coder, HTTP 200). Ollama runs it with a context of 131,072 tokens." At 48,000 tokens or less the line is a warning: a Code session's own request is about 47,000 tokens, so raise the context in Ollama (`OLLAMA_CONTEXT_LENGTH=64000` or more, or a model copy made with `PARAMETER num_ctx`); below the model's declared size here it warns that a long session reaches Ollama's limit before the app compacts. When part of the model runs on the CPU the line says how much. A server that is not Ollama leaves the line as it was.
+If the provider has several saved models, select one on its card. Clicking **test** sends a single short Messages request to that model. The provider may charge for it. The result shows the selected model, HTTP status, protocol and elapsed time. A login page or an invalid response prompts you to check the endpoint.
+
+For a provider that needs no key or runs on this computer, a test that succeeded also asks Ollama's `/api/ps` (no key sent) which context the tested model runs with and adds it to the line, for example "Provider ollama answered (qwen3-coder, HTTP 200). Ollama runs it with a context of 131,072 tokens." At 48,000 tokens or less the line is a warning: a Code session's own request is about 47,000 tokens, so raise the context in Ollama (`OLLAMA_CONTEXT_LENGTH=64000` or more, or a model copy made with `PARAMETER num_ctx`); below the model's declared size here it warns that a long session reaches Ollama's limit before the app compacts. When part of the model runs on the CPU the line says how much. A server that is not Ollama leaves the line as it was.
 
 ![Settings → Extra → Models: a provider with one model, the switch at the top, and the web search and small / fast model settings below](../extra/models.png)
 
-The feature is off by default. When it is off, the forwarder is not started, the picker lists nothing extra and every new session behaves exactly as Anthropic ships it.
+Custom models are off by default. New Code processes then skip the local forwarder. Processes started while it was enabled keep their forwarding address until they exit.
+
+### Keeping subscription sessions direct
+
+On Linux, **Start Claude sessions directly** is on by default. Choose a model before starting a local Code session.
+
+| Starting choice | Connection for the new process | Custom settings |
+|---|---|---|
+| Claude or no explicit model | Original subscription connection | No custom instructions, named agents, search or utility model overrides |
+| Custom model | Local forwarder, with a provider chosen per model | Only enabled options apply. Switching back to Claude keeps this process on the forwarder |
+| Another gateway, SSH or Cowork | Existing connection | No Next forwarder |
+
+To start on Claude and switch providers in the same session, turn off direct routing and start a new session. Switching providers can send earlier messages, code and tool results to the next provider. A fallback or environment slot alone cannot divert a subscription launch. Conflicting choices cause a refusal. Desktop starts a fresh process if it cannot reuse a prewarmed one safely.
+
+An upgrade keeps explicit preferences. Missing `directClaude` now means `true`, missing `announce` and per-model `agent` mean `false`. To restore the previous behavior, set `directClaude: false` for mixed routing, `announce: true` for the announcement and `agent: true` on each model you want to expose. The settings page respects hand-edited `.jsonc` values.
 
 Requirements and limits are listed under [Limits](#limits). The one to know first: a Code session has either custom models or Remote Control, never both. Claude Code refuses Remote Control in a session that does not talk to api.anthropic.com directly. Which side a session gets, and how to switch it, is described under [Remote Control](#remote-control).
 
 ## Using custom models from Claude
 
-Pick a custom model in the Code tab like any other. Claude can also use them by itself:
+In a routed Code session you can configure these options separately.
 
-- **Sub-agents.** Every model is also a sub-agent type, named after the model (`DeepSeek Flash` becomes `deepseek-flash`). Claude launches it with `Agent(subagent_type: "deepseek-flash")`.
+- **Subagents.** Enable **Sub-agent type** in a model’s settings to let Claude call it by name, for example `deepseek-flash` for DeepSeek Flash. An `agent` object also opts in.
 - **Workflows.** `agent(prompt, {agentType: "deepseek-flash"})`, or `agent(prompt, {model: "claude-deepseek-flash[1m]"})` to name the model directly.
-- **System prompt.** Every new session gets one line listing the custom models, their sub-agent types and how to launch them. **Tell Claude about custom models** turns it off.
+- **System prompt.** **Tell Claude about custom models** is off by default. When enabled, **Preview added instructions** shows the exact text. Turning it off leaves independently configured agents available.
 
 The Agent tool's own `model` parameter only accepts Anthropic tiers, so Claude reaches a custom model through its sub-agent type.
 
-Three app-wide settings on the Models page send more work to custom models:
+The following settings only affect processes connected to the local forwarder.
 
 | Setting | What runs on it |
 |---|---|
@@ -43,7 +59,7 @@ Three app-wide settings on the Models page send more work to custom models:
 | Small / fast model | The CLI's light background work: WebFetch's page summary and the classifier that runs during a turn. Default: the CLI's own small model. |
 | Default sub-agent model | Sub-agents that name no model: the built-in `general-purpose` and `Plan` types, a workflow `agent()` without a model. `Explore` always keeps the session's model. Default: the session's model. |
 
-Each can also point at another Claude model.
+You can choose another Claude model for search and lightweight tasks. You can also leave the default subagent model to Claude Code.
 
 ## Reference
 
@@ -61,8 +77,9 @@ The same settings can be written by hand under `customModels` in `claude-desktop
   "webSearch": "deepseek-flash",       // model id, claude-<id>, or an Anthropic id
   "smallFastModel": "deepseek-flash",  // same
   "subagentModel": "deepseek-flash",   // same, custom models only
-  "announce": true,                    // the system-prompt line (default: true)
-  "preferRemoteControl": false,        // new sessions on a Claude model start without custom models when the app's "Remote Control on by default" is on (default: false)
+  "directClaude": true,                // leave subscription sessions direct
+  "announce": false,                   // opt in to the model announcement
+  "preferRemoteControl": false,        // applies to mixed routing
   "surfaces": ["ccd", "code"],         // the pickers that list them (default: the Code tab's two)
   "providers": [
     {
@@ -91,7 +108,7 @@ The same settings can be written by hand under `customModels` in `claude-desktop
           "thinking": true,              // false: no effort menu, thinking always off
           "webSearch": true,             // false: the API cannot run Anthropic's web_search tool
           "effortDefault": "max",        // the level preselected in the picker
-          "agent": { "name": "deepseek-flash", "description": "...", "prompt": "..." } // or false
+          "agent": false                 // also accepts true or an object with name, description and prompt
         }
       ]
     }
@@ -149,7 +166,7 @@ The **Ollama (local)** preset uses the base URL `http://localhost:11434` (no `/v
 
 ### Web search and WebFetch
 
-When a session searches the web, the CLI sends a separate request carrying only Anthropic's server-side `web_search` tool. That request goes to a small Anthropic model, or to the session's model, depending on a server-side setting.
+These choices apply only to routed sessions. The CLI sends separate requests with the `web_search` tool. A direct subscription session keeps Claude Code’s original selection.
 
 - **Web search model** sends these requests to the model of your choice: a custom model, or another Claude model. It applies at once, open sessions included. The custom model's endpoint has to run Anthropic's `web_search` tool; DeepSeek's and OpenRouter's do (checked in September 2026).
 - Left unset, a search goes to the small/fast model or to the session's model. If that is a custom model marked `"webSearch": false`, the search is refused with that reason, and the Models page warns about it. Set a web search model to fix it.
@@ -173,7 +190,7 @@ The forwarder knows no list of models. It reads what a refusal is about (the ups
 - **Undone when it does not help.** If the same refusal comes back, the step is taken back and the next one is tried. If none helps, the session gets the provider's error.
 - **Remembered after two requests.** A correction is remembered for a model after it was needed, and cured the same way, on two requests, one after the other (a limit: with the same number both times). Corrections about one request's content or history are never remembered: thinking blocks left out, replaced images, marked tool ids, a cache marker refused for a count or a length, thinking or effort refused next to a sampling parameter such as `temperature` or the size of `max_tokens`, and a form of thinking refused for the messages before it. A request that goes through without the correction clears it before the second one. When a request needed several, one counts once the provider has moved on to another subject or accepted the request; thinking and effort are one subject. So a new model can take a few refused calls on its first two requests, or on four when it minds both a form of thinking and the effort. Thinking and effort are kept separately for requests with and without tools, an effort only for the level that was refused. All of it lasts until the configuration changes or the app restarts.
 
-`logs/custom-models.log` has one line for each step (`400 from <provider> for <model> -> retry with adaptive thinking: <the refusal>`) and one for each thing that is kept (`thinking mode for <provider>/<model>: adaptive (with tools), kept until the routes change`).
+`logs/custom-models.log` records the HTTP status, provider, model and retry strategy. Next omits the refusal text because it may echo request data.
 
 ### What reaches the provider
 
@@ -184,7 +201,7 @@ Some differences between providers and Anthropic are handled locally:
 - A history with thinking blocks signed by Claude is resent without them when the provider refuses it. That belongs to the conversation and is never remembered for the model. Encrypted reasoning (`redacted_thinking`) goes back only to the router that made it (blocks marked `openrouter.reasoning:` to `openrouter.ai`), so OpenRouter's OpenAI, Grok and Gemini models do not have to reason again on every turn; Anthropic's is dropped.
 - `max_tokens` is sent as at least 16. The CLI checks a model it switches to with `max_tokens: 1`, and some upstreams refuse fewer than 16 output tokens (OpenRouter's `meta/muse-spark`), which cancelled the switch. The provider's **test** button sends 16 for the same reason.
 - When the account has server-side threads on, the CLI may send only the end of a conversation. Such a request is refused locally with the error that makes the CLI resend the whole turn.
-- A provider's 401 or 403 reaches the CLI as a 400 in the app's own words: "claude-desktop-next custom models: the key stored for provider "\<id>" was rejected by that provider (an access-denied answer) - replace it in Settings > Extra > Models. The provider's answer is in logs/custom-models.log." For a provider set to need no key it reads "claude-desktop-next custom models: provider "\<id>" refused the request (an access-denied answer) - it is set to need no key; check in Settings > Extra > Models whether it needs one. The provider's answer is in logs/custom-models.log." The provider's own text goes only to `logs/custom-models.log`: quoted to the CLI, words such as `x-api-key` or `authentication_error` make it report the user's Claude sign-in as failed ("Sign in again") and retry. A provider error of another status whose text contains such words is reworded the same way. A native provider's 401 or 403 on `count_tokens` is answered with the local estimate, and that provider is not asked for `count_tokens` again for 60 seconds (or until its key changes).
+- A provider 401 or 403 becomes a 400 with a key or parameter hint, so the CLI does not treat it as a failed subscription sign-in.
 - A prompt that alone is over the model's context is reported to Claude Code as "prompt is too long". When only the prompt plus `max_tokens` is over it, Claude Code gets Anthropic's wording for that and repeats the request with a smaller `max_tokens`.
 - The results of parallel tool calls are sent in the order of the calls. Some models match them by position and mixed them up otherwise.
 - Tool ids go back to the provider as they are. When a model refuses one (Claude and OpenAI models do, for an id of another model that is over 64 characters or has characters other than letters, digits, `_` and `-`), the request is repeated with short ids in their place, the same for the call and its result. A Gemini model always gets the ids with its own thought signature back unchanged. When Gemini refuses a conversation that another model started ("Invalid thought signature."), the request is repeated with that model's tool ids marked to skip the check. Some Gemini models (3.6 Flash, 3 Flash Preview) refuse tool conversations even then.
@@ -206,17 +223,17 @@ What identifies the client, and what else goes with the requests, can be set per
 
 ### The local forwarder
 
-While **Custom models** is on and at least one provider is usable, the app runs a small forwarder inside its own process. Local Code sessions send their model requests to it, and it decides per request:
+Enabling **Custom models** with a usable provider starts an in-process forwarder. By default only local Code processes started on a custom model use it.
 
 - A request for a custom model goes to that model's provider, with the provider's key.
-- Every other request goes on to Anthropic unchanged, with your login. The forwarder passes the login along and never stores or logs it, and a provider never receives it. It always forwards to `https://api.anthropic.com`, never to an address taken from a request.
-- A custom model name never reaches Anthropic. Two different refusals apply:
+- Subscription requests keep the original login and go to the fixed origin `https://api.anthropic.com`. Other providers do not receive those credentials. Switching providers may require converting tool and message IDs from earlier turns. See the exceptions below.
+- The forwarder does not request a subscription model using a custom alias. Names can still appear in system instructions, subagent definitions or conversation content. There are two ways a request can be refused.
   - A session that is not routed (SSH, WSL, Cowork, a session started before the forwarder was ready, another gateway configured, or custom models switched off while a saved session still names a custom model) fails to start or to switch model with "The custom model \<name> cannot run in this session: \<reason>. Start a new session, or switch this one to another model." Switched off, the reason reads "custom models are switched off. Turn them on in Settings -> Extra -> Models, or switch this session to another model." That applies when providers or a history of custom model names exist; an installation that never configured the feature is untouched. This is logged in `claude-patches.log`.
   - A routed session that asks for a model that was removed, or after custom models were switched off, gets the forwarder's own answer: "\<id> is no longer configured (removed, or custom models turned off in Settings > Extra) - pick another model", with a `refused:` line in `custom-models.log`. If the app has lost its list of removed models, an unknown model is refused with "\<id> is neither a configured custom model nor a Claude model (the app lost its list of removed models) - pick another model". A request on the Messages API whose body cannot be read as JSON is refused with "claude-desktop-next custom models: a request on the Messages API could not be read".
 
 On Linux the forwarder listens on a Unix socket that only your user can open (mode 0600, in a 0700 directory). The directory is `$XDG_RUNTIME_DIR/claude-desktop-extra` (with the profile suffix for a named [profile](profiles.md)) when that variable is set, else a directory under the profile's data directory. No network port is opened. (The Windows build of the downstream project uses a loopback port with a per-launch secret instead of a Unix socket.)
 
-With the switch off, the forwarder is not started and new sessions are exactly as upstream. If it was running when you turned the switch off, it keeps serving the sessions that were already open until the app quits: their requests for Claude models keep working, and their custom models are refused.
+With the switch off, the forwarder is not started and new Code processes use the original route. If it was running when you turned the switch off, it keeps serving the sessions that were already open until the app quits: their requests for Claude models keep working, and their custom models are refused.
 
 The Models page shows a status line next to the switch ("On - 1 model from 1 provider in the Code picker"; while the forwarder starts "On - \<what>; they are listed once the local forwarder has started"; when it cannot run "On, but not listed right now - \<what> configured; the note below says why"), and the Community Features row reads "on - \<what>", "on - \<what> (listed once the local forwarder has started)" or "on, but not listed right now - \<what> (\<reason>)". Below it: While the forwarder runs: "While Custom models is on, the Code tab's requests pass through a local forwarder inside this app: requests for these models go to their providers, every other request goes on to Anthropic unchanged." While it starts: "The local forwarder for these models is starting." When it cannot run: "These models are not listed right now: \<reason>." A footer adds "Routing changes (a key, a model, a provider) reach open sessions at once." Under the switch is a second one, **Prefer Remote Control in new sessions** (off by default; see [Remote Control](#remote-control)). Under the switch, whatever its state, the page lists the limits: "Custom models run in local Code sessions on this computer only - not in Chat, SSH, WSL or Cowork sessions. To run Chat and Cowork on your own models, use third-party inference (Extra -> Deployment); it replaces the claude.ai login for this profile." / "A Code session has either custom models or Remote Control. Turning Remote Control on in a session on a Claude model restarts it without custom models; its background shell commands stop. A session on a custom model cannot turn it on." / "Programs started inside a Code session (shell commands, hooks, MCP servers) can reach the local forwarder and use these providers." / "Custom models that are not listed as 1M share one context size per session: the smallest one declared."
 
@@ -224,7 +241,7 @@ If another gateway is configured, no forwarder is started and no custom model is
 
 ### Changes to Anthropic traffic
 
-Besides routing custom-model sessions, the feature changes a few things locally:
+The first two changes affect the local model picker while custom models are enabled. The remaining conversions apply only to routed processes.
 
 - The `/api/bootstrap` response gets the custom picker entries.
 - Choosing a custom model in the picker is saved locally: claude.ai refuses a model id it does not know.
@@ -236,9 +253,9 @@ Requests for Claude models are otherwise passed on unchanged by the forwarder.
 
 ### What applies live
 
-Keys, models, providers, the web search model and the switch apply to open sessions on their next request. The picker updates when the Code tab reloads. The Code tab also refreshes its model list by itself after about ten minutes.
+The forwarder picks up provider, key, model and search changes on the next routed request. Reload the Code tab to refresh the picker.
 
-The sub-agent types, the default sub-agent model, the small/fast model and the system-prompt line are given to a session when it opens, and it keeps them until it ends. A session opened while the feature was off needs reopening.
+The route, agents, lightweight model and instructions are chosen when a Code process starts. Changing preferences does not move an existing process to a different connection.
 
 A session still on a model that was removed, or switched off, is refused with one of the messages in [The local forwarder](#the-local-forwarder), naming the model. A model slot (the sub-agent model or the small/fast model) that points to a model you later remove is refused for the rest of that session; a removed model is never used as the web search model or the small/fast model.
 
@@ -251,8 +268,8 @@ A key only ever goes to the host of the base URL it was saved for. Changing a pr
 The patch, [`add_feature_custom_models.nim`](../../patches/community/add_feature_custom_models.nim), adds these things:
 
 - **Picker.** The Code tab builds its model menu from claude.ai's `/api/bootstrap` response. `js/custom_models_main.js` intercepts that response through the Chrome DevTools Protocol and appends the custom models, in the same shape as Anthropic's entries. Anthropic's own list is left as the server sent it.
-- **Routing.** `js/custom_models_gateway.js` is the [local forwarder](#the-local-forwarder). A local Code session's Claude Code CLI is started with three extra environment variables that point its Messages API requests at the forwarder's socket. They are added to the CLI's own copy of its environment, after the app has decided how that session connects to Claude, so the app treats the session as an ordinary one. Whether a session gets them is decided each time its Claude Code starts: a session for which [Remote Control](#remote-control) is wanted starts without them (and without custom models), and an app restart, a reopened session or a model restart decides again.
-- **Sub-agents.** The sub-agent types and the system-prompt line are added to the `initialize` request the app sends each new session.
+- **Routing.** Only routed processes receive the [forwarder](#the-local-forwarder) address and model overrides. An incompatible prewarmed process falls back to a fresh start.
+- **Agents and instructions.** Routed sessions read both preferences independently at initialization. Direct sessions keep the original `initialize` fields.
 - **A guard.** A custom model can only be the model of a session that is routed. A switch to a custom model in a session that is not routed is refused; in a session that runs without custom models for Remote Control the refusal names Remote Control.
 - **Remote Control.** The route decision at every session start, and the restart when Remote Control is turned on in a running session (see [Remote Control](#remote-control)).
 
@@ -260,24 +277,24 @@ SSH and WSL sessions start without any of this, since their CLI runs on another 
 
 ### Remote Control
 
-Claude Code refuses Remote Control in a session that does not talk to api.anthropic.com directly. That is Claude Code's rule, and a session with custom models talks to the forwarder. So a Code session has either custom models or Remote Control, decided when its Claude Code starts. First match wins:
+A direct subscription process follows Desktop’s Remote Control flow. Custom models require the forwarder and Claude Code requires a direct connection for Remote Control. With **Start Claude sessions directly** off, these rules apply in order.
 
 1. A session that starts on a custom model keeps custom models. Remote Control cannot be turned on in it.
 2. A session started for Remote Control from the phone or claude.ai, or whose user asked for Remote Control (the toggle, the choice at the start, or it was on when the session was last open), runs without custom models.
 3. With **Prefer Remote Control in new sessions** on and the app's own "Remote Control on by default" setting on, new sessions on a Claude model start without custom models. Scheduled tasks are left as they are, as upstream does not connect them by default either.
-4. Every other session runs with custom models, including scheduled tasks and prewarmed spare processes (which have no session yet).
+4. Other sessions use the forwarder. Incompatible spares are discarded before the session starts.
 
 The decision is taken each time a session's Claude Code starts, so an open session on a Claude model follows a changed switch the next time its Claude Code starts.
 
-**Prefer Remote Control in new sessions** is off by default (config key `preferRemoteControl`, lockable in `claude-desktop-extra.jsonc` like the other options). Its caption on the page: "A Code session has either custom models or Remote Control. With this on and the app's own \"Remote Control on by default\" setting, new sessions on a Claude model start without custom models, so that Remote Control can connect. Sessions you start on a custom model keep custom models." The app's own resolver can still decline Remote Control for such a session (an excluded folder, a project that has it off, a ban, signed out). With it off, the app's "Remote Control on by default" setting changes nothing for sessions with custom models.
+**Prefer Remote Control in new sessions** is visible in mixed mode and defaults to off. Its key is `preferRemoteControl`.
 
 **Turning Remote Control on in a running session** (the toggle, `/remote-control`, or a remote client attaching):
 
-- On a Claude model, the session restarts without custom models, then Remote Control connects. The conversation is kept; the session's background shell commands stop (the app's usual restart behavior). During a running turn this happens when the turn has ended. The transcript says what happened: after the restart, "Remote Control is on. This session was restarted without custom models: custom models and custom sub-agents are not available in it while Remote Control is on. Background shell commands of this session were stopped."; while a turn runs, a caption line "Remote Control turns on when this turn has ended. The session then restarts without custom models." The switch is checked at every result of the session's turn, however the turn ends (finished, stopped or failed). Until then the toggle shows Remote Control as connecting (on position, dimmed, with a spinner); the page does not act on clicks in that state, so the wait cannot be cancelled from the toggle: turn Remote Control off afterwards. An "off" that reaches the app another way (organization policy, sign-out, the session's own tool, a remote client) cancels the wait at once, and so does the session's Claude Code ending or starting again. Typing `/remote-control` again while it waits is a fresh attempt.
+- A routed session currently on Claude restarts its Code process after the turn and attempts to connect directly. The conversation stays available, but background shell commands stop. Direct sessions skip this step.
 - On a custom model, nothing is restarted. The session shows a notice that names the model and says to switch to a Claude model and turn Remote Control on again.
 - If the restart does not work, or takes longer than 60 s (the app's own bound for a Remote Control request to Claude Code), Remote Control stays off and the transcript says "Remote Control could not be turned on: this session could not be restarted without custom models (\<reason>). Start a new session and turn Remote Control on there." The wish is taken back and the session keeps custom models. A new toggle tries once more.
 
-A session that starts without custom models because Remote Control was asked for in it, or because it was started from the phone or claude.ai, says so once per app run at its first turn's end: "This session runs without custom models so that Remote Control can connect. Custom models and custom sub-agents are not available in it while Remote Control is on for this session." Sessions that start this way through the switch above get the notices above instead; side chats and forks of a session are never started without custom models.
+Mixed mode can add an explanatory notice to a session started for Remote Control. Default direct subscription sessions skip that notice.
 
 Turning Remote Control off leaves the process as it is. The side is decided again the next time the session's Claude Code starts.
 
@@ -288,7 +305,7 @@ With Custom models off none of this runs and the app behaves as upstream's.
 Lines to look for in `logs/claude-patches.log` (`[custom-models]`):
 
 - `session env: marked: Remote Control is wanted for this session (rule N: ...)` and `spawn: not routed - Remote Control is wanted for this session (rule N: ...)`: the session started without custom models, with the reason. `spawn: routed through the local forwarder` is the other side; `... the session starts on <model>, a custom model (rule 1); Remote Control is not available in it` is a session that kept custom models although Remote Control was wanted.
-- `rc: Remote Control on for <id> (<kind> pass)`: Remote Control was asked for in that session. The lines after it follow the switch: `restarting its Claude Code without custom models`, `restarted without custom models - Remote Control is turned on now`, `busy - switched to Remote Control when its turn has ended` (with `(asked again: a fresh attempt)` on a second toggle), `deferred switch done`, `on the custom model <model> - Remote Control stays off`, `the restart finished after the time limit - not used for Remote Control`, `deferred switch cancelled - <why>` (for example `turned off while it waited`, `its Claude Code started again`, `its Claude Code ended or was replaced`), or the reason a switch did not happen. `runs without custom models for Remote Control (rule N) - noted in its transcript` is the one-time transcript line.
+- `rc: Remote Control on (<kind> pass)` records a request without a session ID.
 
 ### Limits
 
@@ -301,12 +318,12 @@ Lines to look for in `logs/claude-patches.log` (`[custom-models]`):
 - **Programs inside a routed session can use your providers.** Shell commands, hooks and MCP servers started inside a routed Code session can reach the forwarder, and so can use the configured providers. They are your own programs and your own user; they do not receive your Anthropic login from the forwarder.
 - **One proxy setting.** With several sessions that use different proxy settings, the forwarder uses the proxy and CA settings of the most recently started routed session. Behind a company proxy, both hops (to Anthropic and to providers) use the session's proxy variables and these certificate sources: if `CLAUDE_CODE_CERT_STORE` is set for the session, exactly the stores it names (`bundled` and/or `system`); otherwise the bundled certificates, plus the system store when `NODE_USE_SYSTEM_CA=1` (which the app sets for Claude Code); `NODE_EXTRA_CA_CERTS` is added in every case. If the system store cannot be read, the forwarder continues with the default list and logs "the system certificate store cannot be read (\<error>) - default CAs only".
 - **One declared size for all non-1M models** in a session: the smallest one ([Context window](#context-window)). In routed sessions it also applies to a Claude model that the pinned Claude Code version does not know yet (a model newer than the CLI).
-- What a provider's endpoint supports (images, tools, web search) is up to the provider. Its errors are passed back to the session and logged.
+- Image, tool and web search support depends on the provider. Review provider errors shown in a conversation before sharing it.
 - The Code tab shows no model name on a custom sub-agent's card. That part of the app is claude.ai's own code and only names Anthropic's models.
 
 ### Logs
 
-- `logs/custom-models.log`: one line when the forwarder starts (`gateway listening on <socket> -> https://api.anthropic.com`), one line per routed request (`-> deepseek/deepseek-flash stream=true messages=12 tools=30`), `<- deepseek/deepseek-flash aborted by the client after 3.2 s` for a routed request the client abandons, and the usage the provider reported for it, cache reads included, and one line per refusal. Never the key or the login. A provider whose stream counts nothing in `message_start` gets its line from the final `message_delta` instead, marked `(end of stream, no cache figures sent)` when that event has no cache fields, and a re-blocked stream adds a `stream: thinking and text mixed in one block` line.
+- `logs/custom-models.log` records startup, models, providers, request sizes, token counts, retry strategy and status codes. Older logs can still contain response excerpts.
 - `logs/claude-patches.log`: what was added to the picker (`[custom-models] bootstrap enriched: …`), the reason when routing is not available (`[custom-models] routing: …`) and configuration warnings. A hand-edited model `context` that is not one of `200k`, `128k`, `1m`, `both` (for example `64k`) falls back to the provider's, preset's or default size, with the line `[custom-models] config: provider <pid>: model <id> has context "<value>", not one of 200k, 128k, 1m, both - the provider's or default size is used`.
 
-`CDB_CUSTOM_MODELS_DEBUG=1` in the app's environment also logs the requests passed on to Anthropic. The assumptions about claude.ai and the CLI that no build can check are listed in [`baseline/CUSTOM_MODELS_ANCHORS.md`](../../baseline/CUSTOM_MODELS_ANCHORS.md), with the log line that shows which one broke.
+`CDB_CUSTOM_MODELS_DEBUG=1` in the app's environment adds request categories and routing diagnostics. Check for private model names, paths and provider details before sharing logs. The assumptions about claude.ai and the CLI that no build can check are listed in [`baseline/CUSTOM_MODELS_ANCHORS.md`](../../baseline/CUSTOM_MODELS_ANCHORS.md), with the log line that shows which one broke.

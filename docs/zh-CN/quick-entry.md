@@ -16,7 +16,8 @@
 | Hyprland | 支持，但 Hyprland 仅通过 `global` 绑定触发 | 按下文说明添加绑定 |
 | GNOME 48 及以上 | 在门户提示中批准一次后即可使用 | 批准请求，或使用下文的 `--install-gnome-hotkey` |
 | GNOME 47 及更早版本 | 不支持 | 按下文说明运行一次 `--install-gnome-hotkey` |
-| Sway、river、niri 及其他 wlroots 合成器 | 不支持（`xdg-desktop-portal-wlr` 未提供 GlobalShortcuts） | 在合成器配置中绑定 `claude-desktop --toggle`，详见下文 |
+| niri | 取决于门户后端 | 如果系统弹出快捷键授权窗口，确认组合键并点击「添加」。没有可用门户时再手动绑定 |
+| Sway、river 及其他使用 `xdg-desktop-portal-wlr` 的桌面 | 该后端未提供 GlobalShortcuts | 在合成器配置中绑定 `claude-desktop --toggle`，详见下文 |
 
 在任何桌面环境下，都可以直接在桌面配置中将按键绑定到以下命令，确保热键可靠工作。
 
@@ -42,11 +43,33 @@ riverctl map normal Control+Alt Space spawn 'claude-desktop --toggle'
 
 **niri**（`~/.config/niri/config.kdl`）
 
+如果已经通过系统授权绑定了 `Ctrl+Alt+Space`，跳过下面的按键配置，避免重复绑定。
+
 ```kdl
 binds {
     Ctrl+Alt+Space { spawn "claude-desktop" "--toggle"; }
 }
 ```
+
+<a id="niri-quick-entry-window"></a>
+**输入框下方有一整块模糊背景**
+
+快捷输入会为多行文字预留透明区域。niri 给浮窗添加模糊或边框时，这片区域也会显示出来。在 niri 26.12 上，将下面的规则放在全局模糊和窗口装饰规则之后，包括引入这些规则的 `include` 行。它只匹配快捷输入浮窗，Claude 主窗口和多行输入保持原样。
+
+```kdl
+window-rule {
+    match app-id="^claude-quick-entry$"
+    background-effect {
+        blur false
+        xray false
+    }
+    border { off; }
+    focus-ring { off; }
+    shadow { off; }
+}
+```
+
+保存后运行 `niri validate`，关闭并重新打开快捷输入。使用 DMS 时，把规则写在自己的 `config.kdl` 中，避免自动生成的配置覆盖它。
 
 **Hyprland**（`~/.config/hypr/hyprland.conf`）可以直接绑定命令行的切换命令。
 

@@ -12,30 +12,46 @@
 
 ## 设置步骤
 
-1. 打开 **设置 → 扩展 → 模型**，点击 **添加服务商**。选择预设，或自行输入 ID 和服务商的基础 URL，然后粘贴 API 密钥并保存。如果服务器无需密钥，可选择 **Ollama (local)** 预设，或勾选 **此端点无需 API 密钥**。参见[无需密钥的服务商](#无需密钥的服务商)。
-2. 在服务商卡片上点击 **获取模型**，勾选要使用的模型，或点击 **添加模型** 手动输入 ID。
+1. 打开 **设置 → 扩展 → 模型**，点击 **添加服务商**。选择预设，或自行输入 ID 和服务商的基础 URL，然后粘贴 API 密钥并保存。如果服务器无需密钥，可选择 **Ollama (local)** 预设，或勾选 **此端点无需 API 密钥**。参见[无需密钥的服务商](#无需密钥的服务商)。 模型列表地址、请求头和推理强度可在 **高级设置** 中调整。
+2. 在服务商卡片上点击 **获取模型**，勾选要使用的模型，或点击 **添加模型** 手动输入 ID。 在模型编辑窗口中，**模型能力** 用于设置推理、图片、联网搜索和上下文窗口，**子智能体设置** 用于编辑名称、描述和提示词。点击 **完成** 返回上一级，再添加或保存模型。
 3. 开启页面顶部的 **自定义模型** 开关。
 4. 点击 **重新加载 Code 标签页**。新模型会出现在选择器中，排在 Claude 模型之后。关闭开关后，选择器仍会列出这些模型，直到你点击 **重新加载 Code 标签页** 或重新加载视图。
 
-点击服务商卡片上的 **测试**，应用会使用已保存的密钥发送一个最简请求，方便在开始会话前发现 URL 或密钥错误。如果服务商无需密钥或在本机运行，测试成功后应用还会查询 Ollama 的 `/api/ps`（不发送密钥），在结果中显示被测模型实际使用的上下文长度，例如 “Provider ollama answered (qwen3-coder, HTTP 200). Ollama runs it with a context of 131,072 tokens.”。上下文不超过 48,000 个 token 时会显示警告，因为 Code 会话自身的请求就有约 47,000 个 token。此时应增大 Ollama 的上下文（设置 `OLLAMA_CONTEXT_LENGTH=64000` 或更高的值，或用 `PARAMETER num_ctx` 创建模型副本）。若实际窗口小于此处声明的大小，应用会提醒你：长会话可能在应用压缩对话前就达到 Ollama 的上限。模型有部分在 CPU 上运行时，这里还会显示所占比例。使用其他服务器时，只显示常规测试结果。
+若同一服务商保存了多个模型，先在卡片上选定要检查的模型。点击 **测试** 才会发送一次简短的 Messages 请求，服务商可能会计费。结果会显示所选模型、HTTP 状态、协议及请求耗时。网关返回登录页或错误格式时，页面会提示检查接口。
+
+如果服务商无需密钥或在本机运行，测试成功后应用还会查询 Ollama 的 `/api/ps`（不发送密钥），在结果中显示被测模型实际使用的上下文长度，例如 “Provider ollama answered (qwen3-coder, HTTP 200). Ollama runs it with a context of 131,072 tokens.”。上下文不超过 48,000 个 token 时会显示警告，因为 Code 会话自身的请求就有约 47,000 个 token。此时应增大 Ollama 的上下文（设置 `OLLAMA_CONTEXT_LENGTH=64000` 或更高的值，或用 `PARAMETER num_ctx` 创建模型副本）。若实际窗口小于此处声明的大小，应用会提醒你：长会话可能在应用压缩对话前就达到 Ollama 的上限。模型有部分在 CPU 上运行时，这里还会显示所占比例。使用其他服务器时，只显示常规测试结果。
 
 ![设置 → 扩展 → 模型，显示一个已添加模型的服务商、顶部开关和下方的联网搜索及轻量快速模型设置](../extra/models.png)
 
-自定义模型默认关闭。关闭时转发器不会启动，选择器中没有额外的模型，新会话的行为与 Anthropic 官方版本一致。
+自定义模型默认关闭。未启用时，新建的 Code 进程不接入本地转发器。关闭前已经启动的进程会保留转发地址，直到进程退出。
+
+### 保留订阅直连
+
+Linux 上默认开启「Claude 订阅会话直连」。在创建本地 Code 会话前选好模型。
+
+| 起始选择 | 新进程使用的连接 | 自定义模型设置 |
+|---|---|---|
+| 官方 Claude 或未指定模型 | Desktop 原来的订阅连接 | 不追加模型说明、注册自定义子智能体或改写搜索和轻量模型 |
+| 自定义模型 | 本地转发器，根据模型将请求发给所选服务商 | 仅采用已开启的选项。若切回 Claude，进程仍经转发器连接 |
+| 已配置其他网关、SSH 或 Cowork | 保留原路径 | 不接入 Next 转发器 |
+
+要在同一会话内从订阅模型切到第三方模型，先关闭直连，再启动新会话。混用时，切换模型可能把此前的对话、代码和工具结果发给新选的服务商。仅配置备用模型或环境变量不会把订阅会话切到第三方，冲突时会提示重新选择。若预热进程的路由不匹配，Desktop 会重新启动进程。
+
+旧配置中的显式选择仍然有效。升级后没有填写的 `directClaude` 按 `true` 处理，未填写的 `announce` 和各模型的 `agent` 按 `false` 处理。要沿用原有混合路由、模型说明和具名子智能体，分别设置 `directClaude: false`、`announce: true` 和所需模型的 `agent: true`。设置页不会替你改写手动维护的 `.jsonc`。
 
 使用条件和限制见[限制](#限制)。需要首先了解的是，同一个 Code 会话只能在自定义模型和远程控制之间二选一。Claude Code 要求开启远程控制的会话直接连接 api.anthropic.com。会话如何选择这两项功能以及怎样切换，详见[远程控制](#远程控制)。
 
 ## 让 Claude 使用自定义模型
 
-可以在 Code 标签页中像选择其他模型一样选择自定义模型。Claude 也可以主动调用它们。
+在经本地转发的 Code 会话中，可以单独配置以下功能。
 
-- **子智能体。** 每个模型同时也是一种子智能体类型，名称取自模型名称（例如 `DeepSeek Flash` 会变成 `deepseek-flash`）。Claude 通过 `Agent(subagent_type: "deepseek-flash")` 启动它。
+- **子智能体。** 在模型设置中勾选「子智能体类型」后，Claude 可以按名称调用。例如 `DeepSeek Flash` 可注册为 `deepseek-flash`。保留对象形式的 `agent` 也会启用此功能。
 - **工作流。** 用 `agent(prompt, {agentType: "deepseek-flash"})` 指定子智能体类型，或用 `agent(prompt, {model: "claude-deepseek-flash[1m]"})` 直接指定模型。
-- **系统提示词。** 每个新会话的系统提示词中都会添加一行，列出自定义模型、对应的子智能体类型和启动方法。关闭 **告知 Claude 有哪些自定义模型** 即可取消这一行。
+- **系统提示词。**「告知 Claude 有哪些自定义模型」默认关闭。启用后可展开「查看追加的指令」核对文本。关闭它不会停用另行配置的子智能体。
 
 Agent 工具自身的 `model` 参数只接受 Anthropic 的模型档位，因此 Claude 通过子智能体类型调用自定义模型。
 
-「模型」页面还有三个应用级设置，可以让自定义模型承担更多工作。
+以下选项只影响接入本地转发器的进程。
 
 | 设置 | 处理的任务 |
 |---|---|
@@ -43,7 +59,7 @@ Agent 工具自身的 `model` 参数只接受 Anthropic 的模型档位，因此
 | 轻量快速模型 | CLI 的轻量后台任务，包括 WebFetch 的网页摘要和对话过程中运行的分类器。默认使用 CLI 自带的小型模型。 |
 | 默认子智能体模型 | 未指定模型的子智能体，包括内置的 `general-purpose` 和 `Plan` 类型，以及工作流中没有指定模型的 `agent()`。`Explore` 始终使用会话模型。默认值为会话模型。 |
 
-这三项也都可以指定其他 Claude 模型。
+联网搜索和轻量模型可以另选 Claude 模型。默认子智能体模型可以留给 Claude Code 自行选择。
 
 ## 参考
 
@@ -61,8 +77,9 @@ Agent 工具自身的 `model` 参数只接受 Anthropic 的模型档位，因此
   "webSearch": "deepseek-flash",       // model id, claude-<id>, or an Anthropic id
   "smallFastModel": "deepseek-flash",  // same
   "subagentModel": "deepseek-flash",   // same, custom models only
-  "announce": true,                    // the system-prompt line (default: true)
-  "preferRemoteControl": false,        // new sessions on a Claude model start without custom models when the app's "Remote Control on by default" is on (default: false)
+  "directClaude": true,                // 订阅会话直连
+  "announce": false,                   // 按需开启模型说明
+  "preferRemoteControl": false,        // 混合路由时适用
   "surfaces": ["ccd", "code"],         // the pickers that list them (default: the Code tab's two)
   "providers": [
     {
@@ -91,7 +108,7 @@ Agent 工具自身的 `model` 参数只接受 Anthropic 的模型档位，因此
           "thinking": true,              // false: no effort menu, thinking always off
           "webSearch": true,             // false: the API cannot run Anthropic's web_search tool
           "effortDefault": "max",        // the level preselected in the picker
-          "agent": { "name": "deepseek-flash", "description": "...", "prompt": "..." } // or false
+          "agent": false                 // 也可以填 true 或带 name、description、prompt 的对象
         }
       ]
     }
@@ -149,7 +166,7 @@ Ollama 等本地模型服务器无需 API 密钥。在服务商表单中勾选 *
 
 ### 联网搜索和 WebFetch
 
-会话进行联网搜索时，CLI 会单独发送一个只带有 Anthropic 服务端 `web_search` 工具的请求。服务端设置决定将该请求发给 Anthropic 的一个小型模型，还是当前会话使用的模型。
+以下选择只影响经本地转发的会话。CLI 的联网搜索会单独发送带 `web_search` 工具的请求。订阅直连时保留 Claude Code 的原有选择。
 
 - **联网搜索模型** 可将这些请求交给你指定的自定义模型或其他 Claude 模型。更改立即生效，已打开的会话也会应用。自定义模型的端点必须支持运行 Anthropic 的 `web_search` 工具。DeepSeek 和 OpenRouter 的端点均支持（2026 年 9 月验证）。
 - 留空时，联网搜索会使用轻量快速模型或会话模型。如果该模型是标有 `"webSearch": false` 的自定义模型，搜索会因此被拒绝，「模型」页面也会显示警告。指定联网搜索模型即可解决。
@@ -173,7 +190,7 @@ WebFetch 会自行读取网页，再由 **轻量快速模型** 按提示词的�
 - **无效就撤销。** 如果服务商仍返回相同的拒绝原因，转发器会撤销本次调整，再尝试下一步。若所有调整均无效，会话会收到服务商返回的错误。
 - **连续两次请求验证有效后记住调整。** 如果同一模型的连续两次请求都需要相同的调整，并且问题都通过这种方式解决，转发器就会记住它。对于数值上限，两次的数值还必须相同。只与某次请求内容或历史有关的调整不会被记住，包括省略思考块、替换图片、被标记的工具 ID、因数量或长度遭拒的缓存标记、因与 `temperature` 等采样参数或 `max_tokens` 的大小冲突而遭拒的思考或推理强度，以及因前文消息而遭拒的思考参数格式。如果第二次验证前有一次请求未经调整也能通过，之前的记录就会清除。若一次请求需要多项调整，当服务商转而报告另一个问题或接受请求时，前一项调整才计作一次成功。思考和推理强度在此视为同一个问题。因此，新模型的前两次请求可能都要经过几次被拒后的重试。如果模型同时对思考参数格式和推理强度有要求，这一过程可能持续到前四次请求。带工具和不带工具的请求会分别记录思考和推理强度设置。推理强度的调整仅对曾被拒绝的档位生效。所有记录都会在配置变化或应用重启后清除。
 
-`logs/custom-models.log` 会记录每次调整（`400 from <provider> for <model> -> retry with adaptive thinking: <the refusal>`），以及每个被记住的设置（`thinking mode for <provider>/<model>: adaptive (with tools), kept until the routes change`），每项各占一行。
+`logs/custom-models.log` 记录状态码、服务商、模型和重试方式。服务商的拒绝原文可能包含请求内容，Next 不再把它写入这类诊断。
 
 ### 服务商会收到什么
 
@@ -184,7 +201,7 @@ WebFetch 会自行读取网页，再由 **轻量快速模型** 按提示词的�
 - 如果服务商拒绝包含 Claude 签名思考块的对话历史，转发器会移除这些块并重新发送。这项调整只与当前对话有关，不会作为模型设置记住。加密推理内容（`redacted_thinking`）只会传回生成它的路由器（带有 `openrouter.reasoning:` 标记的块发回 `openrouter.ai`）。这样，OpenRouter 上的 OpenAI、Grok 和 Gemini 模型就不必每轮都从头推理。Anthropic 的加密推理内容会被移除。
 - 发给服务商的 `max_tokens` 至少为 16。CLI 切换模型时会用 `max_tokens: 1` 检查目标模型。部分上游服务（例如 OpenRouter 上的 `meta/muse-spark`）拒绝小于 16 个输出 token 的请求，原本会导致切换取消。服务商卡片上的 **测试** 按钮也因此使用 16。
 - 如果账号启用了服务端线程，CLI 可能只发送对话末尾的一段内容。转发器会在本地拒绝这类请求，并返回能让 CLI 重新发送本轮完整内容的错误。
-- 服务商的 401 或 403 错误会被转发器改写为 400 并发给 CLI，内容为 “claude-desktop-next custom models: the key stored for provider "\<id>" was rejected by that provider (an access-denied answer) - replace it in Settings > Extra > Models. The provider's answer is in logs/custom-models.log.”。对于免密钥服务商，提示为 “claude-desktop-next custom models: provider "\<id>" refused the request (an access-denied answer) - it is set to need no key; check in Settings > Extra > Models whether it needs one. The provider's answer is in logs/custom-models.log.”。前者提示更换被拒绝的密钥，后者提示检查是否需要密钥。服务商的原始错误只会写入 `logs/custom-models.log`。如果将 `x-api-key` 或 `authentication_error` 等字样直接传给 CLI，CLI 会误判用户的 Claude 登录失败，提示 “Sign in again” 并重试。其他状态码的错误只要包含这些字样，也会按相同方式改写。对于直连 Anthropic API 的服务商，如果 `count_tokens` 返回 401 或 403，转发器会返回本地估算值，并在接下来的 60 秒内暂停向该服务商请求 `count_tokens`。若密钥提前更换，则立即恢复。
+- 服务商返回 401 或 403 时，Next 向 CLI 返回 400 并给出检查密钥或参数的提示，避免把第三方鉴权失败误判为订阅登录失效。
 - 如果仅提示词就超过了模型的上下文上限，Claude Code 会收到 “prompt is too long”。若只是提示词加上 `max_tokens` 后才超限，转发器会采用 Anthropic 对此类错误的措辞，Claude Code 随后会减小 `max_tokens` 并重试。
 - 并行工具调用的结果会按调用顺序发送。部分模型按位置匹配结果，顺序不对时会混淆各次调用。
 - 工具 ID 通常会原样发回服务商。如果模型拒绝某个 ID（例如其他模型生成的 ID 超过 64 个字符，或包含字母、数字、`_` 和 `-` 之外的字符，Claude 和 OpenAI 模型就会拒绝），转发器会用较短的 ID 替换后重发请求，同一调用及其结果使用相同的新 ID。Gemini 模型会原样收到带有自身思考签名的 ID。如果 Gemini 拒绝其他模型发起的对话（“Invalid thought signature.”），转发器会为其他模型的工具 ID 添加跳过检查的标记并重发请求。部分 Gemini 模型（3.6 Flash、3 Flash Preview）即便如此也会拒绝包含工具调用的对话。
@@ -206,17 +223,17 @@ WebFetch 会自行读取网页，再由 **轻量快速模型** 按提示词的�
 
 ### 本地转发器
 
-开启 **自定义模型** 且至少有一个服务商可用时，应用会在自身进程内运行一个小型转发器。本地 Code 会话会将模型请求发给它，由它逐个决定去向。
+开启 **自定义模型** 且至少有一个服务商可用时，应用会启动本地转发器。默认只有以自定义模型启动的本地 Code 进程使用它。
 
 - 自定义模型的请求会携带相应服务商的密钥，发给该模型所属的服务商。
-- 其他请求会携带登录凭据原样转发给 Anthropic。转发器仅传递凭据，不会将其保存、写入日志或发给其他服务商。这些请求始终转发到 `https://api.anthropic.com`，转发目的地不会从请求中读取。
-- 自定义模型名称不会发送给 Anthropic。以下两种情况会分别被拒绝。
+- 订阅请求携带原登录凭据，目标固定为 `https://api.anthropic.com`。转发器不会把订阅凭据交给其他服务商。切换服务商后，历史中的工具和消息标识可能需要转换，详见下方「对 Anthropic 请求的影响」。
+- 转发器不把自定义模型别名当作订阅模型发给 Anthropic。模型名仍可能出现在系统提示词、子代理定义或对话内容中。无法路由时有两种情况。
   - 未经转发的会话在尝试启动或切换到自定义模型时会失败。这包括 SSH、WSL、Cowork 会话，在转发器就绪前启动的会话，已配置其他网关的会话，以及关闭自定义模型后仍指定自定义模型的已保存会话。错误提示为 “The custom model \<name> cannot run in this session: \<reason>. Start a new session, or switch this one to another model.”。若开关已关闭，原因会显示 “custom models are switched off. Turn them on in Settings -> Extra -> Models, or switch this session to another model.”。这项检查在存在服务商或自定义模型名称历史记录时才生效，从未配置该功能的安装不受影响。错误会记录在 `claude-patches.log` 中。
   - 经过转发的会话请求已移除的模型，或在自定义模型关闭后仍请求自定义模型时，转发器会自行回复 “\<id> is no longer configured (removed, or custom models turned off in Settings > Extra) - pick another model”，并将一条带有 `refused:` 前缀的记录写入 `custom-models.log`。如果应用丢失了已移除模型的列表，未知模型的请求会被拒绝，提示为 “\<id> is neither a configured custom model nor a Claude model (the app lost its list of removed models) - pick another model”。如果 Messages API 的请求体无法解析为 JSON，请求也会被拒绝，提示为 “claude-desktop-next custom models: a request on the Messages API could not be read”。
 
 在 Linux 上，转发器监听一个只有当前用户可以打开的 Unix 套接字（权限为 0600，所在目录为 0700）。设置了相应环境变量时，目录为 `$XDG_RUNTIME_DIR/claude-desktop-extra`（命名[配置](profiles.md)会带上配置名后缀）。否则，应用会在当前配置的数据目录下创建一个子目录。转发器不开放网络端口。（下游项目的 Windows 版本使用带有每次启动时生成的密钥的回环端口，代替 Unix 套接字。）
 
-开关关闭时，应用不会启动转发器，新会话的行为与上游一致。如果关闭开关时转发器已在运行，它会继续服务已打开的会话，直到应用退出。这些会话仍可请求 Claude 模型，自定义模型的请求则会被拒绝。
+开关关闭时，应用不会启动转发器，新建的 Code 进程直接使用原有路径。如果关闭开关时转发器已在运行，它会继续服务已打开的会话，直到应用退出。这些会话仍可请求 Claude 模型，自定义模型的请求则会被拒绝。
 
 「模型」页面的开关旁会显示状态行，正常运行时例如 “On - 1 model from 1 provider in the Code picker”，启动转发器期间为 “On - \<what>; they are listed once the local forwarder has started”，无法运行时则为 “On, but not listed right now - \<what> configured; the note below says why”。「社区功能」中的对应状态分别为 “on - \<what>”、“on - \<what> (listed once the local forwarder has started)” 和 “on, but not listed right now - \<what> (\<reason>)”。下方的说明也会随状态变化。运行时提示「开启自定义模型后，Code 标签页的请求会经过应用内的本地转发器。自定义模型的请求会发给对应的服务商，其他请求会原样转发给 Anthropic。」启动时提示「正在启动自定义模型的本地转发器。」无法运行时提示「目前未列出这些模型：\<reason>。」页脚会注明「路由变更（密钥、模型或服务商）会立即应用于已打开的会话」。主开关下方还有 **新会话优先使用远程控制** 开关（默认关闭，见[远程控制](#远程控制)）。无论开关状态如何，页面都会列出以下限制。「自定义模型仅适用于本机 Code 会话，不适用于聊天、SSH、WSL 或 Cowork 会话。如需在聊天和 Cowork 中使用自己的模型，请启用第三方推理（扩展 → 部署），取代当前配置下的 claude.ai 登录。」「同一 Code 会话只能在自定义模型和远程控制之间二选一。在使用 Claude 模型的会话中开启远程控制，会话会重启并停用自定义模型，后台 shell 命令也会停止。使用自定义模型的会话无法开启远程控制。」「在 Code 会话中启动的程序（shell 命令、钩子、MCP 服务器）可以访问本地转发器并使用这些服务商。」「同一会话中，所有未标为 1M 的自定义模型共用其中最小的上下文窗口。」
 
@@ -224,7 +241,7 @@ WebFetch 会自行读取网页，再由 **轻量快速模型** 按提示词的�
 
 ### 对 Anthropic 请求的影响
 
-除了转发自定义模型会话的请求，此功能还会在本地做几项调整。
+启用自定义模型后，前两项涉及本地模型选择器，其余请求转换仅作用于接入转发器的进程。
 
 - 在 `/api/bootstrap` 响应中加入自定义模型选择器条目。
 - 在选择器中选用自定义模型后，这项选择会保存在本地，因为 claude.ai 会拒绝它不认识的模型 ID。
@@ -236,9 +253,9 @@ WebFetch 会自行读取网页，再由 **轻量快速模型** 按提示词的�
 
 ### 哪些更改会立即生效？
 
-密钥、模型、服务商、联网搜索模型和开关的更改会从已打开会话的下一次请求开始生效。模型选择器会在 Code 标签页重新加载时更新。Code 标签页也会在大约十分钟后自动刷新模型列表。
+服务商、密钥、模型和搜索目标的变更会在转发器收到下一次请求时生效。重新加载 Code 标签页可刷新模型列表。
 
-子智能体类型、默认子智能体模型、轻量快速模型和系统提示词中添加的那行说明，都会在会话打开时传入，并一直沿用到会话结束。如果会话在功能关闭期间打开，需要重新打开该会话。
+路由、子智能体、轻量模型和系统提示词在启动 Code 进程时确定。已有进程不会因为改了设置就换成另一条连接。
 
 如果会话仍在使用已移除或已停用的模型，请求会被拒绝。错误信息会指明模型名称，详见[本地转发器](#本地转发器)。如果子智能体模型或轻量快速模型指向的模型后来被移除，此会话后续对该模型的调用都会被拒绝。已移除的模型不会再用于联网搜索或轻量快速任务。
 
@@ -251,8 +268,8 @@ WebFetch 会自行读取网页，再由 **轻量快速模型** 按提示词的�
 [`add_feature_custom_models.nim`](../../patches/community/add_feature_custom_models.nim) 补丁主要负责以下几项功能。
 
 - **模型选择器。** Code 标签页根据 claude.ai 的 `/api/bootstrap` 响应构建模型菜单。`js/custom_models_main.js` 使用 Chrome DevTools Protocol 拦截响应，按照 Anthropic 条目的格式追加自定义模型。服务器发来的 Anthropic 模型列表会原样保留。
-- **请求路由。** `js/custom_models_gateway.js` 实现了[本地转发器](#本地转发器)。本地 Code 会话启动 Claude Code CLI 时会额外传入三个环境变量，将其 Messages API 请求指向转发器的套接字。应用先确定会话如何连接 Claude，随后才将这些变量加入 CLI 自己的环境副本，因此应用仍按普通会话处理。每次启动会话的 Claude Code 进程时，应用都会重新决定是否加入这些变量。需要[远程控制](#远程控制)的会话会在不带这些变量、也不启用自定义模型的情况下启动。重启应用、重新打开会话或重启模型时都会重新判断。
-- **子智能体。** 应用发给每个新会话的 `initialize` 请求中会加入子智能体类型和那行系统提示词说明。
+- **请求路由。** 只有接入[本地转发器](#本地转发器)的进程才会得到转发器地址和所选模型配置。预热进程的路由或起始模型不匹配时，Desktop 会按原有流程重新启动。
+- **子智能体和提示词。** 经转发的新会话初始化时单独读取这两项偏好。直连会话的 `initialize` 字段保持原样。
 - **会话检查。** 只有经转发的会话才能使用自定义模型。在未经转发的会话中尝试切换到自定义模型会被拒绝。如果会话为了使用远程控制而停用了自定义模型，错误提示会明确指出远程控制是原因。
 - **远程控制。** 每次会话启动时决定请求走向，运行中的会话开启远程控制时按需重启（见[远程控制](#远程控制)）。
 
@@ -260,24 +277,24 @@ SSH 和 WSL 会话的 CLI 在另一台主机上运行，启动时不会应用以
 
 ### 远程控制
 
-Claude Code 要求使用远程控制的会话直接连接 api.anthropic.com，而启用自定义模型的会话连接的是转发器。因此，同一 Code 会话只能在自定义模型和远程控制之间二选一。启动会话的 Claude Code 进程时，应用按以下顺序判断，采用第一条符合的规则。
+订阅直连时，远程控制沿用官方流程。自定义模型依赖本地转发器，Claude Code 的远程控制需要直连。关闭「Claude 订阅会话直连」后，以下规则按顺序决定新进程使用的连接。
 
 1. 以自定义模型启动的会话会保留自定义模型，无法开启远程控制。
 2. 从手机或 claude.ai 发起、用于远程控制的会话，以及用户明确要求使用远程控制的会话，都会在停用自定义模型的情况下运行。后者包括手动打开开关、在会话开始时选用远程控制，或上次打开会话时已开启远程控制。
 3. 如果同时开启 **新会话优先使用远程控制** 和应用自带的「默认开启远程控制」，使用 Claude 模型的新会话会在停用自定义模型的情况下启动。定时任务沿用原有行为，因为上游也不会默认为定时任务连接远程控制。
-4. 其他会话都会启用自定义模型，包括定时任务和预热的备用进程（此时尚未分配会话）。
+4. 其余会话使用本地转发器。若预热时的模型或路由不匹配，Desktop 会重新启动进程。
 
 每次启动会话的 Claude Code 进程时都会重新判断，因此已打开且使用 Claude 模型的会话，会在下一次启动 Claude Code 进程时应用开关的新设置。
 
-**新会话优先使用远程控制** 默认关闭（配置键为 `preferRemoteControl`，和其他选项一样可在 `claude-desktop-extra.jsonc` 中锁定）。页面说明为「在同一 Code 会话中，自定义模型和远程控制只能二选一。同时开启此选项和应用的『默认开启远程控制』后，使用 Claude 模型的新会话会停用自定义模型，以便远程控制连接。用自定义模型启动的会话仍可使用自定义模型。」应用自身的检查仍可能拒绝为这些会话开启远程控制，例如所在文件夹被排除、项目关闭了远程控制、策略禁止使用或尚未登录。关闭此选项时，应用的「默认开启远程控制」设置不会影响启用自定义模型的会话。
+「新会话优先使用远程控制」只在混合路由下显示，默认关闭。可用 `preferRemoteControl` 固定此项。
 
 **在运行中的会话里开启远程控制**，可通过开关、`/remote-control` 或远程客户端接入来触发。
 
-- 如果正在使用 Claude 模型，会话会先重启并停用自定义模型，然后连接远程控制。对话内容会保留，该会话的后台 shell 命令会停止（这是应用重启会话时的常规行为）。若当前轮次仍在运行，切换会等到本轮结束后执行。会话记录会说明发生了什么。重启后会显示「远程控制已开启。此会话已在停用自定义模型的情况下重启。开启远程控制期间，此会话无法使用自定义模型和自定义子智能体。此会话的后台 shell 命令已停止。」本轮运行期间会有一行提示「远程控制将在本轮结束后开启。届时会话将重启并停用自定义模型。」无论本轮正常完成、被停止还是失败，应用都会在收到结果时检查开关。在此之前，远程控制开关会保持正在连接的状态（位于开启位置、变暗并显示加载动画）。此时页面不会响应点击，无法通过该开关取消等待，需要等连接后再关闭远程控制。若应用通过其他方式收到关闭请求（例如组织策略、退出登录、会话自身的工具或远程客户端），就会立即取消等待。会话的 Claude Code 进程结束或重新启动也会取消等待。等待期间再次输入 `/remote-control` 会发起一次新的尝试。
+- 在经转发且当前使用 Claude 的会话中，应用在本轮结束后重启该 Code 进程并尝试直连。对话保留，后台 shell 命令会停止。已经直连的会话不需要这一步。
 - 如果正在使用自定义模型，会话不会重启。提示会列出当前模型名称，并要求先切换到 Claude 模型，再重新开启远程控制。
 - 如果重启失败或耗时超过 60 秒（应用向 Claude Code 请求开启远程控制时的等待上限），远程控制会保持关闭，会话记录中会显示「无法开启远程控制：此会话无法在停用自定义模型的情况下重启（\<reason>）。请新建会话并在那里开启远程控制。」本次请求会撤回，会话继续使用自定义模型。再次切换开关即可重试。
 
-对于因用户请求远程控制，或从手机或 claude.ai 启动而停用自定义模型的会话，每次应用运行期间，都会在该会话的首轮结束时提示一次：「为使远程控制能够连接，此会话已停用自定义模型。此会话开启远程控制期间，自定义模型和自定义子智能体均不可用。」通过上方开关以此方式启动的会话会收到前述提示。会话的侧边聊天和派生会话启动时始终保留自定义模型。
+混合路由下，从手机等入口发起或明确请求远程控制的会话，可能收到一条解释当前连接的提示。默认订阅直连不添加这条消息。
 
 关闭远程控制不会改变当前进程的状态。下次启动会话的 Claude Code 进程时，应用会重新决定使用哪项功能。
 
@@ -288,7 +305,7 @@ Claude Code 要求使用远程控制的会话直接连接 api.anthropic.com，�
 可在 `logs/claude-patches.log` 中查找带有 `[custom-models]` 前缀的下列日志。
 
 - `session env: marked: Remote Control is wanted for this session (rule N: ...)` 和 `spawn: not routed - Remote Control is wanted for this session (rule N: ...)` 表示会话启动时停用了自定义模型，日志会给出原因。`spawn: routed through the local forwarder` 表示会话已通过本地转发器。`... the session starts on <model>, a custom model (rule 1); Remote Control is not available in it` 表示虽然请求了远程控制，会话仍按规则保留了自定义模型。
-- `rc: Remote Control on for <id> (<kind> pass)` 表示该会话收到了远程控制请求。后续日志会记录切换过程，包括 `restarting its Claude Code without custom models`、`restarted without custom models - Remote Control is turned on now`、`busy - switched to Remote Control when its turn has ended`（再次切换时附带 `(asked again: a fresh attempt)`）、`deferred switch done`、`on the custom model <model> - Remote Control stays off`、`the restart finished after the time limit - not used for Remote Control`、`deferred switch cancelled - <why>`（例如 `turned off while it waited`、`its Claude Code started again`、`its Claude Code ended or was replaced`），或未能切换的原因。`runs without custom models for Remote Control (rule N) - noted in its transcript` 对应会话记录中只出现一次的提示。
+- `rc: Remote Control on (<kind> pass)` 表示收到远程控制请求，日志省略会话 ID。
 
 ### 限制
 
@@ -301,12 +318,12 @@ Claude Code 要求使用远程控制的会话直接连接 api.anthropic.com，�
 - **经过转发的会话中的程序可以使用你配置的服务商。** 这类 Code 会话中启动的 shell 命令、钩子和 MCP 服务器都能访问转发器，因而可以使用已配置的服务商。这些程序以你的用户身份运行，转发器不会把你的 Anthropic 登录凭据提供给它们。
 - **共用一组代理设置。** 如果多个会话使用不同的代理设置，转发器以最近启动的、经转发的会话的代理和 CA 设置为准。处于公司代理后方时，发往 Anthropic 和发往其他服务商的请求都会使用该会话的代理变量及以下证书来源。会话设置了 `CLAUDE_CODE_CERT_STORE` 时，只使用其中指定的证书库（`bundled` 和/或 `system`）。否则使用随附的证书，并在设置了 `NODE_USE_SYSTEM_CA=1` 时额外使用系统证书库（应用会为 Claude Code 设置此变量）。无论哪种情况都会加入 `NODE_EXTRA_CA_CERTS`。如果无法读取系统证书库，转发器会继续使用默认证书列表，并记录 “the system certificate store cannot be read (\<error>) - default CAs only”。
 - **同一会话中的所有非 1M 模型共用一个声明的窗口大小**，取其中最小的值（见[上下文窗口](#上下文窗口)）。在经过转发的会话中，此规则也适用于当前指定版本的 Claude Code 尚不认识的 Claude 模型，即比 CLI 更新的模型。
-- 服务商端点是否支持图片、工具和联网搜索等功能，取决于服务商。服务商返回的错误会传回会话并记录在日志中。
+- 图片、工具和联网搜索支持取决于服务商。会话仍可能显示服务商返回的错误，请在分享前检查内容。
 - Code 标签页中的自定义子智能体卡片不显示模型名称。该部分由 claude.ai 自身的代码控制，只显示 Anthropic 模型的名称。
 
 ### 日志
 
-- `logs/custom-models.log` 在转发器启动时记录一行（`gateway listening on <socket> -> https://api.anthropic.com`），每个经转发的请求记录一行（`-> deepseek/deepseek-flash stream=true messages=12 tools=30`）。如果客户端放弃了已转发的请求，会记录 `<- deepseek/deepseek-flash aborted by the client after 3.2 s`。日志还包含服务商报告的用量（包括缓存读取量），以及每次拒绝请求的记录。密钥和登录凭据不会写入日志。如果服务商的流式响应在 `message_start` 事件中没有提供用量，转发器就从最后一个 `message_delta` 事件读取。如果该事件没有缓存字段，会加上 `(end of stream, no cache figures sent)` 标记。重新分块的数据流会额外记录一行 `stream: thinking and text mixed in one block`。
+- `logs/custom-models.log` 记录转发器启动、模型与服务商、请求规模、用量、重试策略和错误状态码。旧日志仍可能含服务商返回的内容。
 - `logs/claude-patches.log` 记录模型选择器中增加的条目（`[custom-models] bootstrap enriched: …`）、路由不可用的原因（`[custom-models] routing: …`）和配置警告。如果手动给模型填写的 `context` 不是 `200k`、`128k`、`1m` 或 `both` 中的任何一个（例如 `64k`），应用会退回到服务商、预设或默认的窗口大小，并记录 `[custom-models] config: provider <pid>: model <id> has context "<value>", not one of 200k, 128k, 1m, both - the provider's or default size is used`。
 
-在应用环境中设置 `CDB_CUSTOM_MODELS_DEBUG=1`，还会记录转发给 Anthropic 的请求。[`baseline/CUSTOM_MODELS_ANCHORS.md`](../../baseline/CUSTOM_MODELS_ANCHORS.md) 列出了构建时无法验证的 claude.ai 和 CLI 相关假设，以及能指出哪项假设失效的日志。
+在应用环境中设置 `CDB_CUSTOM_MODELS_DEBUG=1`，会记录请求类别和模型路由等排查信息。请在分享日志前检查是否含有私有模型名、机器路径或服务商信息。[`baseline/CUSTOM_MODELS_ANCHORS.md`](../../baseline/CUSTOM_MODELS_ANCHORS.md) 列出了构建时无法验证的 claude.ai 和 CLI 相关假设，以及能指出哪项假设失效的日志。

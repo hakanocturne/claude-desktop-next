@@ -24,10 +24,33 @@
 > <a id="custom-screenshot-command"></a>
 > **Custom screenshot command:** set `COWORK_SCREENSHOT_CMD` to override auto-detection. Placeholders: `{FILE}`, `{X}`, `{Y}`, `{W}`, `{H}`. Example: `COWORK_SCREENSHOT_CMD='spectacle -b -n -r -o {FILE}'`
 
+<a id="arch-niri"></a>
+## niri on Arch and CachyOS (x86_64)
+
+Pacman installs the required dependencies with the main package. The bundled `wlroots-bridge` handles the current niri desktop without `ydotool` or `grim`. Choose additional packages by feature.
+
+| Feature | Packages | Requirements |
+|---|---|---|
+| [Separate display](#background-display) | `sway` `dbus` `python` `wl-clipboard` | Sway runs in the background. Clipboard access uses `wl-clipboard`. |
+| [Isolated KVM desktop](kvm-desktop.md) | `claude-desktop-next-kvm` `qemu-system-x86` `seabios` `python` `e2fsprogs` | Install the Next guest package with `pacman -U`. Requires read/write access to `/dev/kvm`. |
+| [Local Cowork](cowork.md) | `qemu-system-x86` `edk2-ovmf` `virtiofsd` | Requires read/write access to `/dev/kvm` and `/dev/vhost-vsock`. |
+| Computer Use in cloud Cowork and Dispatch | `polkit` and a desktop authentication agent | The settings panel uses polkit to request access to `/dev/tpmrm0` for the device key. |
+| Code shell sandbox and SSH sessions | `bubblewrap` `socat` · `openssh` | The first two provide the sandbox. The last provides the system SSH client. |
+| [Quick write](quick-write.md) | `pipewire-pulse` or `pulseaudio` | Requires niri 26.12 or later. Follow the panel instructions to include the shortcut file. |
+| File picker, screen sharing and credentials | `xdg-desktop-portal-gtk` `xdg-desktop-portal-gnome` `gnome-keyring` | Keep existing portal and keyring providers if they already work. |
+| External MCP servers | `nodejs` `npm` or `uv` | Check the server command. `npm` provides `npx` and `uv` provides `uvx`. |
+| Hardware Buddy | `bluez` | Only needed for Bluetooth devices. See [environment variables](environment-variables.md). |
+
+Desktop downloads a matching Claude Code CLI. A separate system installation of `claude-code` is usually unnecessary. Check account and device access under Settings → Extra → Cowork (Linux).
+
 <a id="background-display"></a>
 ## Optional tools for a background display
 
-[Computer Use on a background display](computer-use.md#computer-use-on-a-background-display-experimental) needs nothing from this package's dependencies, and the bundled `x11-bridge` or `wlroots-bridge` serves display 2 whatever your host session is. The tools below are optional and yours to install: an X server to run display 2 (`Xvfb` or `Xephyr`) or a headless wlroots compositor (`sway`, `labwc`), a window manager on an X display 2 (`openbox`, `xfwm4`), `xclip` or `xsel` (X display) or `wl-clipboard` (Wayland display) so Claude's clipboard actions work there, and `x11vnc` or `wayvnc` to watch it. Without a clipboard tool, clipboard read and write are refused in this mode. `COWORK_SCREENSHOT_CMD` runs with display 2's environment in this mode.
+A [separate display](computer-use.md#let-next-start-a-virtual-desktop) needs host `sway`, `swaymsg`, `dbus-daemon` and Python 3. Clipboard operations require `wl-clipboard`. On Arch and CachyOS `swaymsg` ships with `sway`.
+
+The [isolated VM](kvm-desktop.md) requires `claude-desktop-next-kvm`, QEMU, Python 3 and read/write access to `/dev/kvm`. It boots a read-only system disk with Sway, clipboard tools and the bridge in the guest.
+
+On [manually started displays](computer-use.md#start-display-2), the bundled `x11-bridge` or `wlroots-bridge` serves display 2 whatever your host session is. The tools below are optional and yours to install: an X server to run display 2 (`Xvfb` or `Xephyr`) or a headless wlroots compositor (`sway`, `labwc`), a window manager on an X display 2 (`openbox`, `xfwm4`), `xclip` or `xsel` (X display) or `wl-clipboard` (Wayland display) so Claude's clipboard actions work there, and `x11vnc` or `wayvnc` to watch it. Without a clipboard tool, clipboard read and write are refused in this mode. `COWORK_SCREENSHOT_CMD` runs with display 2's environment in this mode.
 
 <a id="bridge-not-working"></a>
 ## When the bundled bridge cannot talk to your session

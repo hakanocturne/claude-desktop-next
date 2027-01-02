@@ -24,10 +24,33 @@
 > <a id="custom-screenshot-command"></a>
 > **自定义截图命令**：设置 `COWORK_SCREENSHOT_CMD` 可覆盖自动检测结果。可用占位符为 `{FILE}`、`{X}`、`{Y}`、`{W}`、`{H}`。示例：`COWORK_SCREENSHOT_CMD='spectacle -b -n -r -o {FILE}'`
 
+<a id="arch-niri"></a>
+## Arch / CachyOS 上的 niri（x86_64）
+
+安装主包时，pacman 会处理必需依赖。操控当前 niri 桌面用的是内置 `wlroots-bridge`，无需另装 `ydotool` 或 `grim`。下面按用途列出可选组件。
+
+| 用途 | 软件包 | 使用条件 |
+|---|---|---|
+| [独立显示器](#background-display) | `sway` `dbus` `python` `wl-clipboard` | Sway 在后台运行，剪贴板使用 `wl-clipboard` |
+| [KVM 隔离桌面](kvm-desktop.md) | `claude-desktop-next-kvm` `qemu-system-x86` `seabios` `python` `e2fsprogs` | 用 `pacman -U` 安装配套的 Next 来宾包，需读写 `/dev/kvm` |
+| [本地 Cowork](cowork.md) | `qemu-system-x86` `edk2-ovmf` `virtiofsd` | 需读写 `/dev/kvm` 和 `/dev/vhost-vsock` |
+| 云端 Cowork 和 Dispatch 的电脑操控 | `polkit` 和桌面授权代理 | 面板内授权用，设备密钥需访问 `/dev/tpmrm0` |
+| Code 的 Bash 沙箱和 SSH 会话 | `bubblewrap` `socat` · `openssh` | 前两项用于沙箱，最后一项提供系统 SSH 客户端 |
+| [快速写作](quick-write.md) | `pipewire-pulse` 或 `pulseaudio` | niri 26.12 及以上，按面板提示引入快捷键文件 |
+| 文件选择、屏幕共享和凭据保存 | `xdg-desktop-portal-gtk` `xdg-desktop-portal-gnome` `gnome-keyring` | 已有可用的门户或密钥环时可沿用 |
+| 外部 MCP 服务 | `nodejs` `npm` 或 `uv` | 按启动命令选择。`npx` 随 `npm` 安装，`uvx` 随 `uv` 安装 |
+| Hardware Buddy | `bluez` | 仅蓝牙设备需要，参见[环境变量](environment-variables.md) |
+
+Desktop 会下载匹配的 Claude Code CLI。一般无需再装系统版 `claude-code`。账号权限和设备授权可在「设置 → 扩展 → Cowork（Linux）」中核对。
+
 <a id="background-display"></a>
 ## 后台显示器的可选工具
 
-[在后台显示器上使用电脑操控](computer-use.md#在后台显示器上使用电脑操控实验性)不需要本软件包依赖列表中的任何工具。无论主机会话类型如何，第二块显示器都由内置的 `x11-bridge` 或 `wlroots-bridge` 提供支持。你可按需自行安装以下工具：用于运行第二块显示器的 X 服务器（`Xvfb` 或 `Xephyr`）或无头 wlroots 合成器（`sway`、`labwc`），用于第二块 X 显示器的窗口管理器（`openbox`、`xfwm4`），让 Claude 在后台显示器上使用剪贴板的 `xclip` 或 `xsel`（X 显示器）或 `wl-clipboard`（Wayland 显示器），以及用于查看后台画面的 `x11vnc` 或 `wayvnc`。没有剪贴板工具时，此模式会拒绝读写剪贴板。`COWORK_SCREENSHOT_CMD` 在此模式下使用第二块显示器的环境运行。
+[独立显示器](computer-use.md#由-next-创建虚拟桌面)需要宿主安装 `sway`、`swaymsg`、`dbus-daemon` 和 Python 3，剪贴板另需 `wl-clipboard`。Arch 和 CachyOS 的 `sway` 包包含 `swaymsg`。
+
+[隔离虚拟机](kvm-desktop.md)需要 `claude-desktop-next-kvm`、QEMU、Python 3 和可读写的 `/dev/kvm`。该模式从只读系统盘启动，Sway、剪贴板工具和桥接程序均在来宾内。
+
+[手动启动显示器](computer-use.md#启动显示器-2)时，第二块显示器由内置的 `x11-bridge` 或 `wlroots-bridge` 提供支持。你可按需自行安装以下工具：用于运行第二块显示器的 X 服务器（`Xvfb` 或 `Xephyr`）或无头 wlroots 合成器（`sway`、`labwc`），用于第二块 X 显示器的窗口管理器（`openbox`、`xfwm4`），让 Claude 在后台显示器上使用剪贴板的 `xclip` 或 `xsel`（X 显示器）或 `wl-clipboard`（Wayland 显示器），以及用于查看后台画面的 `x11vnc` 或 `wayvnc`。没有剪贴板工具时，此模式会拒绝读写剪贴板。`COWORK_SCREENSHOT_CMD` 在此模式下使用第二块显示器的环境运行。
 
 <a id="bridge-not-working"></a>
 ## 内置桥接程序无法与桌面会话通信时

@@ -4,6 +4,16 @@
 
 本文介绍日志、问题报告、常见解决方法和已知限制。简要说明见 [README 中的故障排查](../../README.md#troubleshooting)。
 
+## 更新与诊断
+
+进入「设置 → 扩展 → 更新与诊断」查看当前的 Next 版本、安装格式和处理器架构。点击「检查更新」后，页面会分别查询 Next 的 GitHub 正式版和 Anthropic 官方 Linux 稳定版。Next 会为同一上游版本单独计算打包修订号。
+
+在「历史版本与回退」中选择版本。Next 会匹配当前系统的安装包，在你选择的目录中下载，并对照 GitHub 发布记录和 `SHA256SUMS` 校验文件。校验通过后，点击「打开所在文件夹」。等正在运行的任务结束，退出 Claude，在该目录运行页面给出的命令。Nix 用户可从对应发布页获取归档的 SRI。
+
+Claude Code 一栏显示 Desktop 下载的最新本地副本、指定的程序路径以及系统 PATH 中的命令行程序。已启动的任务可能仍在使用启动时的版本。
+
+「环境检查」会显示密钥环、托盘、快捷键、音频服务、电脑操控和 Cowork 的状态。音频一项只检查服务套接字。提交问题前可以展开「预览并复制诊断报告」，核对其中的版本、桌面类型和各项状态。完整日志和本地路径由你另行选择是否提供。
+
 ## 报告问题
 
 提交 issue 时，请附上以下两份文件。
@@ -153,7 +163,7 @@ dbus-monitor --session "interface='org.freedesktop.portal.GlobalShortcuts'"
 云端 Cowork 和 Dispatch 仅向使用 TPM 保护的设备密钥注册的桌面提供本机的电脑操控功能。如果无法访问 `/dev/tpmrm0`，桌面会以无密钥方式注册，会话也无法获得电脑工具。Code 标签页中的会话不受影响。
 
 1. 检查设置 → 扩展 → Cowork（Linux），或运行 `claude-desktop --diagnose`，也可执行 `grep 'connect frame sent' ~/.config/Claude/logs/main.log`。其中 `device_id keyed` 表示正常，`keyless` 表示存在问题。
-2. 在该页面点击**启用 TPM 访问权限**（`.deb`、`.rpm` 和 pacman 包），或运行页面上显示的命令（AppImage 或没有 logind 时）。在 NixOS 上可设置 `programs.claude-desktop-extra.tpmAccess.enable = true;`。也可以执行 `sudo usermod -aG tss $USER` 后重新登录。
+2. 在「设备密钥（TPM）」旁点击「管理」，选择**启用 TPM 访问权限**（`.deb`、`.rpm` 和 pacman 包），或运行页面上显示的命令（AppImage 或没有 logind 时）。在 NixOS 上可设置 `programs.claude-desktop-extra.tpmAccess.enable = true;`。也可以执行 `sudo usermod -aG tss $USER` 后重新登录。
 3. 重启 Claude，打开 **Cowork** 标签页，让 `claude.ai` 注册本机的 TPM 密钥，然后启动新的 Cowork 任务。如果一直停留在聊天页面，即使可以访问 `/dev/tpmrm0`，桌面的状态也会保持在 `keyless (row_pk_no_row)`。
 
 如果电脑没有 TPM 2.0，云端 Cowork 和 Dispatch 就无法在这里使用电脑操控，Code 会话仍然可以使用。安全影响和关闭方法见[云端 Cowork 和 Dispatch 中的电脑操控](computer-use.md#云端-cowork-和-dispatch-中的电脑操控)。
@@ -175,7 +185,7 @@ dbus-monitor --session "interface='org.freedesktop.portal.GlobalShortcuts'"
 使用 claude.ai 账号时，本地 Cowork 虚拟机是可选功能。若应用检测失败，本地选项会被隐藏，只提供云端 Cowork。第三方推理模式没有云端 Cowork，因此这种情况下无法使用 Cowork。检测在应用启动时执行一次，需要能够访问 `/dev/kvm` 和 `/dev/vhost-vsock`，还需要安装 QEMU、OVMF 固件和 virtiofsd。
 
 1. 检查设置 → 扩展 → Cowork（Linux）→ 本地 Cowork 虚拟机，或查看 `claude-desktop --diagnose` 的 **Local Cowork VM** 部分。
-2. 根据提示修复对应项目。可以点击**启用 KVM 访问权限**（`.deb`、`.rpm` 和 pacman 包），运行页面中显示的命令（AppImage 或没有 polkit 代理时），在 NixOS 上设置 `programs.claude-desktop-extra.kvmAccess.enable = true;`，或执行 `sudo usermod -aG kvm $USER` 后重新登录。按 [Cowork 设置指南](cowork.md#配置本地-cowork-虚拟机)安装缺失的虚拟机工具。
+2. 根据提示修复对应项目。在「硬件虚拟化（KVM）」旁点击「管理」，选择**启用 KVM 访问权限**（`.deb`、`.rpm` 和 pacman 包），运行页面中显示的命令（AppImage 或没有 polkit 代理时），在 NixOS 上设置 `programs.claude-desktop-extra.kvmAccess.enable = true;`，或执行 `sudo usermod -aG kvm $USER` 后重新登录。按 [Cowork 设置指南](cowork.md#配置本地-cowork-虚拟机)安装缺失的虚拟机工具。
 3. 重启应用以重新检测。使用“启用 KVM 访问权限”后无需重新登录。
 
 ## 找不到仅为当前用户安装的工具

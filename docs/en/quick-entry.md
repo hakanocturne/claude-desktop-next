@@ -16,7 +16,8 @@ On Wayland the app registers its hotkey through the `xdg-desktop-portal` **Globa
 | Hyprland | yes, but Hyprland only fires it through a `global` bind | Add a bind (below) |
 | GNOME 48+ | yes, after you approve the portal's prompt once | Approve it, or use `--install-gnome-hotkey` (below) |
 | GNOME 47 and older | no | Run `--install-gnome-hotkey` once (below) |
-| Sway, river, niri, other wlroots compositors | no (`xdg-desktop-portal-wlr` has no GlobalShortcuts) | Bind `claude-desktop --toggle` in the compositor config (below) |
+| niri | Depends on the portal backend | If a shortcut prompt appears, confirm the key combination and choose Add. Use a manual binding if the portal is unavailable. |
+| Sway, river and other desktops using `xdg-desktop-portal-wlr` | This backend lacks GlobalShortcuts | Bind `claude-desktop --toggle` in the compositor config (below) |
 
 Everywhere, the dependable route is a key bound in your desktop's own config to:
 
@@ -42,11 +43,33 @@ riverctl map normal Control+Alt Space spawn 'claude-desktop --toggle'
 
 **niri** (`~/.config/niri/config.kdl`):
 
+Skip the binding below if the desktop portal already registered `Ctrl+Alt+Space`.
+
 ```kdl
 binds {
     Ctrl+Alt+Space { spawn "claude-desktop" "--toggle"; }
 }
 ```
+
+<a id="niri-quick-entry-window"></a>
+**A blurred rectangle appears below the input**
+
+Quick Entry reserves transparent space for multiple lines. Applying blur or borders to floating windows can make that space visible. On niri 26.12, place this rule after any global blur and decoration rules, including the lines that load them with `include`. It matches only the Quick Entry window and preserves multiline input and the main window's appearance.
+
+```kdl
+window-rule {
+    match app-id="^claude-quick-entry$"
+    background-effect {
+        blur false
+        xray false
+    }
+    border { off; }
+    focus-ring { off; }
+    shadow { off; }
+}
+```
+
+Save the file, run `niri validate`, then close and reopen Quick Entry. If you use DMS, keep the rule in your own `config.kdl` so it survives regenerated settings.
 
 **Hyprland** (`~/.config/hypr/hyprland.conf`) - either bind the CLI toggle:
 

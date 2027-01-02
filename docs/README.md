@@ -39,6 +39,10 @@
   <sub>[Cowork on Linux](en/cowork.md) · Check when Cowork uses the cloud or a local VM and set up TPM or KVM.</sub>
 - [电脑操控](zh-CN/computer-use.md) · 选择屏幕、授权应用、停止操作，排查截图和输入问题。<br>
   <sub>[Computer Use](en/computer-use.md) · Choose a display, approve apps, stop control and troubleshoot capture or input.</sub>
+- [KVM 隔离桌面](zh-CN/kvm-desktop.md) · 比较独立显示器、隔离虚拟机和官方 Cowork，了解接管、联网与文件保留规则。<br>
+  <sub>[Isolated KVM desktop](en/kvm-desktop.md) · Compare a separate display, an isolated VM and Cowork. Check takeover, network access and file lifetime.</sub>
+- [数据与存储](zh-CN/storage.md) · 保留虚拟桌面文件，管理快照、日志、缓存和 CLI 版本，备份与恢复配置。<br>
+  <sub>[Data and storage](en/storage.md) · Save guest files, manage snapshots, logs, caches and CLI versions, and back up preferences.</sub>
 - [运行依赖](zh-CN/computer-use-dependencies.md) · 按桌面环境查找所需的桥接程序和系统工具。<br>
   <sub>[Dependencies](en/computer-use-dependencies.md) · Find the bridges and system tools for your desktop.</sub>
 - [按 Escape 停止操控](zh-CN/cu-escape-abort.md) · 检查全局按键监听是否生效。<br>
@@ -67,6 +71,10 @@
 
 ## 配置与排错 · <sub>Configuration and troubleshooting</sub>
 
+- [隐私与数据传输](zh-CN/privacy.md) · 区分模型请求、使用统计、错误报告和桌面网页，核对本地安装包。<br>
+  <sub>[Privacy and data transfers](en/privacy.md) · Review model traffic, metrics, error reports and desktop web content in local packages.</sub>
+- [补丁会改变什么](zh-CN/patch-behavior.md) · 按生效条件查看对模型、消息、授权和本机的影响。<br>
+  <sub>[Patch behavior](en/patch-behavior.md) · Check when each patch affects models, messages, permissions or the local system.</sub>
 - [命令行参数](zh-CN/command-line.md) · 启动指定配置、切换部署模式或生成诊断报告。<br>
   <sub>[Command-line flags](en/command-line.md) · Launch a profile, switch deployment modes or run diagnostics.</sub>
 - [环境变量](zh-CN/environment-variables.md) · 调整启动器、Electron 和桌面集成的行为。<br>

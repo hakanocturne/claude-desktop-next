@@ -22,7 +22,8 @@ SVG spinner (Mario gets a mushroom), and your own themes can too. See
 
 ## Theme picker (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd>)
 
-Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> in any Claude Desktop window to open
+Enable **Extra → Community Features → Theme picker** first. Then press
+<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> in any Claude Desktop window to open
 the picker: a searchable gallery of every theme available to you - your own themes, the
 gaming palettes, the built-ins, and the bundled community palettes - each in its own
 divider-separated section, each card showing a dark row and a light row of swatches so you

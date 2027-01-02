@@ -163,14 +163,14 @@ On Wayland, with one of the bundled bridges (KWin, GNOME or wlroots) in use, the
 
 | Install | Action |
 |---|---|
-| `.deb`, `.rpm`, pacman | Settings -> Extra -> Cowork (Linux) -> **Enable TPM access** (shows the exact command; asks you to confirm, then for an administrator password) |
-| AppImage, or no logind session | Run the command the panel shows |
+| `.deb`, `.rpm`, pacman | Settings -> Extra -> Cowork (Linux) -> Device key (TPM) -> Manage -> **Enable TPM access** (shows the exact command; asks you to confirm, then for an administrator password) |
+| AppImage, or no logind session | Open **Manage** next to Device key (TPM) and run the command shown there |
 | NixOS | `programs.claude-desktop-extra.tpmAccess.enable = true;` with `imports = [ claude-desktop-extra.nixosModules.default ];`, then rebuild |
 | Any | Alternative: `sudo usermod -aG tss $USER`, then log out and back in |
 
 Then restart Claude, open the **Cowork** tab so `claude.ai` registers this computer's TPM key (staying on Chat leaves the desktop at `keyless (row_pk_no_row)` even after `~/.config/Claude/device-keys/*.tpm2` is created), and start a **new** Cowork task; a running task keeps the tools it started with.
 
-**Security.** The rule gives read/write access to `/dev/tpmrm0` (the resource manager, never `/dev/tpm0`) to every account that logs in at this computer's screen (the active local seat), not only yours. Any program such an account runs can then use the TPM, including clearing it (which destroys TPM-sealed keys such as LUKS/`systemd-cryptenroll` or BitLocker keys), triggering its dictionary-attack lockout, or setting its owner or lockout password. If the TPM's lockout or owner authorization is empty, set one first: `tpm2_changeauth -c lockout` and `tpm2_changeauth -c owner`. Enable shows this in a confirmation dialog before the administrator prompt. Turn it off with **Disable TPM access** in the same panel (or the command it shows); access already granted lasts until you log out. The panel always shows both commands (each with its "What this does" details); the one that has nothing to do right now is greyed with the reason, and the row warns when access exists only until logout (no rule installed, not in the device's group). Uninstalling the package leaves the link in `/etc/udev/rules.d/` (it stops working once the package is gone), and reinstalling makes TPM access active again; to remove it for good, use **Disable TPM access** before uninstalling, or delete `/etc/udev/rules.d/70-claude-desktop-extra-tpm.rules`.
+**Security.** The rule gives read/write access to `/dev/tpmrm0` (the resource manager, never `/dev/tpm0`) to every account that logs in at this computer's screen (the active local seat), not only yours. Any program such an account runs can then use the TPM, including clearing it (which destroys TPM-sealed keys such as LUKS/`systemd-cryptenroll` or BitLocker keys), triggering its dictionary-attack lockout, or setting its owner or lockout password. If the TPM's lockout or owner authorization is empty, set one first: `tpm2_changeauth -c lockout` and `tpm2_changeauth -c owner`. Open **Manage** to review the risks and the exact command. Enabling access asks for confirmation before requesting administrator privileges. Turn it off with **Disable TPM access** in the same panel (or the command it shows); access already granted lasts until you log out. The panel shows the available action first. Expand the other action to see its command and why it is unavailable. The row warns when access exists only until logout (no rule installed, not in the device's group). Uninstalling the package leaves the link in `/etc/udev/rules.d/` (it stops working once the package is gone), and reinstalling makes TPM access active again; to remove it for good, use **Disable TPM access** before uninstalling, or delete `/etc/udev/rules.d/70-claude-desktop-extra-tpm.rules`.
 
 ## Read app controls through accessibility (experimental)
 
@@ -218,15 +218,37 @@ window "notes.txt - Mousepad"
 By default Computer Use acts on your own desktop: Claude's mouse and keyboard are yours, so you cannot work while it runs. The **Computer Use on a background display** switch (Settings -> Extra -> Computer Use, marked **Experimental**) moves it to a second display.
 
 - **Display 1** is your desktop - where you chat with Claude and keep working.
-- **Display 2** is a separate display that you start yourself: an invisible X server (Xvfb), an X server in a window (Xephyr), or a headless or nested wlroots compositor (sway, labwc). Claude opens apps there, clicks, types and takes screenshots there. It never moves your mouse or takes your focus.
+- **Display 2** can be a virtual desktop that Next starts for you, or an X server (Xvfb, Xephyr) or wlroots compositor (sway, labwc) you start yourself. Claude opens apps, clicks, types and takes screenshots there.
 
-Use it to let Claude work in the background while you keep your desktop, to keep Claude away from what is open on your desktop, or to run a task on a machine with no free screen. Switch the feature off (or leave it off) and Computer Use behaves as before, with no restart. Display 2 works the same on every host session (X11, XWayland, Sway / Hyprland / Niri / Umbriel, GNOME, KDE). You start and stop it; the app never does.
+You can keep working on your own desktop. On KDE Plasma, restart Claude Desktop if the panel asks you to. Cloud Cowork and Dispatch check for Computer Use at startup. For those sessions, enable automatic startup of the virtual desktop and restart Claude Desktop.
 
 **Display 2 is required, never optional.** While the switch is on and display 2 is not running, every Computer Use action is refused with a message saying so; Computer Use never falls back to your desktop. Your own display (the one Claude Desktop runs on) is never selectable.
 
+### Let Next start a virtual desktop
+
+Under **Settings → Extra → Computer Use**, click **Set up** beside **Computer Use on a background display**. Choose a resolution, click **Start and view** and confirm in the native dialog. **Start a new virtual desktop when Claude opens** creates a fresh desktop at each launch. You can reopen the viewer from the same page.
+
+Choose **Separate display (Sway)** to run host apps. This mode needs `sway`, `swaymsg`, `dbus-daemon` and Python 3. Clipboard tools need `wl-clipboard`. [Isolated VM (KVM)](kvm-desktop.md) runs its own apps without host Sway. Both modes work with a niri login session.
+
+- **Pause** blocks further Claude actions. **Take over** waits for outstanding input to finish before handing you control. Click the view to type. F6 moves focus to the toolbar and F11 toggles full screen.
+- After **Return to Claude** or a resolution change, Claude needs a fresh screenshot before sending input. Closing the viewer during manual control leaves Claude paused.
+- **Stop** closes the desktop and its apps. Computer Use stays blocked until you start a new desktop or choose **Use my desktop**. A previously selected external display is restored in the off state.
+
+#### Watch and take over in Code
+
+1. Start the virtual desktop in Settings or use its optional automatic startup. In a local Code session, open the Computer Use side pane.
+2. Choose **Virtual desktop** in the pane toolbar. Select **Take over** before clicking or typing. Use **Return to Claude** to resume automation. After a handoff or resolution change the model needs a fresh capture before it can send input.
+3. **Open in window** detaches the viewer. F11 uses full screen in a separate window. Closing the panel view reveals the original preview. During manual control, changing sessions, closing the viewer or moving between surfaces leaves control paused. Choose **Take over** or **Resume** to continue.
+
+Desktop controls the availability and content of its `ComputerPane` session preview. If that pane is absent, Next also looks for an existing empty side pane or environment rail. Use the standalone viewer from Settings when the layout offers no suitable location. This does not add a Computer Use tool to Chat.
+
+The pane and window show the same virtual desktop. Per-session KVM disks restrict control and preview to the local Code conversation that started the desktop. Stop it before starting it in another session. The separate local renderer can show windows outside Claude’s grants. It never writes that full feed to the page’s preview store or substitutes it for an authorized model capture.
+
+Both desktops run native Wayland apps and use a separate clipboard and D-Bus session. Host accessibility tools stay disabled. **Stopping the desktop or quitting Claude deletes its temporary home.** Separate-display apps retain your host filesystem permissions. KVM mounts no host folders. Its temporary files disappear on shutdown. To keep files, choose a [persistent disk](storage.md) before launch or export files through the viewer.
+
 ### Start display 2
 
-Pick one. The setup panel (Settings -> Extra -> Computer Use -> the row's setup page) shows these recipes with a free display number filled in, and installs hints for what is missing on your machine.
+For a manually managed display, pick one of the following options. The setup panel (Settings -> Extra -> Computer Use -> the row's setup page) shows these recipes with a free display number filled in and installation hints for missing tools.
 
 **Xvfb plus a window manager** (invisible; the window manager lets Claude switch between windows):
 

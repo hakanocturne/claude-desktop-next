@@ -11,7 +11,7 @@
 | 运行位置 | Anthropic 云端 | 这台电脑上的 QEMU 虚拟机，使用随包提供的 cowork-linux-helper、virtiofsd 和 smol-bin |
 | 适用账号 | 仅限 claude.ai 账号 | claude.ai 账号可在主机支持时选用。使用第三方推理时，Cowork 只能在本地运行 |
 | Linux 上的条件 | 登录账号。要使用电脑操控等桌面工具，本机还需能访问 TPM 2.0 资源管理器 `/dev/tpmrm0`，注册**设备密钥**。文件和命令的条件见下文 | 可访问 `/dev/kvm` 和 `/dev/vhost-vsock`，安装 QEMU、OVMF 固件和 virtiofsd |
-| 授权入口 | 设置 → 扩展 → Cowork（Linux） → **启用 TPM 访问权限** | 设置 → 扩展 → Cowork（Linux） → **启用 KVM 访问权限** |
+| 授权入口 | 设置 → 扩展 → Cowork（Linux） → 设备密钥（TPM） → 管理 → **启用 TPM 访问权限** | 设置 → 扩展 → Cowork（Linux） → 硬件虚拟化（KVM） → 管理 → **启用 KVM 访问权限** |
 | 是否需要 KVM | 否 | 是 |
 
 应用会为每个任务显示「This task will run in the cloud」（在云端运行）或「on your computer」（在本机运行）。用户无法访问 KVM 时，本地选项会隐藏，claude.ai 账号仍可使用云端 Cowork。「设置 → 扩展 → **Cowork（Linux）**」显示两种后端的状态。「设置 → 扩展 → **电脑操控**」有单独的[电脑操控](computer-use.md)页面。运行 `claude-desktop --diagnose`，也可以在「Cloud Cowork device key」和「Local Cowork VM」两节看到这些检查结果。
@@ -36,6 +36,8 @@
 
 ## 配置本地 Cowork 虚拟机
 
+如果你想让 Claude 在一张可以旁观和接管的独立桌面上操作，请看[隔离虚拟机](kvm-desktop.md)。它与本地 Cowork 共用主机的 KVM 和 QEMU，分别启动、分别停止，不共用磁盘、授权或任务。下面的配置仅用于官方 Cowork。
+
 软件包内置 Anthropic 官方 Linux 版的**原生 Cowork 虚拟机后端**，无需另装守护进程。会话运行在轻量虚拟机里，主目录 `$HOME` 会共享给虚拟机。宿主机上需要能访问 **`/dev/kvm`** 和 **`/dev/vhost-vsock`**。Host loop 会话也在这台虚拟机里执行 shell 命令。
 
 **1. 安装 QEMU、UEFI 固件和 virtiofsd。** `.deb` 和 `.rpm` 会通过推荐依赖（`Recommends`）和弱依赖自动安装它们，做法与 Anthropic 官方 `.deb` 一致。Nix flake 会将它们放进应用的依赖闭包。**Arch** 的 pacman 会跳过 `optdepends`。使用 Arch、**AppImage 或源码构建**时，请从发行版仓库安装下列软件包，选用对应发行版的命令。
@@ -50,7 +52,7 @@
 
 **2. 让当前用户能访问 `/dev/kvm` 和 `/dev/vhost-vsock`。** 任选一种方式。
 
-- **设置 → 扩展 → Cowork（Linux） → 启用 KVM 访问权限**（`.deb`、`.rpm`、pacman）。确认后，polkit 会要求输入管理员密码。应用会安装一条 udev 规则，允许当前登录桌面的用户访问两个设备，并在 `modules-load.d` 中添加开机加载 `vhost_vsock` 的配置。无需重新登录，**重启应用**即可重新检测。在同一页面选择「**禁用 KVM 访问权限**」会移除两项配置。规则对所有在本机屏幕上登录的账号生效。使用 AppImage 或没有 polkit 代理时，页面会列出需要用 `sudo` 执行的命令。
+- **设置 → 扩展 → Cowork（Linux） → 硬件虚拟化（KVM） → 管理 → 启用 KVM 访问权限**（`.deb`、`.rpm`、pacman）。确认后，polkit 会要求输入管理员密码。应用会安装一条 udev 规则，允许当前登录桌面的用户访问两个设备，并在 `modules-load.d` 中添加开机加载 `vhost_vsock` 的配置。无需重新登录，**重启应用**即可重新检测。在同一页面选择「**禁用 KVM 访问权限**」会移除两项配置。规则对所有在本机屏幕上登录的账号生效。使用 AppImage 或没有 polkit 代理时，页面会列出需要用 `sudo` 执行的命令。
 - **NixOS**。导入 `imports = [ claude-desktop-extra.nixosModules.default ];`，设置 `programs.claude-desktop-extra.kvmAccess.enable = true;`，然后重新构建。
 - **加入 kvm 用户组**。所有发行版均可使用，执行一次后注销并重新登录。若缺少 `/dev/vhost-vsock`，再加载对应模块。
 
@@ -76,13 +78,13 @@ Cowork 和 Dispatch 调用的 Claude Code CLI 由应用管理。要固定使用�
 
 ## 配置云端 Cowork
 
-云端任务无需额外安装软件或启用 KVM。登录 claude.ai 账号，打开一个在云端运行的 Cowork 任务。要让任务操控本机屏幕和输入设备，客户端必须用 TPM 支持的设备密钥完成注册。文件和命令不要求该密钥。进入「设置 → 扩展 → Cowork（Linux） → **启用 TPM 访问权限**」，重启 Claude 后新建任务。详细步骤、安全说明和 NixOS 选项见[云端 Cowork 和 Dispatch 中的电脑操控](computer-use.md#云端-cowork-和-dispatch-中的电脑操控)。没有 TPM 2.0 的电脑也可使用云端 Cowork，但无法通过云端任务操控本机。
+云端任务无需额外安装软件或启用 KVM。登录 claude.ai 账号，打开一个在云端运行的 Cowork 任务。要让任务操控本机屏幕和输入设备，客户端必须用 TPM 支持的设备密钥完成注册。文件和命令不要求该密钥。进入「设置 → 扩展 → Cowork（Linux） → 设备密钥（TPM） → 管理 → **启用 TPM 访问权限**」，重启 Claude 后新建任务。详细步骤、安全说明和 NixOS 选项见[云端 Cowork 和 Dispatch 中的电脑操控](computer-use.md#云端-cowork-和-dispatch-中的电脑操控)。没有 TPM 2.0 的电脑也可使用云端 Cowork，但无法通过云端任务操控本机。
 
 ## 故障排查
 
 先运行 **`claude-desktop --diagnose`**。「Local Cowork VM」会逐项检查 KVM、vhost_vsock、QEMU、固件和 virtiofsd 并指出缺失项。「Cloud Cowork device key」检查 TPM。可以根据弹窗中的原文查找原因。
 
-- **「Download failed」或点击 Download 没有反应**。最常见的原因是缺少 KVM 访问权限。在「设置 → 扩展 → Cowork（Linux）」中启用 KVM 访问权限并重启应用，或运行 `sudo usermod -aG kvm "$USER"` 后重新登录。使用 AppImage 或 Nix 时也要检查固件和系统 virtiofsd。
+- **「Download failed」或点击 Download 没有反应**。最常见的原因是缺少 KVM 访问权限。在「设置 → 扩展 → Cowork（Linux）→ 硬件虚拟化（KVM）→ 管理」中启用 KVM 访问权限并重启应用，或运行 `sudo usermod -aG kvm "$USER"` 后重新登录。使用 AppImage 或 Nix 时也要检查固件和系统 virtiofsd。
 - **「Virtualization isn't fully set up」或「Cowork requires QEMU. Install it with …」**。缺少 QEMU、OVMF 固件或 virtiofsd。在 Debian/Ubuntu、Fedora、RHEL 系、Arch、openSUSE 和 Gentoo（x86_64）上，弹窗会给出发行版对应的命令。在 NixOS 上会列出需要添加的软件包。其他发行版、基于镜像的 Fedora 衍生版和 Gentoo aarch64 会显示官方的 `apt` 命令，这时请参照[上面的第 1 步](#配置本地-cowork-虚拟机)。
 - **「Cowork requires the vhost_vsock kernel module」**。使用 systemd 的发行版通常会在启动时预建静态设备节点 `/dev/vhost-vsock`，QEMU 打开它时内核自动加载模块。看到这条提示时，请检查是否使用其他 init 系统（Artix、Void）、运行在容器中，或内核没有编译该模块。可尝试用 `sudo modprobe vhost_vsock` 加载，并用 `echo vhost_vsock | sudo tee /etc/modules-load.d/vhost_vsock.conf` 或相应 init 系统的配置让它在开机时加载。
 - **Cowork 里没有「run on your computer」**。应用判断本地虚拟机不可用，因而只提供云端 Cowork。检查 `/dev/kvm` 和 `/dev/vhost-vsock` 的访问权限，以及 QEMU、固件、virtiofsd 是否齐全。根据「设置 → 扩展 → Cowork（Linux）」的「本地 Cowork 虚拟机」一栏或 `--diagnose` 指出的项目修复，再重启应用。检测只在启动时进行一次。

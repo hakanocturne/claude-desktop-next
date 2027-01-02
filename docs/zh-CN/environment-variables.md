@@ -14,6 +14,9 @@
 | `CLAUDE_GPU_BACKEND` | `angle-gl` | 使用 ANGLE 的 OpenGL 后端（`--use-gl=angle --use-angle=gl`）渲染，替代原生 Wayland/GBM 路径，同时保留 GPU 加速。如果 GPU 进程在启动时崩溃，建议先尝试此选项，再尝试 `CLAUDE_DISABLE_GPU`（[#180](https://github.com/patrickjaja/claude-desktop-extra/issues/180)） |
 | `CLAUDE_DISABLE_SANDBOX` | `1` | 启动时添加 `--no-sandbox`。各发行包均带有可用的 Chromium 沙箱，此选项仅用于应急。AppImage 始终禁用沙箱，因为 FUSE 挂载点无法提供 `chrome-sandbox` 所需的 SUID 位 |
 | `CLAUDE_ENABLE_VULKAN` | `1` | 在原生 Wayland 下保持 Vulkan 开启。默认关闭，因为 Chromium 无法同时使用 Vulkan 和 `--ozone-platform=wayland`，可能导致启动时没有窗口且无报错（在 Electron 42 上观察到）。仅影响 Wayland |
+| `CLAUDE_ENABLE_HARDWARE_BUDDY` | `1` | 按需启用 Hardware Buddy 的功能开关和 Web Bluetooth。未设置时保留原状态。 |
+| `CLAUDE_SUPPRESS_WINDOW_ATTENTION` | `1` | 抑制 Linux 任务栏反复闪烁。未设置时保留 Claude 的窗口提醒设置。 |
+| `CLAUDE_NEXT_DISABLE_UPDATE_CHECK` | `1` | 不自动查询 Next 的 GitHub 版本。仍可在「更新与诊断」中手动检查。 |
 | `CLAUDE_PRIVATE_FONT_CACHE` | `0` | 使用共享的 `~/.cache/fontconfig`，替代应用的专用字体缓存。默认情况下，启动器会生成并使用 `~/.cache/claude-desktop/fontconfig/fonts.conf`，即在发行版的 `/etc/fonts/fonts.conf` 中指定私有 `<cachedir>`。原因是 Electron 自带的 fontconfig 会与共用 `$HOME` 的容器和其他 Electron 版本共用缓存文件。缓存失效时，应用可能无法加载任何字体（[#281](https://github.com/patrickjaja/claude-desktop-extra/issues/281)）。已设置 `FONTCONFIG_FILE`、`FONTCONFIG_PATH` 或 `FONTCONFIG_SYSROOT` 时，启动器会跳过此项处理 |
 | `CDB_QUICK_WRITE_WAYLAND` | `0` | 关闭本软件包在 Wayland 上提供的[快速写作](quick-write.md)支持，恢复官方版的行为。在 GNOME 46 至 50 和 KDE Plasma 上，若 Anthropic 或[你自己](quick-write.md#提前开启-anthropic-官方版本)为账号开启了官方版，官方版仍可使用。此环境变量优先于[设置中的版本选择](quick-write.md#选择版本)，设置项会被锁定。X11 会话不受影响 |
 | `CDB_POPOUT_RAF_SHIM` | `0` | 关闭本软件包为原生 Wayland 弹出窗口菜单提供的备用动画帧机制（[#280](https://github.com/patrickjaja/claude-desktop-extra/issues/280)）。关闭后，当主窗口隐藏，而弹出窗口可见但未获得焦点时，其中的菜单可能会卡住。启动时读取一次，X11 和 XWayland 会话不受影响 |
@@ -52,7 +55,7 @@
 
 一些环境变量只对特定功能生效，详情见对应的功能文档。
 
-- `CDB_CUSTOM_MODELS_DEBUG=1` 跟踪自定义模型功能，包括页面请求的每个 API 路径、启动数据中的功能入口，以及本地转发服务发送给 Anthropic 的每个 Messages 请求。参见[自定义模型](custom-models.md)。
+- `CDB_CUSTOM_MODELS_DEBUG=1` 记录请求类别、模型选择器和转发路径。日志中仍可能有模型名及本机路径。参见[自定义模型](custom-models.md)。
 - `CDB_CU_DEBUG=1` 跟踪 Wayland 下电脑操控的屏幕共享会话检查。每次轮询都会向 `claude-patches.log` 写入一行 `[claude-cu] session check:`。即使未设此变量，应用也会记录锁的获取和释放，以及启动或跳过检查的原因。如果当前 Wayland 会话由桥接程序绘制发光边框，应用还会为每条浮层命令写入一行 `[claude-cu] wl-glow: trace: t=<ms> send <command> ...`（光标滑动时包括帧数、预计到达时间（毫秒）和目标），并为每条实际指针命令写入一行 `[claude-cu] wl-glow: trace: t=<ms> input <bridge command> <x>,<y>`，两者使用同一个单调时钟。每次启动电脑操控时都会读取该变量。参见[电脑操控](computer-use.md)。
 - `COWORK_SCREENSHOT_CMD` 覆盖电脑操控对截图方式的自动检测。参见[电脑操控依赖项](computer-use-dependencies.md)。
 - `CLAUDE_CU_MODE` 强制指定电脑操控执行器。`kwin-wayland` 代表驱动 `kwin-portal-bridge` 的 KDE Plasma 执行器，`regular` 代表其他会话的执行器。未设置时，应用会自动选择。在运行 KWin 6.6 及以上版本且 `kwin-portal-bridge` 可用的 KDE Wayland 会话中使用 `kwin-wayland`，其他环境使用 `regular`。选定的模式和原因会记录到 `claude-patches.log`。

@@ -4,6 +4,16 @@
 
 Logs, bug reports, common fixes and known limitations. For the short version, see [Troubleshooting in the README](../../README.md#troubleshooting).
 
+## Updates and diagnostics
+
+Open **Settings → Extra → Maintenance** to see the installed Next version, package format and architecture. **Check for updates** looks up the latest stable Next release on GitHub and the official Claude Desktop version in Anthropic’s stable Linux repository. A Next release can have a newer package revision of the same Desktop version.
+
+Pick a release under **Version history and rollback**. Next selects the matching package, downloads it into the folder you choose and verifies it against the release metadata and `SHA256SUMS`. After verification, click **Show in folder**. Once your tasks finish, quit Claude and run the displayed command in that folder. Nix users can find the archive’s SRI on the release page.
+
+The Claude Code section shows the latest copy downloaded by Desktop or an explicit override, plus the separate CLI on the system PATH. A running task may still use the version it started with.
+
+**Environment checks** covers the keyring, tray, shortcuts, audio service, Computer Use and Cowork. The audio check looks for a service socket. Expand **Preview and copy diagnostic report** to review the version, desktop type and check results before sharing them. You can supply logs or local paths separately if needed.
+
 ## Reporting a bug
 
 Attach these two to the issue:
@@ -153,7 +163,7 @@ If the bar appears but records silence, check the selected input and the [PulseA
 Cloud Cowork and Dispatch offer this computer's Computer Use only to a desktop that registered with a TPM-backed device key. Without access to `/dev/tpmrm0` it registers keyless and the session gets no computer tools. Code tab sessions are unaffected.
 
 1. Check: Settings -> Extra -> Cowork (Linux), or `claude-desktop --diagnose`, or `grep 'connect frame sent' ~/.config/Claude/logs/main.log` (`device_id keyed` is good, `keyless` is the problem).
-2. Fix: click **Enable TPM access** on that page (`.deb`, `.rpm`, pacman), run the command it shows (AppImage, no logind), set `programs.claude-desktop-extra.tpmAccess.enable = true;` (NixOS), or `sudo usermod -aG tss $USER` and log in again.
+2. Fix: click **Manage** next to Device key (TPM), then **Enable TPM access** (`.deb`, `.rpm`, pacman), run the command it shows (AppImage, no logind), set `programs.claude-desktop-extra.tpmAccess.enable = true;` (NixOS), or `sudo usermod -aG tss $USER` and log in again.
 3. Restart Claude, open the **Cowork** tab so `claude.ai` registers this computer's TPM key (staying on Chat leaves the desktop at `keyless (row_pk_no_row)` even with `/dev/tpmrm0` accessible), and start a new Cowork task.
 
 No TPM 2.0 on the machine: cloud Cowork and Dispatch cannot use Computer Use there; Code sessions still can. Security implications and how to turn it off: [Computer Use in cloud Cowork and Dispatch](computer-use.md#computer-use-in-cloud-cowork-and-dispatch).
@@ -175,7 +185,7 @@ What the switch changes: [Code sessions are refused while chats work](computer-u
 The local Cowork VM is optional with a claude.ai account: when the app's probe fails it hides the local option and only cloud Cowork is offered (third-party inference has no cloud Cowork, so Cowork is unavailable there). The probe needs `/dev/kvm` and `/dev/vhost-vsock` access plus QEMU, OVMF firmware and virtiofsd, and runs once at app start.
 
 1. Check: Settings -> Extra -> Cowork (Linux) -> Local Cowork VM, or the **Local Cowork VM** section of `claude-desktop --diagnose`.
-2. Fix the item it names: click **Enable KVM access** (`.deb`, `.rpm`, pacman), run the command the page shows (AppImage, no polkit agent), set `programs.claude-desktop-extra.kvmAccess.enable = true;` (NixOS), or `sudo usermod -aG kvm $USER` and log in again; install the missing VM tools per [Cowork setup](cowork.md#local-cowork-vm-setup).
+2. Fix the item it names: click **Manage** next to KVM, then **Enable KVM access** (`.deb`, `.rpm`, pacman), run the command the page shows (AppImage, no polkit agent), set `programs.claude-desktop-extra.kvmAccess.enable = true;` (NixOS), or `sudo usermod -aG kvm $USER` and log in again; install the missing VM tools per [Cowork setup](cowork.md#local-cowork-vm-setup).
 3. Restart the app so it probes again (no relogin after Enable KVM access).
 
 ## A tool installed only for your user is not found

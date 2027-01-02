@@ -6,9 +6,9 @@ Add your own text to the system prompt of every new Code session, the way the CL
 
 ## Setup
 
-Open **Settings -> Extra -> Community Features**, find **Code session instructions** under **Code**, type the text and click **Save instructions**. The next new Code session gets it. Clear the text and save to turn it off.
+Open **Settings → Extra → Community Features → Code** and choose **Edit** next to **Code session instructions**. Enter your instructions in the dialog and click **Save changes**. They apply to the next new Code session. Clear the field and save to turn them off. **Cancel** or Esc discards this edit.
 
-It is off by default: with no text, sessions are exactly what Anthropic ships.
+Blank by default. Clearing the field stops this addition for new sessions. The [custom model announcement](custom-models.md) and [Linux Computer Use adaptations](patch-behavior.md) apply independently.
 
 ## Where the text goes
 
