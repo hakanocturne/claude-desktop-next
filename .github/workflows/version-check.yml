@@ -111,6 +111,30 @@ jobs:
             test "$deb" = "deb-artifacts/claude-desktop_${WANT_VERSION}_${arch}.deb"
           done
 
+      - name: Compare unmodified Desktop resources with the reviewed markers
+        if: steps.build.outputs.enabled == 'true'
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p privacy-reports
+          for arch in amd64 arm64; do
+            dir=$(mktemp -d)
+            dpkg-deb -x "deb-artifacts/claude-desktop_${VERSION}_${arch}.deb" "$dir"
+            python3 -I scripts/inspect-client-privacy.py \
+              --resources "$dir/usr/lib/claude-desktop/resources" \
+              --version "$VERSION" --arch "$arch" --baseline baseline/client-privacy.json \
+              --summary "$GITHUB_STEP_SUMMARY" > "privacy-reports/$arch.json"
+          done
+
+      - uses: actions/upload-artifact@v7
+        if: steps.build.outputs.enabled == 'true'
+        with:
+          name: desktop-privacy-review
+          path: privacy-reports/*.json
+          if-no-files-found: error
+          retention-days: 14
+
       # Both architectures use the same snapshot. A later run of this Desktop
       # version can verify it locally even when claude.ai is unavailable.
       - name: Restore public catalogs for this Desktop version

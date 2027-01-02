@@ -1,0 +1,74 @@
+{
+  "app.asar": {
+    "version": "20.10192.1",
+    "markers": {
+      "sift_config": false,
+      "sift_host": true,
+      "glistening_summit": false,
+      "browser_report_name": false,
+      "umber_finch": false,
+      "event_logging": true,
+      "usage_controls": true,
+      "error_control": true,
+      "metrics_control": true,
+      "nonessential_control": true,
+      "survey_control": true,
+      "feedback_control": true,
+      "error_reporting_host": false,
+      "event_batch": true,
+      "desktop_crash_path": true,
+      "desktop_rum": true,
+      "managed_essential": true,
+      "managed_nonessential": true,
+      "managed_services": true
+    }
+  },
+  "ion-dist.asar": {
+    "version": "20.10192.1",
+    "markers": {
+      "sift_config": true,
+      "sift_host": true,
+      "glistening_summit": false,
+      "browser_report_name": false,
+      "umber_finch": false,
+      "event_logging": true,
+      "usage_controls": true,
+      "error_control": true,
+      "metrics_control": true,
+      "nonessential_control": true,
+      "survey_control": true,
+      "feedback_control": true,
+      "error_reporting_host": false,
+      "event_batch": true,
+      "desktop_crash_path": true,
+      "desktop_rum": true,
+      "managed_essential": true,
+      "managed_nonessential": true,
+      "managed_services": true
+    }
+  },
+  "Claude Code": {
+    "version": "2.1.358",
+    "markers": {
+      "sift_config": false,
+      "sift_host": false,
+      "glistening_summit": false,
+      "browser_report_name": false,
+      "umber_finch": false,
+      "event_logging": true,
+      "usage_controls": true,
+      "error_control": true,
+      "metrics_control": true,
+      "nonessential_control": true,
+      "survey_control": true,
+      "feedback_control": true,
+      "error_reporting_host": true,
+      "event_batch": true,
+      "desktop_crash_path": false,
+      "desktop_rum": true,
+      "managed_essential": true,
+      "managed_nonessential": true,
+      "managed_services": true
+    }
+  }
+}

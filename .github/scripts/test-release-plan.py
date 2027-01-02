@@ -1,6 +1,8 @@
-"""Offline cases for Next's GitHub tag selection, including inherited release tags."""
+"""Offline checks for release selection and upstream privacy comparisons."""
 from pathlib import Path
+import json
 import runpy
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -41,6 +43,43 @@ class ReleasePlan(unittest.TestCase):
         for bad in ('latest', '1.2.3-1', '1.2', '1.2.3\npkgrel=5'):
             with self.subTest(version=bad), self.assertRaises(ValueError):
                 plan(bad, '1.2.3', set(), set())
+
+
+class PrivacyComparison(unittest.TestCase):
+    root = Path(__file__).resolve().parents[2]
+    tools = runpy.run_path(str(root / "scripts/inspect-client-privacy.py"))
+    reference = json.loads((root / "baseline/client-privacy.json").read_text(encoding="utf-8"))
+
+    def test_reference(self):
+        self.assertEqual(set(self.reference), {"app.asar", "ion-dist.asar", "Claude Code"})
+        files = [{"file": name, "markers": entry["markers"]} for name, entry in self.reference.items()]
+        self.assertTrue(all(not row["added"] and not row["removed"]
+                            for row in self.tools["compare"](files, self.reference)))
+
+    def test_missing_marker_is_not_a_clean_report(self):
+        with self.assertRaises(ValueError):
+            self.tools["compare"]([{"file": "app.asar"}], {"app.asar": {"version": "1.0.0", "markers": {}}})
+
+    def test_marker_crosses_chunk_boundary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "private-file-name"
+            sample.write_bytes(b" " * (1024 * 1024 - 2) + b"SiFtBeaconKey\x00never-print-input")
+            entry = self.tools["inspect_file"](sample, "app.asar")
+            markers = dict.fromkeys(self.tools["MARKERS"], False)
+            markers["sift_host"] = True
+            reference = {"app.asar": {"version": "1.2.2", "markers": markers}}
+            delta, = self.tools["compare"]([entry], reference)
+            self.assertEqual(delta["added"], ["sift_config"])
+            self.assertIn("sift_host", delta["removed"])
+            summary = self.tools["review"]({"files": [entry], "comparison": [delta], "markers_changed": True,
+                                             "version": "1.2.3", "architecture": "amd64"})
+            self.assertIn("+sift_config", summary)
+            self.assertIn("-sift_host", summary)
+            self.assertNotIn("never-print-input", summary)
+            self.assertNotIn(sample.name, summary)
+            sample.write_bytes(b"")
+            with self.assertRaises(ValueError):
+                self.tools["inspect_file"](sample, "app.asar")
 
 
 if __name__ == '__main__':

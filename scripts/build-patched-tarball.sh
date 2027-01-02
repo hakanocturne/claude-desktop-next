@@ -369,6 +369,21 @@ if [ ! -f "$RES_DIR/app.asar" ]; then
     exit 1
 fi
 
+# Keep local reports beside the build output, outside the shipped tree.
+if [ -d "$RES_DIR/ion-dist" ] && [ ! -f "$RES_DIR/ion-dist.asar" ]; then
+    log_warn "Legacy, unpacked ion-dist. The two-archive privacy scan is unavailable."
+else
+    PRIVACY_REPORT="$OUTPUT_DIR/privacy-$DEB_ARCH.json"
+    python3 -I "$SCRIPT_DIR/inspect-client-privacy.py" --resources "$RES_DIR" \
+        --baseline "$PROJECT_DIR/baseline/client-privacy.json" --version "$VERSION" --arch "$DEB_ARCH" \
+        > "$WORK_DIR/privacy.json"
+    mv "$WORK_DIR/privacy.json" "$PRIVACY_REPORT"
+    log_info "Upstream privacy marker report: $PRIVACY_REPORT"
+    if grep -q '"markers_changed": true' "$PRIVACY_REPORT"; then
+        log_warn "Upstream privacy markers changed. Review the report before publishing."
+    fi
+fi
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Step 3: Stage the verbatim upstream tree and patch app.asar in place.
 # The tarball ships the .deb's usr/lib/claude-desktop/ tree unchanged except:
@@ -548,8 +563,8 @@ if grep -qsF 'await using ' "$APP_DIR/app.asar.contents/.vite/build/"*.js &&
     exit 1
 fi
 # Fan the checks out over all cores (529 files: ~14 s serial, ~1.5 s parallel).
-# Same file set as before: .vite/build/*.js and .vite/renderer/*/assets/*.js.
 # xargs exits 123 when any worker failed, which the `if !` turns into the error.
+# Same file set as before: .vite/build/*.js and .vite/renderer/*/assets/*.js.
 if ! {
     for js_file in "$APP_DIR/app.asar.contents/.vite/build/"*.js \
         "$APP_DIR/app.asar.contents/.vite/renderer/"*"/assets/"*.js; do
