@@ -62,7 +62,7 @@
 # Break risk: VERY LOW on the desktop side - no regex against minified app code,
 # only the stable "use strict"; prefix and standard Electron APIs. The real
 # fragility is the remote Settings markup: the page script anchors on semantics
-# only ([role=dialog] plus the visible text of known nav items), never on a
+# only (the dialog's settings navigation and its row markers), never on a
 # generated class name, and every failure is soft (one diagnostic line, then
 # nothing - Ctrl+Shift+T stays the robust fallback).
 
@@ -122,6 +122,7 @@ const EXPECTED_PATCHES = 4 # A IIFE, B relaunch, C navigation, D VM probe
 # injection" on a pristine bundle.
 const MARKERS = [
   "__cdb_extra_settings", "\"cdb-flags:set\"", "\"cdb-deploy:mode\"", "cdbx-navgroup",
+  "isSettingsNav(nav) && install(", "mounted.container.closest(NAV_OWNER_SEL) === mounted.nav",
   "cdbx-extra-locale", "扩展语言", "擴充語言",
   "cdbx-dialog-trigger", "cdbx-dialog-drill", "cdbx-info-button", "cdbx-dialog-foot",
   "cdbx-dialog-back", "cdbx-trail-back", "data-cdbx-page-stack", "--cdbx-ease-fade",

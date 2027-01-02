@@ -240,6 +240,26 @@ const FIXTURE_BARE = dialog(`
       <a class="nvi" href="#">Privacy</a>
       <a class="nvi" href="#">Notifications</a>`);
 
+// The Changes dialog has a clickable file list next to the diff. Path segments
+// can match several English settings labels even in a Chinese interface.
+const FIXTURE_CHANGES = `
+<div id="changes" role="dialog" class="dialog" data-cds="Dialog" aria-label="更改">
+  <div data-diff-pane-body class="navcol">
+    <div id="files" class="navbox">
+      ${["models", "projects", "sessions", "plugins"].map(path =>
+        `<button><span>index.ts</span><span>${path}</span><span>+8</span></button>`).join("")}
+    </div>
+    <button>提交记录</button>
+  </div>
+  <div class="pane"><pre>+ const value = 1</pre></div>
+</div>
+<template id="settings-template">${dialog(
+    group("设置", ["账号", "用量", "外观", "隐私"].map((label, i) =>
+      item(label, { key: "page-" + i, noTestId: true, selected: !i, attr: true }))), "grid")
+  .replace('aria-label="Settings"', 'aria-label="设置"')
+  .replaceAll('<button type="button" id="row-', '<button type="button" data-testid="settings-nav-row" id="row-')
+}</template>`;
+
 // --- the in-page test driver ----------------------------------------------
 
 // Runs after the installer. Everything it checks is observable DOM state, so a
@@ -5609,6 +5629,76 @@ async function extraLanguage(items, gateway) {
      "reopening Settings installs one localized group");
 }
 
+async function changesDialog() {
+  const changes = document.getElementById("changes");
+  const files = document.getElementById("files");
+  const untouched = () => !changes.querySelector(".cdbx-group,.cdbx-item,.cdbx-panel,[data-cdbx-page-stack]") &&
+    files.children.length === 4 && !changes.querySelector('[style*="display: none"]');
+  ok(untouched(), "PR file paths cannot mount Extra or hide the diff");
+
+  // A navigation landmark and unrelated test ids ending in -settings also occur
+  // outside Settings. Re-render that list before opening the real dialog.
+  const nav = changes.querySelector(".navcol");
+  nav.setAttribute("role", "navigation");
+  nav.setAttribute("aria-label", "更改的文件");
+  nav.insertAdjacentHTML("afterbegin", '<input role="combobox" type="search">');
+  await sleep(180);
+  ok(untouched(), "a searchable file tree is not the Settings sidebar");
+  files.innerHTML = "<ul>" + ["lint", "build", "test", "editor"].map(function (name) {
+    return '<li data-testid="' + name + '-settings"><button>' + name + '</button></li>';
+  }).join("") + "</ul>";
+  await sleep(180);
+  ok(!changes.querySelector(".cdbx-item,.cdbx-navgroup"), "unrelated -settings ids cannot identify Settings");
+  ok(!diags.some(d => d.includes("nav shape") || d.includes("Extra nav group added")),
+     "no settings install reported for Changes");
+
+  let opens = 0;
+  window.cdbExtra.extraOpenSettings = function () { opens++; return Promise.resolve({ ok: true }); };
+  window.__cdbExtraOpen("deploy");
+  await sleep(120);
+  ok(opens === 1 && window.__cdbExtraPending?.kind === "deploy" && !changes.querySelector(".cdbx-panel"),
+     "a deep link waits for Settings instead of opening Deployment in the PR");
+  const settings = document.getElementById("settings-template").content.firstElementChild.cloneNode(true);
+  settings.querySelector("input").remove();
+  document.body.appendChild(settings);
+  await sleep(250);
+  ok(settings.querySelectorAll(".cdbx-item").length === LABELS.length && !!settings.querySelector(".cdbx-panel") &&
+     window.__cdbExtraPending === null, "only Settings handles the pending link, using localized settings-nav-row buttons");
+  ok(!changes.querySelector(".cdbx-item,.cdbx-panel") && !changes.querySelector('[style*="display: none"]'),
+     "the file list and diff stay visible alongside Settings");
+  settings.remove();
+  await sleep(200);
+  ok(!settings.querySelector(".cdbx-item,.cdbx-panel") && settings.querySelector("#panebody").style.display !== "none" &&
+     settings.querySelector("#row-page-0").getAttribute("aria-current") === "page",
+     "closing Settings releases the borrowed pane and selection even without a new dialog");
+  files.insertAdjacentHTML("beforeend", "<button>new.rs</button>");
+  await sleep(200);
+  ok(!document.querySelector(".cdbx-group,.cdbx-item,.cdbx-panel"), "closing Settings leaves only the PR");
+  document.body.appendChild(settings);
+  await sleep(200);
+  ok(navbox()?.querySelectorAll(".cdbx-item").length === LABELS.length && !document.querySelector(".cdbx-panel"),
+     "reopening Settings mounts one clean group without replaying the link");
+
+  // The SPA may retain the dialog and sidebar elements, replacing only the rows.
+  const sidebar = settings.querySelector("nav");
+  settings.querySelector(".cdbx-item")?.click();
+  await sleep(120);
+  ok(!!settings.querySelector(".cdbx-panel"), "the reused Settings dialog remains interactive");
+  sidebar.setAttribute("aria-label", "更改的文件");
+  sidebar.querySelector("ul:not(.cdbx-group)").replaceWith(files.cloneNode(true));
+  await sleep(200);
+  ok(!settings.querySelector(".cdbx-group,.cdbx-item,.cdbx-panel,[data-cdbx-page-stack]") &&
+     settings.querySelector("#panebody").style.display !== "none", "a recycled sidebar gives the pane back to Changes");
+
+  // Exercise the region anchor without any label or search hint on the nav.
+  sidebar.setAttribute("data-perf-region", "settings_nav");
+  sidebar.removeAttribute("aria-label");
+  navbox().innerHTML = "<a>General</a><a>Account</a><a>Privacy</a>";
+  await sleep(200);
+  ok(navbox().querySelectorAll(".cdbx-item").length === LABELS.length,
+     "a settings_nav region can still use the older label fallback");
+}
+
 async function run() {
   // "<kind>-nested" / "<kind>-grid" is the same scenario on the nested or grid
   // pane shape (see dialog()).
@@ -5618,6 +5708,7 @@ async function run() {
   const items = ourItems();
   const box = navbox();
 
+  if (kind === "pr-changes") return changesDialog();
   if (kind === "zh-account" || kind === "zh-gateway") return extraLanguage(items, kind === "zh-gateway");
 
   // --- the Windows build: the page runs with navigator.platform "Win32" and
@@ -6717,6 +6808,7 @@ function paneFixture() {
 
 const scenarios = [
   ["virtual-pane", null],
+  ["pr-changes", FIXTURE_CHANGES],
   ["real", FIXTURE_REAL(true, false)],
   ["real-classonly", FIXTURE_REAL(false, false)],
   ["real-ambiguous", FIXTURE_REAL(false, true)],

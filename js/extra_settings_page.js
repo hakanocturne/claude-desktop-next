@@ -22,9 +22,9 @@
  * Four rules follow from that.
  *
  *   1. SEMANTIC ANCHORS ONLY. Never a minified or generated class name. The nav
- *      is located by finding known settings labels ("General", "Account", ...)
- *      inside a [role=dialog] and taking the CONTROL each label sits in; the
- *      insertion point is the group header whose visible text is "Desktop app".
+ *      must belong to the Settings dialog. Use the settings search and row
+ *      markers before looking for labels inside that nav. The insertion
+ *      point is the group header whose visible text is "Desktop app".
  *      The icon box is found by its data-cds attribute, and the label span by
  *      being the element that is NOT that box.
  *   2. NOTHING IS FABRICATED THAT CAN BE CLONED. Our group header is a clone of
@@ -84,17 +84,14 @@
   // that ends with Cowork.
   var GROUP_LABELS = ["desktop app", "customize", "settings"];
 
-  // Upstream tags most of its own settings rows with a data-testid. Unlike every
-  // entry in NAV_LABELS these are BUILD HOOKS, not user-visible text, so they
-  // read the same in every interface language - which is what lets us find the
-  // nav in a Spanish or Japanese session where hardly any label matches. Two
-  // things about them decide how they may be used: the attribute sits on the
-  // CELL (the <li>), not on the control inside it, and whole groups carry none
-  // at all (the desktop-only group has no test ids on any row). So they LOCATE
-  // the nav, and the rows are then enumerated structurally off the container -
-  // enumerating by test id would silently drop the untagged groups.
-  // Verified against live claude.ai on 2026-09-10; note that the data-privacy
-  // entry is the one id that does not end in "-settings".
+  // Settings has its own search field and row buttons. Older versions marked
+  // only some list items, leaving the desktop group unmarked in every locale.
+  var NAV_SEL = 'nav,[role="navigation"]';
+  var NAV_OWNER_SEL = NAV_SEL + ',[role="dialog"]';
+  var ROW_BUTTON_SEL = 'button[data-testid="settings-nav-row"]';
+  var SETTINGS_MARKS = 'input[data-settings-search],input[data-testid="settings-search"],' +
+    ROW_BUTTON_SEL + ',[data-testid="general-settings"],[data-testid="account-settings"],' +
+    '[data-testid="data-privacy-controls"],[data-testid="claude-code-settings"]';
   var ROW_TESTID_SEL = '[data-testid$="-settings"],[data-testid="data-privacy-controls"]';
 
   var MIN_HITS = 3;
@@ -273,6 +270,17 @@
 
   // --- nav discovery -------------------------------------------------------
 
+  // A PR's file list can contain "models", "projects", "sessions", etc.
+  // Neither those labels nor an arbitrary -settings suffix identifies a dialog.
+  function isSettingsNav(nav) {
+    if (nav.matches('[data-perf-region="settings_nav"],[aria-label="Settings" i]')) return true;
+    var marks = nav.querySelectorAll(SETTINGS_MARKS);
+    for (var i = 0; i < marks.length; i++) {
+      if (marks[i].closest(NAV_OWNER_SEL) === nav) return true;
+    }
+    return false;
+  }
+
   function isControl(node) {
     if (!node || node.nodeType !== 1) return false;
     if (node.tagName === "BUTTON" || node.tagName === "A") return true;
@@ -332,27 +340,31 @@
   // the container's own structure so that the groups upstream leaves untagged
   // come along with the rest. Returns the same record findNavByLabels does, or
   // null when there are not enough marks to be sure this is the settings nav.
-  function findNavByTestId(dialog) {
-    var marked = dialog.querySelectorAll(ROW_TESTID_SEL);
+  function findNavByTestId(nav) {
+    var marked = nav.querySelectorAll(ROW_BUTTON_SEL + "," + ROW_TESTID_SEL);
     if (marked.length < MIN_HITS) return null;
 
     var lists = new Map();
+    var cells = new Set();
     for (var i = 0; i < marked.length; i++) {
       // The mark can sit on the cell itself or on something inside it; the cell
       // is whatever the group list holds directly.
       var cell = marked[i];
+      if (cell.closest(NAV_OWNER_SEL) !== nav) continue;
       var hops = 0;
-      while (cell && !isList(cell.parentElement) && hops++ < 4) cell = cell.parentElement;
-      if (!cell || !isList(cell.parentElement) || isOurs(cell)) continue;
+      while (cell && cell !== nav && !isList(cell.parentElement) && hops++ < 4) cell = cell.parentElement;
+      if (!cell || cell === nav || !isList(cell.parentElement) || isOurs(cell) || cells.has(cell)) continue;
+      cells.add(cell);
       lists.set(cell.parentElement, (lists.get(cell.parentElement) || 0) + 1);
     }
+    if (cells.size < MIN_HITS) return null;
     var primary = null;
     var primaryN = 0;
     lists.forEach(function (n, list) {
       if (n > primaryN) { primaryN = n; primary = list; }
     });
     var container = primary ? primary.parentElement : null;
-    if (!container) return null;
+    if (!container || !nav.contains(container)) return null;
 
     var rows = [];
     var counts = new Map();
@@ -365,7 +377,7 @@
           var cell2 = kid.children[c];
           if (isOurs(cell2)) continue;
           var control = isControl(cell2) ? cell2 : cell2.querySelector(CONTROL_SEL);
-          if (!control || isOurs(control) || rows.indexOf(control) >= 0) continue;
+          if (!control || control.closest(NAV_OWNER_SEL) !== nav || isOurs(control) || rows.indexOf(control) >= 0) continue;
           rows.push(control);
           n++;
         }
@@ -393,21 +405,18 @@
   // biggest row list - which in the capture is exactly the scroll container
   // where group headers and group lists alternate as siblings.
   //
-  // Always returns a record. `leaves` is how settings-like the dialog looked at
-  // all, which is what tells "this was not the settings modal" (a confirm dialog,
-  // a share sheet - stay quiet) apart from "this WAS the settings modal and we
-  // failed" (worth one log line).
-  function findNavByLabels(dialog) {
+  // Keep the label count for the diagnostic when the sidebar layout changes.
+  function findNavByLabels(nav) {
     var leaves = [];
-    var all = dialog.querySelectorAll("*");
+    var all = nav.querySelectorAll("*");
     for (var i = 0; i < all.length; i++) {
-      if (isLabelLeaf(all[i])) leaves.push(all[i]);
+      if (all[i].closest(NAV_OWNER_SEL) === nav && isLabelLeaf(all[i])) leaves.push(all[i]);
     }
     if (leaves.length < MIN_HITS) return { ok: false, leaves: leaves.length, rows: 0 };
 
     var rows = [];
     for (var j = 0; j < leaves.length; j++) {
-      var row = controlFor(leaves[j], dialog);
+      var row = controlFor(leaves[j], nav);
       if (row && !isOurs(row) && rows.indexOf(row) < 0) rows.push(row);
     }
     if (rows.length < MIN_HITS) return { ok: false, leaves: leaves.length, rows: rows.length };
@@ -432,21 +441,18 @@
         if (n > looseN) { looseN = n; container = parent; }
       });
     }
-    if (!container) return { ok: false, leaves: leaves.length, rows: rows.length };
+    if (!container || !nav.contains(container)) return { ok: false, leaves: leaves.length, rows: rows.length };
     return {
       ok: true, via: "labels", container: container, rows: rows,
       primaryList: primary, leaves: leaves.length
     };
   }
 
-  // The language-independent path first, because it holds in every locale; the
-  // label path stays as the answer for a build that carries no test ids, and it
-  // is also the only one that can report how settings-like a dialog looked when
-  // nothing was found at all.
-  function findNav(dialog) {
-    var marked = findNavByTestId(dialog);
+  // Older builds may have labels but no row ids.
+  function findNav(nav) {
+    var marked = findNavByTestId(nav);
     if (marked) return marked;
-    return findNavByLabels(dialog);
+    return findNavByLabels(nav);
   }
 
   function containsAny(node, nodes) {
@@ -9164,7 +9170,7 @@
 
   // --- mounting ------------------------------------------------------------
 
-  // {dialog, container, rowTag, rows, header, list, items, panel, pane,
+  // {dialog, nav, container, rowTag, rows, header, list, items, panel, pane,
   //  paneDisplay, selection}. `items` are {cell, control} pairs: the cell is what
   //  the list holds and what is clicked, the control is what carries the look.
   var mounted = null;
@@ -9183,7 +9189,7 @@
     s.add.forEach(function (c) { s.item.classList.remove(c); });
     s.drop.forEach(function (c) { s.item.classList.add(c); });
     s.attrs.forEach(function (a) { s.item.removeAttribute(a.name); });
-    if (s.node && s.node.isConnected) {
+    if (s.node && mounted.container.contains(s.node)) {
       s.add.forEach(function (c) { s.node.classList.add(c); });
       s.drop.forEach(function (c) { s.node.classList.remove(c); });
       s.attrs.forEach(function (a) { s.node.setAttribute(a.name, a.value); });
@@ -9249,7 +9255,7 @@
     mounted.pageParents = [];
     if (activeEditor) activeEditor.close();
     if (mounted.panel) mounted.panel.remove();
-    if (mounted.pane && mounted.pane.isConnected) {
+    if (mounted.pane) {
       mounted.pane.style.display = mounted.paneDisplay;
     }
     mounted.panel = null;
@@ -9460,10 +9466,8 @@
 
   function isSettingsSearchInput(node) {
     if (!node || node.nodeType !== 1 || node.tagName !== "INPUT") return false;
-    if (node.closest && node.closest(".cdbx-panel")) return false;
+    if (!mounted || node.closest(NAV_OWNER_SEL) !== mounted.nav) return false;
     if (node.hasAttribute("data-settings-search")) return true;
-    var nav = node.closest ? node.closest("nav") : null;
-    if (!nav) return false;
     if (node.getAttribute("role") === "combobox") return true;
     var t = (node.type || "").toLowerCase();
     return t === "search" || t === "text";
@@ -10200,14 +10204,12 @@
     dialog.addEventListener("keydown", st.onKeyDown, true);
   }
 
-  function install(dialog) {
-    var found = findNav(dialog);
+  function install(dialog, nav) {
+    var found = findNav(nav);
     if (!found.ok) {
-      // Silent for dialogs that were never the settings modal (confirmations,
-      // share sheets); one line only when it did look like settings.
       if (found.leaves > 0) {
-        diag("no-nav", "[ExtraSettings] a dialog with " + found.leaves +
-          " settings-like nav labels appeared but only " + (found.rows || 0) +
+        diag("no-nav", "[ExtraSettings] the settings sidebar has " + found.leaves +
+          " known labels but only " + (found.rows || 0) +
           " of them resolved to a nav row, so no container could be identified - " +
           "Extra not added; refit against baseline/SETTINGS_NAV_CAPTURE.md");
       }
@@ -10217,7 +10219,7 @@
 
     // A previous mount may have left orphans behind if React recycled the
     // container without our items' listeners.
-    var stale = dialog.querySelectorAll(".cdbx-group,.cdbx-item");
+    var stale = nav.querySelectorAll(".cdbx-group,.cdbx-item");
     for (var s = 0; s < stale.length; s++) stale[s].remove();
 
     var rowTag = majorTag(found.rows);
@@ -10256,6 +10258,7 @@
 
     mounted = {
       dialog: dialog,
+      nav: nav,
       container: container,
       rowTag: rowTag,
       rows: found.rows,
@@ -10275,12 +10278,13 @@
     // Capture phase, so upstream's own handler still runs and renders into the
     // restored pane. The listener sits on the container - the level our header and
     // list live at - so rows of every group are covered.
-    container.addEventListener("click", function (ev) {
+    mounted.onNavClick = function (ev) {
       for (var i = 0; i < items.length; i++) {
         if (items[i].cell.contains(ev.target)) return;
       }
       restoreUpstream();
-    }, true);
+    };
+    container.addEventListener("click", mounted.onNavClick, true);
 
     attachSettingsSearch(dialog);
     diag("installed", "[ExtraSettings] Extra nav group added to the settings dialog (" +
@@ -10403,8 +10407,11 @@
   }
 
   function attached() {
-    return !!(mounted && mounted.header.isConnected && mounted.items[0].cell.isConnected &&
-      (!mounted.list || mounted.list.isConnected));
+    return !!(mounted && mounted.nav.isConnected &&
+      mounted.nav.closest('[role="dialog"]') === mounted.dialog &&
+      mounted.container.closest(NAV_OWNER_SEL) === mounted.nav &&
+      mounted.container.contains(mounted.header) && mounted.container.contains(mounted.items[0].cell) &&
+      isSettingsNav(mounted.nav));
   }
 
   function scan() {
@@ -10416,11 +10423,16 @@
     if (mounted) {
       detachSettingsSearch();
       restoreUpstream();
+      mounted.container.removeEventListener("click", mounted.onNavClick, true);
+      mounted.header.remove();
+      if (mounted.list) mounted.list.remove();
+      else mounted.items.forEach(function (item) { item.cell.remove(); });
       mounted = null;
     }
-    var dialogs = document.querySelectorAll('[role="dialog"]');
-    for (var i = 0; i < dialogs.length; i++) {
-      if (install(dialogs[i])) return;
+    var navs = document.querySelectorAll('[role="dialog"] :is(' + NAV_SEL + ')');
+    for (var i = 0; i < navs.length; i++) {
+      var nav = navs[i];
+      if (isSettingsNav(nav) && install(nav.closest('[role="dialog"]'), nav)) return;
     }
   }
 
@@ -10439,9 +10451,8 @@
   var pending = null;
   var observer = new MutationObserver(function (records) {
     if (pending) return;
-    // Element insertions only: chat streaming mutates text constantly and a
-    // scan per keystroke would be wasteful.
-    var relevant = false;
+    // Also release a closed dialog when nothing replaces it. Ignore streaming text.
+    var relevant = mounted && !mounted.nav.isConnected;
     for (var i = 0; i < records.length && !relevant; i++) {
       var added = records[i].addedNodes;
       for (var j = 0; j < added.length; j++) {

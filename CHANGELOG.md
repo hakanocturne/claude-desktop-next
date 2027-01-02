@@ -4,6 +4,8 @@
 
 - 修复「部署」中模型列表、逐行列表和 JSON 编辑框挤压标题的问题。<br>
   <sub>Fixed squeezed labels above multiline fields in Deployment.</sub>
+- 修复查看 PR 更改时，文件列表里误显示扩展设置的问题。<br>
+  <sub>Fixed Extra settings appearing in the file list when reviewing a pull request.</sub>
 - KVM 数据可保留到虚拟机退出、在当前配置下共享，或按本地 Code 会话分别保存。管理窗口可单独维护每个会话的数据盘和快照。<br>
   <sub>KVM supports temporary, shared and per-session storage. Manage each local Code session’s disk and snapshots separately.</sub>
 - 补齐快速写作扩展面板的简繁中文文案，包括 niri 按键和全屏限制说明。<br>

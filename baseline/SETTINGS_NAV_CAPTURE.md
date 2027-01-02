@@ -47,6 +47,13 @@ without a Claude Desktop release. It is the ground truth for:
    is the biggest sibling of the nav and gets taken over), and `boxed()` steps down through such
    wrappers to the pane before the scroller search. Fixtures: `real-grid` and `real-deepgrid` (one more wrapper) in
    `scripts/tests/core/test-extra-settings-dom.mjs`.
+9. **v20.10192.1, bundled ion-dist.** The desktop sidebar is a
+   `nav[data-perf-region="settings_nav"]`. Its search input has `data-settings-search` and
+   `data-testid="settings-search"`. Buttons carry `data-testid="settings-nav-row"` even when
+   their list items have no test id. Count each list item once. Match labels only inside the
+   identified Settings navigation. The Changes dialog can also have clickable rows with path
+   segments such as `models`, `projects` and `sessions`. See the `pr-changes` fixture for a
+   regression test that opens both dialogs and checks where a pending link lands.
 
 ## What to re-check when it drifts
 
