@@ -552,6 +552,22 @@ if [ "$LOCALE_MODE" = auto ]; then
         --output "$WORK_DIR/locale-catalogs" "$ION_DIST_DIR" "$APP_DIR/app.asar.contents"
 fi
 
+# The local viewer and its supervisor belong to the app, including on NixOS.
+# Use an explicit file list so a developer's local files never enter the ASAR.
+VDIR="$APP_DIR/app.asar.contents/next-virtual-desktop"
+mkdir "$VDIR"
+for file in controller.js runtime.js kvm.js volume.js volume.py files.js guest_apps.json supervisor.py pane.js viewer.js viewer_preload.js viewer.html viewer.css viewer_page.js; do
+    install -m644 "$PROJECT_DIR/js/virtual_desktop/$file" "$VDIR/$file"
+done
+python3 -I -c 'import ast,sys; [ast.parse(open(p, encoding="utf-8").read()) for p in sys.argv[1:]]' "$VDIR/supervisor.py" "$VDIR/volume.py"
+
+MDIR="$APP_DIR/app.asar.contents/next-maintenance"
+mkdir "$MDIR"
+for file in diagnostics.js downloads.js releases.js local_data.js storage.js storage_preload.js \
+            storage.html storage.css storage_page.js storage_labels.json; do
+    install -m644 "$PROJECT_DIR/js/maintenance/$file" "$MDIR/$file"
+done
+
 # Validate JavaScript syntax after patching
 log_info "Validating JavaScript syntax..."
 # Since v2.31226.0 the official bundle uses `await using` (explicit resource
@@ -564,9 +580,8 @@ if grep -qsF 'await using ' "$APP_DIR/app.asar.contents/.vite/build/"*.js &&
 fi
 # Fan the checks out over all cores (529 files: ~14 s serial, ~1.5 s parallel).
 # xargs exits 123 when any worker failed, which the `if !` turns into the error.
-# Same file set as before: .vite/build/*.js and .vite/renderer/*/assets/*.js.
 if ! {
-    for js_file in "$APP_DIR/app.asar.contents/.vite/build/"*.js \
+    for js_file in "$VDIR/"*.js "$MDIR/"*.js "$APP_DIR/app.asar.contents/.vite/build/"*.js \
         "$APP_DIR/app.asar.contents/.vite/renderer/"*"/assets/"*.js; do
         if [ -f "$js_file" ]; then printf '%s\0' "$js_file"; fi
     done

@@ -270,7 +270,7 @@ Architecture: ${DEB_ARCH}
 Installed-Size: ${INSTALLED_SIZE}
 Depends: libgtk-3-0, libnotify4, libnss3, xdg-utils, libatspi2.0-0, libdrm2, libgbm1, libxcb-dri3-0, libsecret-1-0, kde-cli-tools | kde-runtime | trash-cli | libglib2.0-bin | gvfs, libc6 (>= 2.34), libxtst6, libuuid1, libpipewire-0.3-0, xdg-desktop-portal, xdg-desktop-portal-gtk | xdg-desktop-portal-gnome | xdg-desktop-portal-kde
 Recommends: libasound2t64 | libasound2 | pulseaudio, libayatana-appindicator3-1 | libappindicator3-1, ca-certificates, gnome-keyring | plasma-workspace, libsecret-tools, bubblewrap, socat, openssh-client, libpulse0, ${COWORK_RECOMMENDS}
-Suggests: imagemagick, ydotool (>= 1.0), kde-spectacle, nodejs, bluez, gjs, pipewire-pulse | pulseaudio
+Suggests: imagemagick, ydotool (>= 1.0), kde-spectacle, nodejs, bluez, gjs, pipewire-pulse | pulseaudio, sway, dbus-daemon, python3, wl-clipboard
 Conflicts: claude-desktop, claude-desktop-extra, claude-desktop-bin
 Maintainer: Claude Desktop Next <hakanocturne@users.noreply.github.com>
 Homepage: https://github.com/hakanocturne/claude-desktop-next

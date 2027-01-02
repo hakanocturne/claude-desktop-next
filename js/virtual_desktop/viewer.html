@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-src 'none'; object-src 'none'; require-trusted-types-for 'script'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude Desktop Next</title>
+  <link rel="stylesheet" href="viewer.css">
+  <script src="viewer_page.js" defer></script>
+</head>
+<body>
+  <header id="pane" hidden>
+    <strong id="title"></strong>
+    <button id="popout" disabled>
+      <svg aria-hidden="true" viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M6.5 3.5H3.75a1.5 1.5 0 0 0-1.5 1.5v7.25a1.5 1.5 0 0 0 1.5 1.5H11a1.5 1.5 0 0 0 1.5-1.5V9.5M8 8l5.5-5.5M9 2.5h4.5V7"/>
+      </svg>
+      <span id="popoutLabel"></span>
+    </button>
+    <button id="dismiss" disabled>×</button>
+  </header>
+  <main id="stage">
+    <canvas id="screen" hidden></canvas>
+    <textarea id="keyboard" autocomplete="off" autocapitalize="off" spellcheck="false" disabled></textarea>
+    <div id="message" role="status"></div>
+  </main>
+  <footer>
+    <div id="hint" hidden></div>
+    <div class="toolbar">
+      <div id="status" role="status"></div>
+      <div class="group">
+        <select id="resolution" disabled>
+          <option value="1280x800">1280 × 800</option>
+          <option value="1600x900">1600 × 900</option>
+          <option value="1920x1080">1920 × 1080</option>
+        </select>
+        <button id="files" hidden></button>
+        <button id="fullscreen" disabled></button>
+      </div>
+      <div class="group">
+        <button id="pause" disabled></button>
+        <button id="control" disabled></button>
+        <button id="stop" disabled></button>
+      </div>
+    </div>
+  </footer>
+  <dialog id="transfers" aria-labelledby="fileTitle">
+    <div class="file-head">
+      <strong id="fileTitle"></strong>
+      <button id="fileClose">×</button>
+    </div>
+    <p id="fileHint"></p>
+    <div class="file-head">
+      <button id="fileImport"></button>
+      <button id="fileReload"></button>
+    </div>
+    <progress id="fileProgress" hidden></progress>
+    <p id="fileResult" role="status"></p>
+    <div id="fileList"></div>
+  </dialog>
+  <div id="error" role="alert" hidden></div>
+</body>
+</html>

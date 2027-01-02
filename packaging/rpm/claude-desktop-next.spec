@@ -94,6 +94,10 @@ Recommends:     pulseaudio-libs
 #   requires ydotoold daemon)
 Suggests:       ImageMagick
 Suggests:       ydotool
+Suggests:       sway
+Suggests:       dbus-daemon
+Suggests:       python3
+Suggests:       wl-clipboard
 # Hardware Buddy (Nibblet BLE pet): the bluez daemon is what Web Bluetooth talks
 # to; without it running, the in-app device scan finds nothing. Soft dep.
 Suggests:       bluez

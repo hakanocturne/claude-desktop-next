@@ -21,6 +21,10 @@ depends=('alsa-lib' 'at-spi2-core' 'cairo' 'dbus' 'expat' 'glib2'
          'xdg-desktop-portal' 'xdg-utils')
 # Cowork's VM deps stay optional, like the official .deb's Recommends.
 optdepends=('nodejs: System Node.js for MCP extensions that require specific versions (Electron bundles Node.js as fallback)'
+            'sway: separate Wayland display for Computer Use, including swaymsg'
+            'claude-desktop-next-kvm: isolated Computer Use desktop with optional persistent storage'
+            'python: supervise the virtual desktop and clean up on exit'
+            'wl-clipboard: clipboard access on a Wayland background display'
             'claude-code: optional pinned Claude Code CLI. NOT required - the app auto-downloads a checksum-verified CLI matching its required version. To force a system binary set CLAUDE_CODE_LOCAL_BINARY=/path/to/claude (npm i -g @anthropic-ai/claude-code)'
             'virtiofsd: Cowork agent workspace VM - shares $HOME into the guest'
             'imagemagick: Computer Use screenshot crop via convert - ONLY for the residual KDE-without-kwin-bridge spectacle tier (bundled bridges cover X11/wlroots/GNOME/KDE 6.6+)'

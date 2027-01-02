@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+export PATH=/usr/bin:/bin:/sbin:/usr/sbin
+mount -t tmpfs -o size=96m,nosuid,nodev,mode=1777 tmpfs /tmp
+mount -t tmpfs -o size=320m,nosuid,nodev,mode=755 tmpfs /home
+mkdir -p /dev/pts /dev/shm
+mount -t devpts -o mode=620,gid=5,ptmxmode=0666 devpts /dev/pts
+mount -t tmpfs -o size=192m,nosuid,nodev,mode=1777 tmpfs /dev/shm
+mkdir -p /run/user /run/user/1000 /home/desktop
+if grep -qw 'next.home=1' /proc/cmdline; then
+    # Never start with an empty, temporary home when a saved disk was requested.
+    test -b /dev/vdb
+    mount -t ext4 -o nodev,nosuid,noatime,errors=remount-ro /dev/vdb /home/desktop
+    /usr/sbin/resize2fs /dev/vdb
+    touch /run/persistent
+fi
+chown 1000:1000 /run/user/1000 /home/desktop
+chmod 700 /run/user/1000 /home/desktop
+dbus-uuidgen > /run/machine-id
+hostname next-guest
+ip link set lo up
+if [ -d /sys/class/net/eth0 ]; then
+    ip link set eth0 up
+    ip address add 10.0.2.15/24 dev eth0
+    ip route add default via 10.0.2.2
+fi
+exec /usr/bin/python3 -ISu /run/next/guest.py

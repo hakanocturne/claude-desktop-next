@@ -1,0 +1,13 @@
+This local image contains Alpine Linux packages, the wlroots-bridge shipped with
+Claude Desktop Next and the boot scripts in packaging/kvm. The package names,
+versions, license expressions and aports commit references are recorded in
+/lib/apk/db/installed inside the read-only root.squashfs. Each component retains
+its own license. The project MIT license covers the Next scripts only.
+
+Alpine Linux     https://alpinelinux.org/
+Alpine aports    https://gitlab.alpinelinux.org/alpine/aports
+Linux kernel     https://www.kernel.org/
+wlroots-bridge   https://github.com/patrickjaja/wlroots-bridge
+
+This image is for local installation. Check the individual licenses and
+corresponding source requirements before distributing a copy.

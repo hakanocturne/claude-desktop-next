@@ -1,0 +1,6 @@
+[
+  {"id":"foot","name":"Terminal","command":"foot","aliases":["terminal"]},
+  {"id":"thunar","name":"Files","command":"thunar","aliases":["org.xfce.thunar","file manager"]},
+  {"id":"org.xfce.mousepad","name":"Text Editor","command":"mousepad","aliases":["mousepad"]},
+  {"id":"org.mozilla.firefox-esr","name":"Firefox","command":"firefox-esr","aliases":["firefox","org.mozilla.firefox","Navigator"]}
+]

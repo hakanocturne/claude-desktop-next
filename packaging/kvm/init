@@ -1,0 +1,19 @@
+#!/bin/sh
+# The first device is the read-only system. Only an explicit boot flag permits a second disk.
+set -eu
+export PATH=/bin
+busybox mount -t proc proc /proc
+busybox mount -t sysfs sysfs /sys
+busybox mount -t devtmpfs devtmpfs /dev
+for module in /drivers/*.ko; do busybox insmod "$module"; done
+n=0
+while [ ! -b /dev/vda ] || [ ! -d /sys/class/virtio-ports ]; do
+    n=$((n+1))
+    if [ "$n" -gt 150 ]; then echo 'guest devices unavailable' >&2; exit 1; fi
+    busybox sleep 0.04
+done
+busybox mount -t squashfs -o ro,nodev,nosuid /dev/vda /system
+busybox mount -t tmpfs -o size=48m,nosuid,nodev tmpfs /system/run
+busybox cp -r /next /system/run/
+for dir in dev sys proc; do busybox mount --move "/$dir" "/system/$dir"; done
+exec busybox switch_root /system /bin/sh /run/next/session
